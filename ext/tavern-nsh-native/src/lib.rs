@@ -26,7 +26,8 @@ mod storage;
 mod world_info;
 
 use crate::chat_ops::{
-    chat_file_path, delete_swipe_from_message, insert_message_line, insert_swipe_into_message,
+    append_to_message_content, chat_file_path, delete_swipe_from_message, insert_message_line,
+    insert_swipe_into_message, set_message_visibility as set_message_visibility_in_message,
     switch_swipe_in_message, update_message_content,
 };
 use crate::chat_store::{read_chat_lines, write_chat_lines};
@@ -61,8 +62,12 @@ struct GenerationSnapshot {
 
 #[derive(Clone)]
 enum GenerationTarget {
-    Append,
+    /// Appends a new message. `is_user` selects the author (impersonate).
+    Append { is_user: bool },
+    /// Adds a new candidate to an existing assistant message.
     Swipe { message_index: usize },
+    /// Appends generated text to an existing message (continue).
+    Continue { message_index: usize },
 }
 
 fn kernel_slot() -> &'static AsyncMutex<Option<Arc<AppState>>> {
@@ -318,11 +323,16 @@ async fn commit_generated_reply(
     target: &GenerationTarget,
     text: &str,
 ) -> Result<String, String> {
-    let text = regex_scripts::apply_for_target(&state.root, text, "ai").await;
+    let script_target = match target {
+        GenerationTarget::Append { is_user: true } => "user",
+        _ => "ai",
+    };
+    let text = regex_scripts::apply_for_target(&state.root, text, script_target).await;
     let text = text.as_str();
     match target {
-        GenerationTarget::Append => {
-            let chat = chat_store::add_message(state, character, file, false, text).await?;
+        GenerationTarget::Append { is_user } => {
+            let chat =
+                chat_store::add_message(state, character, file, *is_user, text).await?;
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
         GenerationTarget::Swipe { message_index } => {
@@ -341,6 +351,22 @@ async fn commit_generated_reply(
             let chat = chat_store::read_chat_value(state, character, file).await?;
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
+        GenerationTarget::Continue { message_index } => {
+            let path = chat_file_path(&state.root, character, file)?;
+            let mut lines = read_chat_lines(&path).await?;
+            let line_index = message_index + 1;
+            if line_index >= lines.len() {
+                return Err("消息不存在".to_string());
+            }
+            let mut message: Value =
+                serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
+            append_to_message_content(&mut message, text)?;
+            lines[line_index] =
+                serde_json::to_string(&message).map_err(|error| error.to_string())?;
+            write_chat_lines(&path, &lines).await?;
+            let chat = chat_store::read_chat_value(state, character, file).await?;
+            serde_json::to_string(&chat).map_err(|error| error.to_string())
+        }
     }
 }
 
@@ -352,6 +378,7 @@ async fn start_generation(
     history: Vec<ChatMessageDto>,
     config: LlmConfig,
     target: GenerationTarget,
+    tail_instruction: Option<String>,
 ) -> Result<String, String> {
     let assembly = assemble_for_history(&state, &config, &character_dto, &history).await;
     let source = provider_source(&config.provider)?;
@@ -359,7 +386,15 @@ async fn start_generation(
         .read_secret(source.secret_key())
         .await?
         .unwrap_or_default();
-    let _request = provider::build_wire_request(&config, &api_key, &assembly.messages)?;
+    let mut wire_messages = assembly.messages;
+    if let Some(instruction) = tail_instruction
+        && !instruction.trim().is_empty()
+    {
+        // Request-only tail instruction; never persisted or inserted into the
+        // stable prefix, so cached prefixes remain untouched.
+        wire_messages.push(json!({ "role": "system", "content": instruction }));
+    }
+    let _request = provider::build_wire_request(&config, &api_key, &wire_messages)?;
     let stream_id = format!("nsh-{}", next_id());
     {
         let mut map = generation_map()
@@ -383,7 +418,7 @@ async fn start_generation(
     let driver_stream_id = stream_id.clone();
     let spawn_stream_id = stream_id.clone();
     tokio::spawn(async move {
-        let messages = assembly.messages;
+        let messages = wire_messages;
         let outcome =
             provider::stream_completion(&config, &api_key, &messages, cancel.clone(), |delta| {
                 update_generation(&driver_stream_id, |snapshot| {
@@ -837,7 +872,8 @@ impl Tavern {
             character_dto,
             history,
             config,
-            GenerationTarget::Append,
+            GenerationTarget::Append { is_user: false },
+            None,
         )
         .await
     }
@@ -864,7 +900,7 @@ impl Tavern {
                 },
             )
         } else {
-            (messages, GenerationTarget::Append)
+            (messages, GenerationTarget::Append { is_user: false })
         };
         start_generation(
             kernel,
@@ -874,6 +910,92 @@ impl Tavern {
             history,
             config,
             target,
+            None,
+        )
+        .await
+    }
+
+    pub async fn continue_reply(character: String, file: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let character_dto = kernel.get_character(&character).await?;
+        let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
+        let messages = chat_store::messages_from_chat_value(&chat);
+        let Some(index) = messages.iter().rposition(|m| m.is_prompt_visible()) else {
+            return Err("没有可续写的消息".to_string());
+        };
+        let target = if messages[index].is_user {
+            GenerationTarget::Append { is_user: false }
+        } else {
+            GenerationTarget::Continue { message_index: index }
+        };
+        let tail = Some(
+            "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.".to_string(),
+        );
+        start_generation(
+            kernel,
+            character,
+            file,
+            character_dto,
+            messages,
+            config,
+            target,
+            tail,
+        )
+        .await
+    }
+
+    pub async fn impersonate_reply(character: String, file: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let character_dto = kernel.get_character(&character).await?;
+        let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
+        let messages = chat_store::messages_from_chat_value(&chat);
+        let user_name = config.effective_user_name();
+        let tail = Some(format!(
+            "Write the next message as the user \"{user_name}\" in first person. Output only the message text, with no name prefix or explanation."
+        ));
+        start_generation(
+            kernel,
+            character,
+            file,
+            character_dto,
+            messages,
+            config,
+            GenerationTarget::Append { is_user: true },
+            tail,
+        )
+        .await
+    }
+
+    pub async fn nudge_reply(character: String, file: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let character_dto = kernel.get_character(&character).await?;
+        let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
+        let messages = chat_store::messages_from_chat_value(&chat);
+        let user_name = config.effective_user_name();
+        let tail = Some(format!(
+            "As the narrator, briefly advance the scene and describe what happens next. Do not speak or act for the user \"{user_name}\"."
+        ));
+        start_generation(
+            kernel,
+            character,
+            file,
+            character_dto,
+            messages,
+            config,
+            GenerationTarget::Append { is_user: false },
+            tail,
         )
         .await
     }
@@ -906,6 +1028,15 @@ impl Tavern {
     pub async fn delete_chat(character: String, file: String) -> Result<(), String> {
         let kernel = current_kernel().await?;
         chat_store::delete_chat(&kernel, &character, &file).await
+    }
+
+    pub async fn delete_chat_with_mode(
+        character: String,
+        file: String,
+        mode: String,
+    ) -> Result<(), String> {
+        let kernel = current_kernel().await?;
+        chat_store::delete_chat_with_mode(&kernel, &character, &file, &mode).await
     }
 
     pub async fn list_world_books() -> Result<String, String> {
@@ -1137,6 +1268,27 @@ impl Tavern {
         chat_store::rename_chat(&kernel, &character, &old_file, &new_name).await
     }
 
+    pub async fn set_message_visibility(
+        character: String,
+        file: String,
+        index: u32,
+        visibility: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let path = chat_file_path(&kernel.root, &character, &file)?;
+        let mut lines = read_chat_lines(&path).await?;
+        let line_index = index as usize + 1;
+        if line_index >= lines.len() {
+            return Err("消息不存在".to_string());
+        }
+        let mut message: Value =
+            serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
+        set_message_visibility_in_message(&mut message, &visibility)?;
+        lines[line_index] = serde_json::to_string(&message).map_err(|error| error.to_string())?;
+        write_chat_lines(&path, &lines).await?;
+        chat_store::read_chat(&kernel, &character, &file).await
+    }
+
     pub async fn edit_message(
         character: String,
         file: String,
@@ -1253,6 +1405,12 @@ impl Tavern {
     pub async fn export_chat(character: String, file: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         chat_store::export_chat(&kernel, &character, &file).await
+    }
+
+    pub async fn export_chat_txt(character: String, file: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
+        Ok(chat_ops::export_chat_txt_value(&chat))
     }
 
     pub async fn import_chat(
@@ -2177,4 +2335,78 @@ mod tests {
         assert_eq!(stats_after["aligned_tokens"].as_u64().unwrap() <= 180, true);
         assert_eq!(stats_after["trimmed_messages"], 0);
     }
+    #[tokio::test]
+    async fn generation_targets_commit_continue_impersonate_swipe_and_append() {
+        let root = std::env::temp_dir().join(format!("tavern-nsh-targets-{}", next_id()));
+        let kernel = Arc::new(build_kernel(root.clone()).await.expect("kernel"));
+        let created = chat_store::create_chat(&kernel, "default_Seraphina", "User", "开场")
+            .await
+            .expect("create chat");
+        let created_value: Value = serde_json::from_str(&created).expect("chat json");
+        let file = created_value["file_name"]
+            .as_str()
+            .expect("file name")
+            .to_string();
+
+        let chat = commit_generated_reply(
+            &kernel,
+            "default_Seraphina",
+            &file,
+            &GenerationTarget::Continue { message_index: 0 },
+            "续写片段",
+        )
+        .await
+        .expect("continue commit");
+        let chat_value: Value = serde_json::from_str(&chat).expect("chat");
+        assert_eq!(chat_value["messages"][0]["mes"], "开场续写片段");
+
+        let chat = commit_generated_reply(
+            &kernel,
+            "default_Seraphina",
+            &file,
+            &GenerationTarget::Append { is_user: true },
+            "用户代写",
+        )
+        .await
+        .expect("impersonate commit");
+        let chat_value: Value = serde_json::from_str(&chat).expect("chat");
+        let messages = chat_value["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1]["is_user"], true);
+        assert_eq!(messages[1]["name"], "User");
+        assert_eq!(messages[1]["mes"], "用户代写");
+
+        let chat = commit_generated_reply(
+            &kernel,
+            "default_Seraphina",
+            &file,
+            &GenerationTarget::Append { is_user: false },
+            "旁白推进",
+        )
+        .await
+        .expect("nudge append");
+        let chat_value: Value = serde_json::from_str(&chat).expect("chat");
+        let messages = chat_value["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[2]["is_user"], false);
+        assert_eq!(messages[2]["mes"], "旁白推进");
+
+        let chat = commit_generated_reply(
+            &kernel,
+            "default_Seraphina",
+            &file,
+            &GenerationTarget::Swipe { message_index: 0 },
+            "候选二",
+        )
+        .await
+        .expect("swipe commit");
+        let chat_value: Value = serde_json::from_str(&chat).expect("chat");
+        assert_eq!(chat_value["messages"][0]["mes"], "候选二");
+        assert_eq!(
+            chat_value["messages"][0]["extra"]["swipes"],
+            json!(["开场续写片段", "候选二"])
+        );
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
 }

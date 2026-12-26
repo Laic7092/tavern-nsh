@@ -540,6 +540,14 @@ pub fn assemble_prompt(
     world_settings: &WorldInfoSettings,
     preset: Option<&PromptPreset>,
 ) -> PromptAssembly {
+    // Hidden messages stay on disk but are excluded from prompt assembly.
+    // Prompt-only and visible messages are both included in prompt history.
+    let visible_history: Vec<ChatMessageDto> = history
+        .iter()
+        .filter(|message| message.is_prompt_visible())
+        .cloned()
+        .collect();
+    let history = visible_history.as_slice();
     let (
         mut stable_ctx,
         system_prompt,
@@ -983,4 +991,22 @@ mod tests {
         assert_eq!(assembly.messages[1]["content"], "latest line");
         assert_eq!(assembly.messages[2]["content"], "Tail sees latest line");
     }
+    #[test]
+    fn hidden_messages_are_excluded_but_prompt_only_kept() {
+        let character = character();
+        let settings = WorldInfoSettings::default();
+        let mut hidden = chat_message("Seraphina", false, "隐藏内容");
+        hidden.extra = json!({ "visibility": "hidden" });
+        let mut prompt_only = chat_message("Seraphina", false, "仅提示词内容");
+        prompt_only.extra = json!({ "visibility": "prompt_only" });
+        let visible = chat_message("User", true, "可见内容");
+        let history = vec![visible, hidden, prompt_only];
+        let assembly = assemble_prompt(&character, "", "User", "", &history, &[], &settings, None);
+        let joined = serde_json::to_string(&assembly.messages).unwrap_or_default();
+        assert!(!joined.contains("隐藏内容"));
+        assert!(joined.contains("仅提示词内容"));
+        assert!(joined.contains("可见内容"));
+        assert_eq!(assembly.history_len, 2);
+    }
+
 }

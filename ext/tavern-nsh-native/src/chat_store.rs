@@ -3,7 +3,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use crate::chat_ops::{branch_chat_lines, chat_file_path, prepare_chat_lines};
+use crate::chat_ops::{
+    ChatIdentity, ChatTreeLink, branch_chat_lines, chat_descendant_files, chat_file_path,
+    chat_identity_from_header, chat_identity_from_lines, fresh_chat_id, prepare_chat_lines,
+    promote_child_parents, set_chat_identity_in_header, set_chat_identity_in_lines,
+};
 use crate::model::ChatMessageDto;
 use crate::search::{contains_query, first_chat_match, snippet_for};
 use crate::storage::AppState;
@@ -17,6 +21,13 @@ pub(crate) fn fresh_chat_hash() -> u64 {
         .unwrap_or(0);
     let seq = CHAT_ID_SEQ.fetch_add(1, Ordering::Relaxed);
     nanos.rotate_left(17) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 pub(crate) async fn read_chat_lines(path: &std::path::Path) -> Result<Vec<String>, String> {
@@ -93,6 +104,7 @@ pub async fn list_chats(state: &AppState, character: &str) -> Result<Vec<Value>,
         let Ok(lines) = read_chat_lines(&path).await else {
             continue;
         };
+        let identity = chat_identity_from_lines(&lines);
         let mut count = 0usize;
         let mut last_message = String::new();
         for line in lines.iter().skip(1) {
@@ -110,7 +122,11 @@ pub async fn list_chats(state: &AppState, character: &str) -> Result<Vec<Value>,
                 "file_name": file_name,
                 "chat_items": count,
                 "last_message": last_message,
-                "last_message_date": modified
+                "last_message_date": modified,
+                "chat_id": identity.id,
+                "parent_id": identity.parent_id,
+                "branch_index": identity.branch_index,
+                "branch_label": identity.branch_label
             }),
         ));
     }
@@ -137,6 +153,7 @@ pub async fn read_chat_value(
     if !header.is_object() {
         return Err("聊天文件格式无效".to_string());
     }
+    let identity = chat_identity_from_header(&header);
     let mut messages = Vec::with_capacity(lines.len().saturating_sub(1));
     for line in lines.iter().skip(1) {
         if line.trim().is_empty() {
@@ -170,6 +187,10 @@ pub async fn read_chat_value(
         "character_name": character_name,
         "user_name": user_name,
         "file_name": file_name,
+        "chat_id": identity.id,
+        "parent_id": identity.parent_id,
+        "branch_index": identity.branch_index,
+        "branch_label": identity.branch_label,
         "messages": messages
     });
     if let Some(create_date) = header.get("create_date") {
@@ -231,7 +252,7 @@ pub async fn create_chat(
     } else {
         user.trim()
     };
-    let header = json!({
+    let mut header = json!({
         "character_name": character_name,
         "user_name": user_name,
         "create_date": format!("{millis}"),
@@ -239,6 +260,11 @@ pub async fn create_chat(
             "chat_id_hash": fresh_chat_hash()
         }
     });
+    let identity = ChatIdentity::root(
+        fresh_chat_id(fresh_chat_hash()),
+        format!("{millis}"),
+    );
+    set_chat_identity_in_header(&mut header, &identity)?;
     let mut records = vec![serde_json::to_string(&header).map_err(|error| error.to_string())?];
     if !first_message.is_empty() {
         let message = json!({
@@ -297,9 +323,88 @@ pub async fn add_message(
     read_chat_value(state, character, file).await
 }
 
+async fn chat_tree_links(state: &AppState, character: &str) -> Result<Vec<ChatTreeLink>, String> {
+    let dir = chat_dir(state, character)?;
+    let mut entries = match tokio::fs::read_dir(&dir).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut links = Vec::new();
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|error| error.to_string())?
+    {
+        let path = entry.path();
+        if !path.is_file()
+            || !path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
+        {
+            continue;
+        }
+        let Ok(lines) = read_chat_lines(&path).await else {
+            continue;
+        };
+        let Some(header) = lines.first().and_then(|line| serde_json::from_str::<Value>(line).ok())
+        else {
+            continue;
+        };
+        let identity = chat_identity_from_header(&header);
+        links.push(ChatTreeLink {
+            file_name: entry.file_name().to_string_lossy().to_string(),
+            id: identity.id,
+            parent_id: identity.parent_id,
+        });
+    }
+    Ok(links)
+}
+
 pub async fn delete_chat(state: &AppState, character: &str, file: &str) -> Result<(), String> {
     let path = chat_file_path(&state.root, character, file)?;
     tokio::fs::remove_file(path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Deletes a branch node, either promoting children one level or removing the
+/// whole subtree. The target file itself is always removed.
+pub async fn delete_chat_with_mode(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    mode: &str,
+) -> Result<(), String> {
+    let target_path = chat_file_path(&state.root, character, file)?;
+    if !target_path.exists() {
+        return Err("聊天不存在".to_string());
+    }
+    let links = chat_tree_links(state, character).await?;
+    match mode {
+        "promote" => {
+            for (child_file, new_parent) in promote_child_parents(file, &links) {
+                let child_path = chat_file_path(&state.root, character, &child_file)?;
+                let mut lines = read_chat_lines(&child_path).await?;
+                let mut identity = chat_identity_from_lines(&lines);
+                identity.parent_id = new_parent;
+                set_chat_identity_in_lines(&mut lines, &identity)?;
+                write_chat_lines(&child_path, &lines).await?;
+            }
+        }
+        "tree" => {
+            for descendant in chat_descendant_files(file, &links) {
+                if descendant == file {
+                    continue;
+                }
+                let child_path = chat_file_path(&state.root, character, &descendant)?;
+                let _ = tokio::fs::remove_file(child_path).await;
+            }
+        }
+        _ => return Err("删除模式无效".to_string()),
+    }
+    tokio::fs::remove_file(target_path)
         .await
         .map_err(|error| error.to_string())
 }
@@ -347,7 +452,12 @@ pub async fn duplicate_chat(
     let content = tokio::fs::read_to_string(&source_path)
         .await
         .map_err(|error| error.to_string())?;
-    let lines = prepare_chat_lines(&content, character, fresh_chat_hash())?;
+    let mut lines = prepare_chat_lines(&content, character, fresh_chat_hash())?;
+    let identity = ChatIdentity::root(
+        fresh_chat_id(fresh_chat_hash()),
+        format!("{}", now_millis()),
+    );
+    set_chat_identity_in_lines(&mut lines, &identity)?;
     let target_name = new_name.trim();
     let base_name = if target_name.is_empty() {
         let source_stem = std::path::Path::new(file)
@@ -376,8 +486,31 @@ pub async fn branch_chat(
     let content = tokio::fs::read_to_string(&source_path)
         .await
         .map_err(|error| error.to_string())?;
-    let lines = branch_chat_lines(&content, character, index as usize, fresh_chat_hash())?;
+    let source_lines = read_chat_lines(&source_path).await?;
+    let mut parent_identity = chat_identity_from_lines(&source_lines);
+    if parent_identity.id.is_none() {
+        parent_identity.id = Some(fresh_chat_id(fresh_chat_hash()));
+        if parent_identity.created_at.is_none() {
+            parent_identity.created_at = Some(now_millis().to_string());
+        }
+        let mut updated = source_lines.clone();
+        set_chat_identity_in_lines(&mut updated, &parent_identity)?;
+        write_chat_lines(&source_path, &updated).await?;
+    }
+    let mut lines = branch_chat_lines(&content, character, index as usize, fresh_chat_hash())?;
     let target_name = new_name.trim();
+    let child_identity = ChatIdentity::branch(
+        fresh_chat_id(fresh_chat_hash()),
+        parent_identity.id.unwrap_or_default(),
+        index as u64,
+        if target_name.is_empty() {
+            None
+        } else {
+            Some(target_name.to_string())
+        },
+        now_millis().to_string(),
+    );
+    set_chat_identity_in_lines(&mut lines, &child_identity)?;
     let base_name = if target_name.is_empty() {
         let source_stem = std::path::Path::new(file)
             .file_stem()
@@ -407,7 +540,12 @@ pub async fn import_chat(
     content: &str,
 ) -> Result<String, String> {
     state.get_character(character).await?;
-    let lines = prepare_chat_lines(content, character, fresh_chat_hash())?;
+    let mut lines = prepare_chat_lines(content, character, fresh_chat_hash())?;
+    let identity = ChatIdentity::root(
+        fresh_chat_id(fresh_chat_hash()),
+        format!("{}", now_millis()),
+    );
+    set_chat_identity_in_lines(&mut lines, &identity)?;
     let raw_stem = std::path::Path::new(name)
         .file_stem()
         .and_then(|value| value.to_str())
@@ -475,4 +613,100 @@ pub fn messages_from_chat_value(chat: &Value) -> Vec<ChatMessageDto> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::AppState;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_root() -> std::path::PathBuf {
+        let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "tavern-nsh-chat-store-{}-{seq}",
+            std::process::id()
+        ))
+    }
+
+    #[tokio::test]
+    async fn branch_metadata_rename_and_delete_modes_work() {
+        let root = temp_root();
+        let state = AppState::new(root.clone());
+        state.initialize().await.expect("initialize");
+        let character = "default_Seraphina";
+
+        let created = create_chat(&state, character, "User", "开场")
+            .await
+            .expect("create");
+        let created_json: Value = serde_json::from_str(&created).expect("chat json");
+        let root_file = created_json["file_name"]
+            .as_str()
+            .expect("file name")
+            .to_string();
+        let root_id = created_json["chat_id"]
+            .as_str()
+            .expect("stable chat id")
+            .to_string();
+
+        let branch_file = branch_chat(&state, character, &root_file, 0, "")
+            .await
+            .expect("branch");
+        let branch_json = read_chat_value(&state, character, &branch_file)
+            .await
+            .expect("branch chat");
+        let branch_id = branch_json["chat_id"].as_str().expect("branch id").to_string();
+        assert_eq!(branch_json["parent_id"], root_id);
+        assert_eq!(branch_json["branch_index"], 0);
+
+        let nested_file = branch_chat(&state, character, &branch_file, 0, "")
+            .await
+            .expect("nested branch");
+        let nested_json = read_chat_value(&state, character, &nested_file)
+            .await
+            .expect("nested chat");
+        assert_eq!(nested_json["parent_id"], branch_id);
+
+        // Renaming the file must not break the stable id/parent relationship.
+        let renamed = rename_chat(&state, character, &root_file, "主对话")
+            .await
+            .expect("rename");
+        let rows = list_chats(&state, character).await.expect("list");
+        let renamed_row = rows
+            .iter()
+            .find(|row| row["file_name"] == renamed)
+            .expect("renamed row");
+        assert_eq!(renamed_row["chat_id"], root_id);
+        let branch_after_rename = read_chat_value(&state, character, &branch_file)
+            .await
+            .expect("branch after rename");
+        assert_eq!(branch_after_rename["parent_id"], root_id);
+
+        // Promote delete: children move one level up, nested branch stays linked.
+        delete_chat_with_mode(&state, character, &renamed, "promote")
+            .await
+            .expect("promote delete");
+        let promoted = read_chat_value(&state, character, &branch_file)
+            .await
+            .expect("promoted branch");
+        assert!(promoted["parent_id"].is_null());
+        let nested_after_promote = read_chat_value(&state, character, &nested_file)
+            .await
+            .expect("nested after promote");
+        assert_eq!(nested_after_promote["parent_id"], branch_id);
+
+        // Tree delete removes the whole subtree.
+        delete_chat_with_mode(&state, character, &branch_file, "tree")
+            .await
+            .expect("tree delete");
+        assert!(
+            read_chat_value(&state, character, &nested_file)
+                .await
+                .is_err()
+        );
+        assert!(list_chats(&state, character).await.expect("list").is_empty());
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
 }

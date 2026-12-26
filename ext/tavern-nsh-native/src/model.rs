@@ -75,7 +75,33 @@ pub struct ChatMessageDto {
     pub rest: Map<String, Value>,
 }
 
+pub const MESSAGE_VISIBILITY_VISIBLE: &str = "visible";
+pub const MESSAGE_VISIBILITY_HIDDEN: &str = "hidden";
+pub const MESSAGE_VISIBILITY_PROMPT_ONLY: &str = "prompt_only";
+
+pub fn normalize_message_visibility(raw: Option<&str>) -> &'static str {
+    match raw.map(str::trim).unwrap_or("") {
+        MESSAGE_VISIBILITY_HIDDEN => MESSAGE_VISIBILITY_HIDDEN,
+        MESSAGE_VISIBILITY_PROMPT_ONLY => MESSAGE_VISIBILITY_PROMPT_ONLY,
+        _ => MESSAGE_VISIBILITY_VISIBLE,
+    }
+}
+
 impl ChatMessageDto {
+    /// Returns the Tavern visibility flag stored in `extra.visibility`.
+    pub fn visibility(&self) -> &'static str {
+        normalize_message_visibility(
+            self.extra
+                .get("visibility")
+                .and_then(Value::as_str),
+        )
+    }
+
+    /// Whether this message participates in prompt assembly.
+    pub fn is_prompt_visible(&self) -> bool {
+        self.visibility() != MESSAGE_VISIBILITY_HIDDEN
+    }
+
     pub fn from_value(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
         let mut dto: ChatMessageDto = serde_json::from_value(Value::Object(object.clone())).ok()?;

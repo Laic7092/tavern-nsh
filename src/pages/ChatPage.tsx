@@ -23,6 +23,7 @@ import {
   chats,
   config,
   contextStats,
+  continueReply,
   createNewChat,
   currentChat,
   deleteChat,
@@ -34,6 +35,8 @@ import {
   duplicateChat,
   editMessage,
   exportChat,
+  exportChatTxt,
+  impersonateReply,
   importCharacter,
   importChat,
   importing,
@@ -42,6 +45,7 @@ import {
   loadWorldBooks,
   messageOf,
   notice,
+  nudgeReply,
   openChat,
   page,
   refreshContextStats,
@@ -52,6 +56,7 @@ import {
   selectCharacter,
   selected,
   sendMessage,
+  setMessageVisibility,
   sending,
   settingsSection,
   streamingText,
@@ -65,6 +70,7 @@ import type {
   CharacterItem,
   ChatItem,
   ChatMessage,
+  MessageVisibility,
   PromptPreviewDetail,
 } from "../types";
 import { CharacterAvatar } from "../components/CharacterAvatar";
@@ -98,6 +104,35 @@ function swipePosition(message: ChatMessage): number {
 
 function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? role;
+}
+
+function messageVisibility(message: ChatMessage): MessageVisibility {
+  const raw = message.extra?.visibility;
+  if (raw === "hidden" || raw === "prompt_only") return raw;
+  return "visible";
+}
+
+function chatKey(chat: { chat_id?: string | null; file_name: string }): string {
+  return chat.chat_id ?? chat.file_name;
+}
+
+function chatStem(fileName: string): string {
+  return fileName.replace(/\.jsonl$/i, "");
+}
+
+function chatPathLabel(fileName: string, list: ChatItem[]): string {
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  let cursor = list.find((chat) => chat.file_name === fileName);
+  while (cursor && !seen.has(cursor.file_name)) {
+    seen.add(cursor.file_name);
+    chain.push(chatStem(cursor.file_name));
+    cursor = cursor.parent_id
+      ? list.find((chat) => chat.chat_id === cursor!.parent_id)
+      : undefined;
+  }
+  chain.reverse();
+  return chain.join(" / ");
 }
 
 function promptPreviewText(detail: PromptPreviewDetail | null): string {
@@ -461,6 +496,12 @@ export function ChatPage() {
   const messageMenu = signal(-1);
   const mobilePane = signal<"list" | "chat">("list");
   const followOutput = signal(true);
+  const expandedChats = signal<string[]>([]);
+  const collapsedChats = signal<{ file: string; nodes: string[] }>({
+    file: "",
+    nodes: [],
+  });
+  const showHiddenMessages = signal(false);
   let messageScroll: ScrollRef | null = null;
   const modelReady = () => config().base_url !== "" && config().model !== "";
 
@@ -482,6 +523,134 @@ export function ChatPage() {
     if (!query) return chats();
     return chatSearchResults();
   });
+
+  const chatTree = computed(() => {
+    const list = chats();
+    const byFile = new Map<string, ChatItem>();
+    const children = new Map<string, ChatItem[]>();
+    const roots: ChatItem[] = [];
+    for (const chat of list) byFile.set(chat.file_name, chat);
+    for (const chat of list) {
+      const parent = chat.parent_id
+        ? list.find((candidate) => candidate.chat_id === chat.parent_id)
+        : undefined;
+      if (parent && parent.file_name !== chat.file_name) {
+        const bucket = children.get(parent.file_name) ?? [];
+        bucket.push(chat);
+        children.set(parent.file_name, bucket);
+      } else {
+        roots.push(chat);
+      }
+    }
+    for (const [key, bucket] of children) {
+      children.set(
+        key,
+        [...bucket].sort(
+          (left, right) =>
+            (left.branch_index ?? 0) - (right.branch_index ?? 0) ||
+            left.file_name.localeCompare(right.file_name),
+        ),
+      );
+    }
+    return { byFile, children, roots };
+  });
+
+  const currentChatPath = computed(() => {
+    const current = currentChat();
+    if (!current) return [] as ChatItem[];
+    const { byFile } = chatTree();
+    const chain: ChatItem[] = [];
+    const seen = new Set<string>();
+    let cursor = byFile.get(current.file_name);
+    while (cursor && !seen.has(cursor.file_name)) {
+      seen.add(cursor.file_name);
+      chain.push(cursor);
+      cursor = cursor.parent_id
+        ? chats().find((chat) => chat.chat_id === cursor!.parent_id)
+        : undefined;
+    }
+    chain.reverse();
+    return chain;
+  });
+
+  const currentAncestorFiles = computed(() => {
+    const path = currentChatPath();
+    const ancestors = new Set<string>();
+    for (let index = 0; index < path.length - 1; index += 1) {
+      ancestors.add(path[index].file_name);
+    }
+    return ancestors;
+  });
+
+  const chatRows = computed(() => {
+    const { children, roots } = chatTree();
+    const expanded = new Set(expandedChats());
+    const collapsedState = collapsedChats();
+    const currentFile = currentChat()?.file_name ?? "";
+    const collapsed = new Set(
+      collapsedState.file === currentFile ? collapsedState.nodes : [],
+    );
+    const ancestors = currentAncestorFiles();
+    const rows: {
+      chat: ChatItem;
+      depth: number;
+      childCount: number;
+      expanded: boolean;
+    }[] = [];
+    const seen = new Set<string>();
+    const walk = (chat: ChatItem, depth: number) => {
+      if (seen.has(chat.file_name)) return;
+      seen.add(chat.file_name);
+      const kids = children.get(chat.file_name) ?? [];
+      const isExpanded =
+        (expanded.has(chat.file_name) || ancestors.has(chat.file_name)) &&
+        !collapsed.has(chat.file_name);
+      rows.push({
+        chat,
+        depth,
+        childCount: kids.length,
+        expanded: isExpanded,
+      });
+      if (isExpanded) {
+        for (const kid of kids) walk(kid, Math.min(depth + 1, 6));
+      }
+    };
+    const childFiles = new Set<string>();
+    for (const bucket of children.values()) {
+      for (const child of bucket) childFiles.add(child.file_name);
+    }
+    for (const root of roots) walk(root, 0);
+    for (const chat of chats()) {
+      // Only orphan/cycle nodes need a fallback; never surface collapsed children.
+      if (!seen.has(chat.file_name) && !childFiles.has(chat.file_name)) {
+        walk(chat, 0);
+      }
+    }
+    return rows;
+  });
+
+  const currentChildCount = computed(() => {
+    const current = currentChat();
+    if (!current) return 0;
+    return (chatTree().children.get(current.file_name) ?? []).length;
+  });
+
+  const messageRows = computed(() => {
+    const messages = currentChat()?.messages ?? [];
+    return messages
+      .map((message, index) => ({ message, index }))
+      .filter(
+        (row) =>
+          showHiddenMessages() || messageVisibility(row.message) === "visible",
+      );
+  });
+
+  const nonVisibleMessageCount = computed(
+    () =>
+      (currentChat()?.messages ?? []).filter(
+        (message) => messageVisibility(message) !== "visible",
+      ).length,
+  );
 
   const contextUsageText = computed(() => {
     const stats = contextStats();
@@ -636,12 +805,51 @@ export function ChatPage() {
     void exportChat(character, chat.file_name);
   }
 
-  function deleteCurrentChat() {
+  function exportCurrentChatTxt() {
     const character = selected();
     const chat = currentChat();
     if (!character || !chat) return;
     closeChatManager();
-    void deleteChat(character, chat.file_name);
+    void exportChatTxt(character, chat.file_name);
+  }
+
+  function deleteCurrentChat(mode: "simple" | "promote" | "tree" = "simple") {
+    const character = selected();
+    const chat = currentChat();
+    if (!character || !chat) return;
+    closeChatManager();
+    void deleteChat(character, chat.file_name, mode);
+  }
+
+  function toggleChatExpanded(fileName: string) {
+    const row = chatRows().find((item) => item.chat.file_name === fileName);
+    const currentlyExpanded = row?.expanded ?? false;
+    const expanded = expandedChats();
+    const currentFile = currentChat()?.file_name ?? "";
+    const collapsedState = collapsedChats();
+    const collapsed =
+      collapsedState.file === currentFile ? collapsedState.nodes : [];
+    if (currentlyExpanded) {
+      collapsedChats.set({
+        file: currentFile,
+        nodes: Array.from(new Set([...collapsed, fileName])),
+      });
+      expandedChats.set(expanded.filter((item) => item !== fileName));
+    } else {
+      collapsedChats.set({
+        file: currentFile,
+        nodes: collapsed.filter((item) => item !== fileName),
+      });
+      expandedChats.set(Array.from(new Set([...expanded, fileName])));
+    }
+  }
+
+  function runQuickAction(action: "continue" | "impersonate" | "nudge") {
+    if (sending()) return;
+    followOutput.set(true);
+    if (action === "continue") void continueReply();
+    if (action === "impersonate") void impersonateReply();
+    if (action === "nudge") void nudgeReply();
   }
 
   async function saveRename() {
@@ -913,47 +1121,150 @@ export function ChatPage() {
                       没有匹配的聊天
                     </Text>
                   ) : null}
-                  <Each of={filteredChats()} key={(chat) => chat.file_name}>
-                    {(chat) => (
-                      <View
-                        testID={`chat-row-${chat().file_name}`}
-                        role="button"
-                        accessibilityLabel={`${chat().file_name}，${chat().chat_items} 条消息`}
-                        accessibilityState={{
-                          selected:
-                            currentChat()?.file_name === chat().file_name,
-                        }}
-                        onPress={() => pickChat(chat())}
-                        class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
-                          currentChat()?.file_name === chat().file_name
-                            ? "border-border bg-muted"
-                            : "border-transparent bg-card"
-                        }`}
-                      >
-                        <Text
-                          class="text-xs font-medium text-card-foreground"
-                          style={{ numberOfLines: 1 }}
+                  {chatQuery().trim() !== "" ? (
+                    <Each of={filteredChats()} key={(chat) => chat.file_name}>
+                      {(chat) => (
+                        <View
+                          testID={`chat-row-${chat().file_name}`}
+                          role="button"
+                          accessibilityLabel={`${chat().file_name}，${chat().chat_items} 条消息`}
+                          accessibilityState={{
+                            selected:
+                              currentChat()?.file_name === chat().file_name,
+                          }}
+                          onPress={() => pickChat(chat())}
+                          class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
+                            currentChat()?.file_name === chat().file_name
+                              ? "border-border bg-muted"
+                              : "border-transparent bg-card"
+                          }`}
                         >
-                          {chat().file_name}
-                        </Text>
-                        <Text
-                          class="text-xs text-muted-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {chat().chat_items} 条 · {chat().last_message}
-                        </Text>
-                        {chat().snippet ? (
                           <Text
-                            testID={`chat-snippet-${chat().file_name}`}
-                            class="text-xs text-muted-foreground"
-                            style={{ numberOfLines: 2 }}
+                            class="text-xs font-medium text-card-foreground"
+                            style={{ numberOfLines: 1 }}
                           >
-                            {chat().snippet}
+                            {chat().file_name}
                           </Text>
-                        ) : null}
-                      </View>
-                    )}
-                  </Each>
+                          {chatPathLabel(chat().file_name, chats()).includes(
+                            " / ",
+                          ) ? (
+                            <Text
+                              testID={`chat-path-${chat().file_name}`}
+                              class="text-xs text-muted-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {chatPathLabel(chat().file_name, chats())}
+                            </Text>
+                          ) : null}
+                          <Text
+                            class="text-xs text-muted-foreground"
+                            style={{ numberOfLines: 1 }}
+                          >
+                            {chat().chat_items} 条 · {chat().last_message}
+                          </Text>
+                          {chat().snippet ? (
+                            <Text
+                              testID={`chat-snippet-${chat().file_name}`}
+                              class="text-xs text-muted-foreground"
+                              style={{ numberOfLines: 2 }}
+                            >
+                              {chat().snippet}
+                            </Text>
+                          ) : null}
+                        </View>
+                      )}
+                    </Each>
+                  ) : (
+                    <Each
+                      of={chatRows()}
+                      key={(row) => row.chat.file_name}
+                    >
+                      {(row) => (
+                        <View
+                          class={`flex-row items-start gap-1 rounded-2xl border py-1.5 ${
+                            currentChat()?.file_name === row().chat.file_name
+                              ? "border-border bg-muted"
+                              : "border-transparent bg-card"
+                          }`}
+                          style={{ paddingLeft: 6 + row().depth * 14 }}
+                        >
+                          {row().childCount > 0 ? (
+                            <ActionButton
+                              testID={`chat-toggle-${row().chat.file_name}`}
+                              label={row().expanded ? "▾" : "▸"}
+                              tone="ghost"
+                              accessibilityLabel={
+                                row().expanded ? "折叠子分支" : "展开子分支"
+                              }
+                              class="h-6 px-1.5"
+                              onPress={() =>
+                                toggleChatExpanded(row().chat.file_name)
+                              }
+                            />
+                          ) : (
+                            <View style={{ width: 22 }} />
+                          )}
+                          <View
+                            testID={`chat-row-${row().chat.file_name}`}
+                            role="button"
+                            accessibilityLabel={`${row().chat.file_name}，${row().chat.chat_items} 条消息`}
+                            accessibilityState={{
+                              selected:
+                                currentChat()?.file_name ===
+                                row().chat.file_name,
+                            }}
+                            onPress={() => pickChat(row().chat)}
+                            class="flex-1 gap-1 py-1 active:opacity-80 hover:bg-muted"
+                          >
+                            <Text
+                              class="text-xs font-medium text-card-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {row().chat.file_name}
+                            </Text>
+                            <Text
+                              class="text-xs text-muted-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {row().chat.chat_items} 条 ·{" "}
+                              {row().chat.last_message}
+                            </Text>
+                            {row().chat.parent_id ? (
+                              <Text
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                分支 · 从第{" "}
+                                {(row().chat.branch_index ?? 0) + 1} 条
+                                {row().chat.branch_label
+                                  ? ` · ${row().chat.branch_label}`
+                                  : ""}
+                              </Text>
+                            ) : null}
+                            {row().childCount > 0 ? (
+                              <Text
+                                testID={`chat-child-count-${row().chat.file_name}`}
+                                class="text-xs text-muted-foreground"
+                              >
+                                {row().expanded
+                                  ? `子分支 ${row().childCount}`
+                                  : `子分支 ${row().childCount}（已折叠）`}
+                              </Text>
+                            ) : null}
+                            {row().chat.snippet ? (
+                              <Text
+                                testID={`chat-snippet-${row().chat.file_name}`}
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 2 }}
+                              >
+                                {row().chat.snippet}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      )}
+                    </Each>
+                  )}
                 </>
               ) : null}
             </View>
@@ -1037,6 +1348,38 @@ export function ChatPage() {
                       ) : null}
                     </View>
                   </View>
+                  {currentChatPath().length > 1 ? (
+                    <View
+                      testID="chat-breadcrumb"
+                      class="flex-row flex-wrap items-center gap-1"
+                    >
+                      <Each
+                        of={currentChatPath()}
+                        key={(node) => node.file_name}
+                      >
+                        {(node, index) => (
+                          <View class="flex-row items-center gap-1">
+                            {index() > 0 ? (
+                              <Text class="text-xs text-muted-foreground">
+                                /
+                              </Text>
+                            ) : null}
+                            <ActionButton
+                              testID={`chat-breadcrumb-${index()}`}
+                              label={chatStem(node().file_name)}
+                              tone={
+                                node().file_name === currentChat()?.file_name
+                                  ? "primary"
+                                  : "ghost"
+                              }
+                              class="h-6 px-1.5"
+                              onPress={() => pickChat(node())}
+                            />
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                  ) : null}
                 </View>
 
                 <Scroll
@@ -1051,8 +1394,11 @@ export function ChatPage() {
                       paddingRight: compact() ? 16 : 24,
                     }}
                   >
-                    <Each of={currentChat()?.messages ?? []} key="index">
-                      {(message, index) => (
+                    <Each
+                      of={messageRows()}
+                      key={(row) => String(row.index)}
+                    >
+                      {(row) => (
                         <View
                           class="gap-1"
                           style={{
@@ -1065,7 +1411,7 @@ export function ChatPage() {
                             alignSelf:
                               platform.idiom === "terminal"
                                 ? "stretch"
-                                : message().is_user
+                                : row().message.is_user
                                   ? "flex-end"
                                   : "flex-start",
                           }}
@@ -1074,15 +1420,15 @@ export function ChatPage() {
                             class="gap-2 rounded-2xl border px-4 py-3"
                             style={{
                               maxWidth: "100%",
-                              backgroundColor: message().is_user
+                              backgroundColor: row().message.is_user
                                 ? token("primary")
                                 : token("card"),
-                              borderWidth: message().is_user ? 0 : 1,
+                              borderWidth: row().message.is_user ? 0 : 1,
                               borderColor: token("border"),
                             }}
                           >
                             <View class="flex-row items-center gap-2">
-                              {!message().is_user ? (
+                              {!row().message.is_user ? (
                                 <CharacterAvatar
                                   character={selected()!}
                                   size={22}
@@ -1091,19 +1437,31 @@ export function ChatPage() {
                               <Text
                                 class="text-xs font-medium"
                                 style={{
-                                  color: message().is_user
+                                  color: row().message.is_user
                                     ? token("primary-foreground")
                                     : token("muted-foreground"),
                                   opacity: 0.85,
                                 }}
                               >
-                                {message().is_user
+                                {row().message.is_user
                                   ? "你"
-                                  : selected()?.name ?? message().name}
+                                  : selected()?.name ?? row().message.name}
                               </Text>
+                              {messageVisibility(row().message) !==
+                              "visible" ? (
+                                <Text
+                                  testID={`message-visibility-${row().index}`}
+                                  class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+                                >
+                                  {messageVisibility(row().message) ===
+                                  "hidden"
+                                    ? "隐藏"
+                                    : "仅提示词"}
+                                </Text>
+                              ) : null}
                             </View>
 
-                            {editingIndex() === index() ? (
+                            {editingIndex() === row().index ? (
                               <View
                                 class="gap-2"
                                 style={{
@@ -1132,7 +1490,7 @@ export function ChatPage() {
                                       const character = selected();
                                       const chat = currentChat();
                                       if (!character || !chat) return;
-                                      const target = index();
+                                      const target = row().index;
                                       const text = editingText();
                                       if (!text.trim()) {
                                         chatError.set("消息内容不能为空");
@@ -1155,88 +1513,88 @@ export function ChatPage() {
                                   />
                                 </View>
                               </View>
-                            ) : message().is_user ? (
+                            ) : row().message.is_user ? (
                               <Text
                                 class="text-sm"
                                 style={{ color: token("primary-foreground") }}
                               >
-                                {message().mes}
+                                {row().message.mes}
                               </Text>
                             ) : (
                               <TextView
                                 class="text-sm"
-                                markdown={message().mes}
+                                markdown={row().message.mes}
                                 selectable
                               />
                             )}
                           </View>
 
-                          {editingIndex() !== index() ? (
+                          {editingIndex() !== row().index ? (
                             <View
                               class="flex-row flex-wrap items-center gap-1"
                               style={{
-                                justifyContent: message().is_user
+                                justifyContent: row().message.is_user
                                   ? "flex-end"
                                   : "flex-start",
                               }}
                             >
-                              {!message().is_user &&
-                              swipeList(message()).length > 1 ? (
+                              {!row().message.is_user &&
+                              swipeList(row().message).length > 1 ? (
                                 <View class="flex-row items-center gap-0.5">
                                   <ActionButton
-                                    testID={`swipe-prev-${index()}`}
+                                    testID={`swipe-prev-${row().index}`}
                                     label="‹"
                                     tone="ghost"
                                     accessibilityLabel="上一个候选回复"
                                     class="h-7 px-2"
                                     disabled={
-                                      sending() || swipePosition(message()) === 0
+                                      sending() || swipePosition(row().message) === 0
                                     }
                                     onPress={() => {
                                       const character = selected();
                                       const chat = currentChat();
                                       if (!character || !chat) return;
-                                      const position = swipePosition(message());
+                                      const position = swipePosition(row().message);
                                       if (position > 0) {
                                         void switchSwipe(
                                           character,
                                           chat.file_name,
-                                          index(),
+                                          row().index,
                                           position - 1,
                                         );
                                       }
                                     }}
                                   />
                                   <Text
-                                    testID={`swipe-indicator-${index()}`}
+                                    testID={`swipe-indicator-${row().index}`}
                                     class="text-xs text-muted-foreground"
                                   >
-                                    {`${swipePosition(message()) + 1}/${swipeList(message()).length}`}
+                                    {`${swipePosition(row().message) + 1}/${swipeList(row().message).length}`}
                                   </Text>
                                   <ActionButton
-                                    testID={`swipe-next-${index()}`}
+                                    testID={`swipe-next-${row().index}`}
                                     label="›"
                                     tone="ghost"
                                     accessibilityLabel="下一个候选回复"
                                     class="h-7 px-2"
                                     disabled={
                                       sending() ||
-                                      swipePosition(message()) >=
-                                        swipeList(message()).length - 1
+                                      swipePosition(row().message) >=
+                                        swipeList(row().message).length - 1
                                     }
                                     onPress={() => {
                                       const character = selected();
                                       const chat = currentChat();
                                       if (!character || !chat) return;
-                                      const position = swipePosition(message());
+                                      const position = swipePosition(row().message);
                                       if (
                                         position <
-                                        swipeList(message()).length - 1
+                                        swipeList(row().message).length - 1
                                       ) {
                                         void switchSwipe(
                                           character,
                                           chat.file_name,
-                                          index(),
+                                          row().index,
                                           position + 1,
                                         );
                                       }
@@ -1245,12 +1603,12 @@ export function ChatPage() {
                                 </View>
                               ) : null}
                               <ActionButton
-                                testID={`message-more-${index()}`}
+                                testID={`message-more-${row().index}`}
                                 label="⋯"
                                 tone="ghost"
                                 accessibilityLabel="消息操作"
                                 class="h-7 px-2"
-                                onPress={() => messageMenu.set(index())}
+                                onPress={() => messageMenu.set(row().index)}
                               />
                             </View>
                           ) : null}
@@ -1365,6 +1723,21 @@ export function ChatPage() {
                           </Text>
                         </View>
                       ) : null}
+                      {nonVisibleMessageCount() > 0 ? (
+                        <ActionButton
+                          testID="toggle-hidden-messages"
+                          label={
+                            showHiddenMessages()
+                              ? `收起隐藏消息 (${nonVisibleMessageCount()})`
+                              : `显示隐藏消息 (${nonVisibleMessageCount()})`
+                          }
+                          tone="ghost"
+                          class="h-6 px-1.5"
+                          onPress={() =>
+                            showHiddenMessages.set(!showHiddenMessages())
+                          }
+                        />
+                      ) : null}
                     </View>
                     {!followOutput() &&
                     (currentChat()?.messages.length ?? 0) > 0 ? (
@@ -1375,6 +1748,36 @@ export function ChatPage() {
                         onPress={scrollToBottom}
                       />
                     ) : null}
+                  </View>
+                  <View
+                    testID="chat-quick-actions"
+                    class="flex-row flex-wrap items-center gap-1.5"
+                  >
+                    <ActionButton
+                      testID="continue-button"
+                      label="续写"
+                      tone="outline"
+                      disabled={
+                        sending() ||
+                        !currentChat() ||
+                        (currentChat()?.messages.length ?? 0) === 0
+                      }
+                      onPress={() => runQuickAction("continue")}
+                    />
+                    <ActionButton
+                      testID="impersonate-button"
+                      label="代写"
+                      tone="outline"
+                      disabled={sending() || !currentChat()}
+                      onPress={() => runQuickAction("impersonate")}
+                    />
+                    <ActionButton
+                      testID="nudge-button"
+                      label="旁白推进"
+                      tone="outline"
+                      disabled={sending() || !currentChat()}
+                      onPress={() => runQuickAction("nudge")}
+                    />
                   </View>
                   <View class="flex-row items-end gap-2">
                     <Input
@@ -1659,9 +2062,16 @@ export function ChatPage() {
               />
               <ActionButton
                 testID="export-chat"
-                label="导出到剪贴板"
+                label="导出 JSONL 到剪贴板"
                 tone="outline"
                 onPress={exportCurrentChat}
+                class="w-full"
+              />
+              <ActionButton
+                testID="export-chat-txt"
+                label="导出 TXT 到剪贴板"
+                tone="outline"
+                onPress={exportCurrentChatTxt}
                 class="w-full"
               />
             </View>
@@ -1671,26 +2081,57 @@ export function ChatPage() {
                 危险操作
               </Text>
               {confirmDeleteChat() ? (
-                <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
-                  <Text class="text-xs text-muted-foreground">
-                    删除后无法恢复，确定删除当前聊天吗？
-                  </Text>
-                  <View class="flex-row justify-end gap-2">
+                currentChildCount() > 0 ? (
+                  <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
+                    <Text class="text-xs text-muted-foreground">
+                      当前聊天有 {currentChildCount()} 个子分支，请选择删除方式：
+                    </Text>
                     <ActionButton
                       testID="confirm-delete-chat"
-                      label="确认删除"
+                      label="仅删除当前分支（子分支上移）"
                       tone="destructive"
                       disabled={sending()}
-                      onPress={deleteCurrentChat}
+                      onPress={() => deleteCurrentChat("promote")}
+                      class="w-full"
+                    />
+                    <ActionButton
+                      testID="confirm-delete-chat-tree"
+                      label="删除整个分支树"
+                      tone="destructive"
+                      disabled={sending()}
+                      onPress={() => deleteCurrentChat("tree")}
+                      class="w-full"
                     />
                     <ActionButton
                       testID="cancel-delete-chat"
                       label="取消"
                       tone="outline"
                       onPress={() => confirmDeleteChat.set(false)}
+                      class="w-full"
                     />
                   </View>
-                </View>
+                ) : (
+                  <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
+                    <Text class="text-xs text-muted-foreground">
+                      删除后无法恢复，确定删除当前聊天吗？
+                    </Text>
+                    <View class="flex-row justify-end gap-2">
+                      <ActionButton
+                        testID="confirm-delete-chat"
+                        label="确认删除"
+                        tone="destructive"
+                        disabled={sending()}
+                        onPress={() => deleteCurrentChat("simple")}
+                      />
+                      <ActionButton
+                        testID="cancel-delete-chat"
+                        label="取消"
+                        tone="outline"
+                        onPress={() => confirmDeleteChat.set(false)}
+                      />
+                    </View>
+                  </View>
+                )
               ) : (
                 <ActionButton
                   testID="delete-chat"
@@ -1785,6 +2226,75 @@ export function ChatPage() {
                       character,
                       chat.file_name,
                       action().index,
+                    );
+                  }}
+                  class="w-full"
+                />
+                <ActionButton
+                  testID={`visibility-visible-${action().index}`}
+                  label="恢复显示"
+                  tone="outline"
+                  disabled={
+                    sending() ||
+                    messageVisibility(action().message) === "visible"
+                  }
+                  onPress={() => {
+                    const character = selected();
+                    const chat = currentChat();
+                    const target = action().index;
+                    messageMenu.set(-1);
+                    if (!character || !chat) return;
+                    void setMessageVisibility(
+                      character,
+                      chat.file_name,
+                      target,
+                      "visible",
+                    );
+                  }}
+                  class="w-full"
+                />
+                <ActionButton
+                  testID={`visibility-prompt-only-${action().index}`}
+                  label="设为仅提示词（聊天中隐藏）"
+                  tone="outline"
+                  disabled={
+                    sending() ||
+                    messageVisibility(action().message) === "prompt_only"
+                  }
+                  onPress={() => {
+                    const character = selected();
+                    const chat = currentChat();
+                    const target = action().index;
+                    messageMenu.set(-1);
+                    if (!character || !chat) return;
+                    void setMessageVisibility(
+                      character,
+                      chat.file_name,
+                      target,
+                      "prompt_only",
+                    );
+                  }}
+                  class="w-full"
+                />
+                <ActionButton
+                  testID={`visibility-hidden-${action().index}`}
+                  label="设为隐藏（不进入提示词）"
+                  tone="outline"
+                  disabled={
+                    sending() ||
+                    messageVisibility(action().message) === "hidden"
+                  }
+                  onPress={() => {
+                    const character = selected();
+                    const chat = currentChat();
+                    const target = action().index;
+                    messageMenu.set(-1);
+                    if (!character || !chat) return;
+                    void setMessageVisibility(
+                      character,
+                      chat.file_name,
+                      target,
+                      "hidden",
                     );
                   }}
                   class="w-full"

@@ -60,6 +60,26 @@ fn collect_search_chats(root: &std::path::Path, needle: &str, results: &mut Vec<
             })
             .collect();
         chat_files.sort_by_key(|entry| entry.path());
+        let mut tree_links: Vec<crate::chat_ops::ChatTreeLink> = Vec::new();
+        for entry in &chat_files {
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            let Ok(raw) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let Some(header) = raw
+                .lines()
+                .next()
+                .and_then(|line| serde_json::from_str::<Value>(line).ok())
+            else {
+                continue;
+            };
+            let identity = crate::chat_ops::chat_identity_from_header(&header);
+            tree_links.push(crate::chat_ops::ChatTreeLink {
+                file_name,
+                id: identity.id,
+                parent_id: identity.parent_id,
+            });
+        }
         for chat_entry in chat_files {
             if results.len() >= 80 {
                 return;
@@ -84,14 +104,26 @@ fn collect_search_chats(root: &std::path::Path, needle: &str, results: &mut Vec<
                 }
                 hits += 1;
                 let sender = message.get("name").and_then(Value::as_str).unwrap_or("");
+                let path = crate::chat_ops::chat_tree_path(&file_name, &tree_links);
+                let path_suffix = if path.contains(" / ") {
+                    format!(" · {path}")
+                } else {
+                    String::new()
+                };
+                let subtitle = if sender.is_empty() {
+                    format!("聊天{path_suffix}")
+                } else {
+                    format!("聊天 · {sender}{path_suffix}")
+                };
                 results.push(json!({
                     "id": format!("chat:{character}:{file_name}:{}", line_index - 1),
                     "kind": "chat",
                     "title": format!("{character} · {file_name}"),
-                    "subtitle": if sender.is_empty() { "聊天".to_string() } else { format!("聊天 · {sender}") },
+                    "subtitle": subtitle,
                     "snippet": snippet_for(text),
                     "character": character,
                     "file": file_name,
+                    "path": path,
                     "message_index": line_index - 1
                 }));
             }

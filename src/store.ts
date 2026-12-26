@@ -11,6 +11,7 @@ import type {
   GenerationSnapshot,
   ImportCharacterResult,
   LlmConfigInfo,
+  MessageVisibility,
   PromptDefaults,
   PromptPreviewDetail,
   PromptPreviewMessage,
@@ -214,10 +215,20 @@ export async function openChat(chat: ChatItem) {
   }
 }
 
-export async function deleteChat(character: CharacterItem, file: string) {
+export type DeleteChatMode = "simple" | "promote" | "tree";
+
+export async function deleteChat(
+  character: CharacterItem,
+  file: string,
+  mode: DeleteChatMode = "simple",
+) {
   try {
     chatError.set("");
-    await Tavern.deleteChat(characterId(character), file);
+    if (mode === "simple") {
+      await Tavern.deleteChat(characterId(character), file);
+    } else {
+      await Tavern.deleteChatWithMode(characterId(character), file, mode);
+    }
     deletedMessage.set(null);
     contextStats.set(null);
     currentChat.set(null);
@@ -229,7 +240,13 @@ export async function deleteChat(character: CharacterItem, file: string) {
     }
     const next = chats()[0];
     if (next) await reloadChat(character, next.file_name);
-    notice.set("聊天已删除");
+    notice.set(
+      mode === "tree"
+        ? "已删除分支树"
+        : mode === "promote"
+          ? "已删除分支，子分支已上移"
+          : "聊天已删除",
+    );
   } catch (error) {
     chatError.set(`删除聊天失败：${messageOf(error)}`);
   }
@@ -289,6 +306,40 @@ export async function editMessage(
     notice.set("消息已修改");
   } catch (error) {
     chatError.set(`修改消息失败：${messageOf(error)}`);
+  }
+}
+
+export async function setMessageVisibility(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  visibility: MessageVisibility,
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.setMessageVisibility(
+        characterId(character),
+        file,
+        index,
+        visibility,
+      ),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set(
+      visibility === "visible"
+        ? "消息已恢复显示"
+        : visibility === "hidden"
+          ? "消息已隐藏（不进入提示词）"
+          : "消息已设为仅提示词",
+    );
+  } catch (error) {
+    chatError.set(`设置消息可见性失败：${messageOf(error)}`);
   }
 }
 
@@ -488,6 +539,18 @@ export async function exportChat(character: CharacterItem, file: string) {
     notice.set("聊天已导出到剪贴板");
   } catch (error) {
     chatError.set(`导出聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function exportChatTxt(character: CharacterItem, file: string) {
+  try {
+    chatError.set("");
+    notice.set("");
+    const content = await Tavern.exportChatTxt(characterId(character), file);
+    await Clipboard.writeText(content);
+    notice.set("聊天 TXT 已导出到剪贴板");
+  } catch (error) {
+    chatError.set(`导出 TXT 失败：${messageOf(error)}`);
   }
 }
 
@@ -945,6 +1008,57 @@ export async function regenerateReply() {
   const file = chat.file_name;
   await runGeneration(character, file, () =>
     Tavern.regenerateReply(characterId(character), file),
+  );
+}
+
+export async function continueReply() {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat || sending()) return;
+  const cfg = config();
+  if (!cfg.base_url || !cfg.model) {
+    chatError.set("请先在设置中配置模型接口");
+    settingsSection.set("model");
+    page.set("settings");
+    return;
+  }
+  const file = chat.file_name;
+  await runGeneration(character, file, () =>
+    Tavern.continueReply(characterId(character), file),
+  );
+}
+
+export async function impersonateReply() {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat || sending()) return;
+  const cfg = config();
+  if (!cfg.base_url || !cfg.model) {
+    chatError.set("请先在设置中配置模型接口");
+    settingsSection.set("model");
+    page.set("settings");
+    return;
+  }
+  const file = chat.file_name;
+  await runGeneration(character, file, () =>
+    Tavern.impersonateReply(characterId(character), file),
+  );
+}
+
+export async function nudgeReply() {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat || sending()) return;
+  const cfg = config();
+  if (!cfg.base_url || !cfg.model) {
+    chatError.set("请先在设置中配置模型接口");
+    settingsSection.set("model");
+    page.set("settings");
+    return;
+  }
+  const file = chat.file_name;
+  await runGeneration(character, file, () =>
+    Tavern.nudgeReply(characterId(character), file),
   );
 }
 

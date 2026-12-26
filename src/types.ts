@@ -34,17 +34,25 @@ export interface CharacterFields {
   tags: string[];
 }
 
+export type MessageVisibility = "visible" | "hidden" | "prompt_only";
+
 export interface ChatItem {
   file_name: string;
   chat_items: number;
   last_message: string;
   last_message_date: number;
   snippet?: string;
+  chat_id?: string | null;
+  parent_id?: string | null;
+  branch_index?: number | null;
+  branch_label?: string | null;
+  path?: string;
 }
 
 export interface ChatMessageExtra {
   swipe_id?: number | null;
   swipes?: string[] | null;
+  visibility?: MessageVisibility | string | null;
   [key: string]: unknown;
 }
 
@@ -63,6 +71,10 @@ export interface ChatData {
   file_name: string;
   messages: ChatMessage[];
   create_date?: string;
+  chat_id?: string | null;
+  parent_id?: string | null;
+  branch_index?: number | null;
+  branch_label?: string | null;
 }
 
 export interface WorldInfoSettings {
