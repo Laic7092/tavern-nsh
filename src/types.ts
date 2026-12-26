@@ -32,6 +32,8 @@ export interface CharacterFields {
   post_history_instructions: string;
   creator_notes: string;
   tags: string[];
+  alternate_greetings?: string[];
+  fav?: boolean;
 }
 
 export type MessageVisibility = "visible" | "hidden" | "prompt_only";
@@ -75,6 +77,19 @@ export interface ChatData {
   parent_id?: string | null;
   branch_index?: number | null;
   branch_label?: string | null;
+  summary?: string;
+  summary_updated_at?: string;
+  variables?: Record<string, string>;
+  checkpoint_count?: number;
+}
+
+export interface ChatCheckpointItem {
+  id: string;
+  name: string;
+  created_at: string;
+  message_count: number;
+  message_index: number;
+  preview: string;
 }
 
 export interface WorldInfoSettings {
@@ -147,6 +162,45 @@ export interface CustomHeaderEntry {
   value: string;
 }
 
+export interface AuthorNoteSettings {
+  enabled: boolean;
+  content: string;
+  role: string;
+  depth: number;
+}
+
+export interface ContextTemplateSettings {
+  enabled: boolean;
+  max_messages: number | null;
+  context_window: number | null;
+}
+
+export interface InstructModeSettings {
+  enabled: boolean;
+  system_sequence: string;
+  user_sequence: string;
+  assistant_sequence: string;
+  system_suffix: string;
+  user_suffix: string;
+  assistant_suffix: string;
+  system_name: string;
+  user_name: string;
+  assistant_name: string;
+  stop_sequence: string;
+}
+
+export interface UtilityPrompts {
+  continue_prompt: string;
+  impersonate_prompt: string;
+  nudge_prompt: string;
+  summarize_prompt: string;
+}
+
+export interface SummarySettings {
+  enabled: boolean;
+  depth: number;
+}
+
 export interface LlmConfigInfo {
   provider: string;
   api_format: string;
@@ -171,6 +225,13 @@ export interface LlmConfigInfo {
   prompt_preset: PromptPreset | null;
   active_prompt_preset_id?: string | null;
   context_window?: number;
+  author_note: AuthorNoteSettings;
+  context_template: ContextTemplateSettings;
+  instruct_mode: InstructModeSettings;
+  utility_prompts: UtilityPrompts;
+  stop_strings: string[];
+  summary: SummarySettings;
+  global_variables: Record<string, string>;
 }
 
 export interface ProviderConfigPatch {
@@ -233,6 +294,13 @@ export interface AdvancedConfigPatch {
   include_reasoning?: boolean | null;
   prompt_cache_ttl?: string;
   active_world_books?: string[];
+  author_note?: Partial<AuthorNoteSettings>;
+  context_template?: Partial<ContextTemplateSettings>;
+  instruct_mode?: Partial<InstructModeSettings>;
+  utility_prompts?: Partial<UtilityPrompts>;
+  stop_strings?: string[];
+  summary?: Partial<SummarySettings>;
+  global_variables?: Record<string, string>;
 }
 
 export interface GenerationSnapshot {

@@ -2,7 +2,7 @@ import { batch, Clipboard, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
-import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
+import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatCheckpointItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type Page = "chat" | "library" | "settings";
 export type LibrarySection =
@@ -95,6 +95,34 @@ export const config = signal<LlmConfigInfo>({
   world_info: { ...DEFAULT_WORLD_INFO_SETTINGS },
   prompt_preset: null,
   active_prompt_preset_id: null,
+  author_note: { enabled: false, content: "", role: "system", depth: 4 },
+  context_template: { enabled: false, max_messages: null, context_window: null },
+  instruct_mode: {
+    enabled: false,
+    system_sequence: "### {{name}}:\n{{content}}\n",
+    user_sequence: "### {{name}}:\n{{content}}\n",
+    assistant_sequence: "### {{name}}:\n{{content}}\n",
+    system_suffix: "",
+    user_suffix: "",
+    assistant_suffix: "",
+    system_name: "System",
+    user_name: "User",
+    assistant_name: "Assistant",
+    stop_sequence: "",
+  },
+  utility_prompts: {
+    continue_prompt:
+      "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.",
+    impersonate_prompt:
+      'Write the next message as the user "{{user}}" in first person. Output only the message text, with no name prefix or explanation.',
+    nudge_prompt:
+      'As the narrator, briefly advance the scene and describe what happens next. Do not speak or act for the user "{{user}}".',
+    summarize_prompt:
+      "Summarize the conversation concisely for long-term memory. Keep main facts, relationships, unresolved threads, and important setting details. Output only the summary in the same language as the conversation.",
+  },
+  stop_strings: [],
+  summary: { enabled: true, depth: 4 },
+  global_variables: {},
 });
 export const promptPresets = signal<PromptPresetRecord[]>([]);
 export const activePromptPresetId = signal<string | null>(null);
@@ -1243,6 +1271,300 @@ export async function loadPromptPreview(): Promise<PromptPreviewMessage[] | null
   if (!character || !chat) return null;
   const raw = await Tavern.previewPrompt(characterId(character), chat.file_name);
   return JSON.parse(raw) as PromptPreviewMessage[];
+}
+
+export async function addChatSystemMessage(
+  name: string,
+  text: string,
+): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  try {
+    chatError.set("");
+    notice.set("");
+    const updated = JSON.parse(
+      await Tavern.addChatMessage(
+        characterId(character),
+        chat.file_name,
+        name,
+        false,
+        true,
+        text,
+      ),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(updated);
+    await refreshChatList(character);
+    return true;
+  } catch (error) {
+    chatError.set(`添加消息失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function saveChatSummary(text: string): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  try {
+    chatError.set("");
+    notice.set("");
+    const updated = JSON.parse(
+      await Tavern.setChatSummary(characterId(character), chat.file_name, text),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(updated);
+    notice.set(text.trim() ? "摘要已保存" : "摘要已清除");
+    return true;
+  } catch (error) {
+    chatError.set(`保存摘要失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function clearChatSummary(): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  try {
+    chatError.set("");
+    notice.set("");
+    const updated = JSON.parse(
+      await Tavern.clearChatSummary(characterId(character), chat.file_name),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(updated);
+    notice.set("摘要已清除");
+    return true;
+  } catch (error) {
+    chatError.set(`清除摘要失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function summarizeChatWithModel(): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  const cfg = config();
+  if (!cfg.base_url.trim() || !cfg.model.trim()) {
+    chatError.set("请先在设置中配置模型接口");
+    return false;
+  }
+  try {
+    chatError.set("");
+    notice.set("");
+    const updated = JSON.parse(
+      await Tavern.summarizeChat(characterId(character), chat.file_name),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(updated);
+    notice.set("摘要已生成");
+    return true;
+  } catch (error) {
+    chatError.set(`生成摘要失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function loadChatCheckpoints(): Promise<ChatCheckpointItem[]> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return [];
+  return JSON.parse(
+    await Tavern.listChatCheckpoints(characterId(character), chat.file_name),
+  ) as ChatCheckpointItem[];
+}
+
+export async function saveChatCheckpoint(
+  name: string,
+  position: number,
+): Promise<ChatCheckpointItem[] | null> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return null;
+  try {
+    chatError.set("");
+    notice.set("");
+    const raw = await Tavern.saveChatCheckpoint(
+      characterId(character),
+      chat.file_name,
+      name,
+      position,
+    );
+    const list = JSON.parse(raw) as ChatCheckpointItem[];
+    notice.set("检查点已保存");
+    return list;
+  } catch (error) {
+    chatError.set(`保存检查点失败：${messageOf(error)}`);
+    return null;
+  }
+}
+
+export async function restoreChatCheckpoint(id: string): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  try {
+    chatError.set("");
+    notice.set("");
+    const restored = JSON.parse(
+      await Tavern.restoreChatCheckpoint(
+        characterId(character),
+        chat.file_name,
+        id,
+      ),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(restored);
+    await refreshChatList(character);
+    notice.set("已恢复检查点（已自动保存恢复前备份）");
+    return true;
+  } catch (error) {
+    chatError.set(`恢复检查点失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function deleteChatCheckpoint(
+  id: string,
+): Promise<ChatCheckpointItem[] | null> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return null;
+  try {
+    chatError.set("");
+    notice.set("");
+    const raw = await Tavern.deleteChatCheckpoint(
+      characterId(character),
+      chat.file_name,
+      id,
+    );
+    const list = JSON.parse(raw) as ChatCheckpointItem[];
+    notice.set("检查点已删除");
+    return list;
+  } catch (error) {
+    chatError.set(`删除检查点失败：${messageOf(error)}`);
+    return null;
+  }
+}
+
+export async function setChatVariable(
+  name: string,
+  value: string,
+): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  try {
+    chatError.set("");
+    const updated = JSON.parse(
+      await Tavern.setChatVariable(
+        characterId(character),
+        chat.file_name,
+        name,
+        value,
+      ),
+    ) as ChatData;
+    currentChat.set(updated);
+    return true;
+  } catch (error) {
+    chatError.set(`设置变量失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function clearChatVariables(): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return false;
+  try {
+    chatError.set("");
+    const updated = JSON.parse(
+      await Tavern.clearChatVariables(characterId(character), chat.file_name),
+    ) as ChatData;
+    currentChat.set(updated);
+    return true;
+  } catch (error) {
+    chatError.set(`清空变量失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function setGlobalVariable(
+  name: string,
+  value: string,
+): Promise<boolean> {
+  try {
+    chatError.set("");
+    const updated = JSON.parse(
+      await Tavern.setGlobalVariable(name, value),
+    ) as LlmConfigInfo;
+    config.set(updated);
+    return true;
+  } catch (error) {
+    chatError.set(`设置全局变量失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function clearGlobalVariable(name: string): Promise<boolean> {
+  try {
+    chatError.set("");
+    const updated = JSON.parse(
+      await Tavern.clearGlobalVariable(name),
+    ) as LlmConfigInfo;
+    config.set(updated);
+    return true;
+  } catch (error) {
+    chatError.set(`清除全局变量失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export function characterFieldsOf(character: CharacterItem): CharacterFields {
+  return {
+    name: character.name,
+    description: character.description,
+    personality: character.personality,
+    scenario: character.scenario,
+    first_mes: character.first_mes,
+    mes_example: character.mes_example,
+    system_prompt: character.system_prompt,
+    post_history_instructions: character.post_history_instructions,
+    creator_notes: character.creator_notes,
+    tags: [...(character.tags ?? [])],
+    alternate_greetings: [...(character.alternate_greetings ?? [])],
+    fav: character.fav === true,
+  };
+}
+
+export async function toggleCharacterFavorite(
+  character: CharacterItem,
+): Promise<boolean> {
+  const fields = characterFieldsOf(character);
+  fields.fav = !(character.fav === true);
+  const ok = await updateCharacter(character, fields);
+  if (ok) {
+    notice.set(fields.fav ? `已收藏角色：${character.name}` : `已取消收藏：${character.name}`);
+  }
+  return ok;
+}
+
+export async function exportWorldBook(book: WorldBookItem): Promise<boolean> {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    const content = await Tavern.exportWorldBook(book.file_id);
+    await Clipboard.writeText(content);
+    worldNotice.set(`世界书已导出到剪贴板：${book.name || book.file_id}`);
+    return true;
+  } catch (error) {
+    worldError.set(`导出世界书失败：${messageOf(error)}`);
+    return false;
+  }
 }
 
 export async function loadPromptPreviewDetail(): Promise<PromptPreviewDetail | null> {

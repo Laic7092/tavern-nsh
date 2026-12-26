@@ -196,6 +196,14 @@ pub async fn read_chat_value(
         .filter(|value| !value.trim().is_empty())
         .unwrap_or("User")
         .to_string();
+    let prompt_meta = crate::chat_meta::prompt_meta_from_header(&header);
+    let checkpoint_count = header
+        .get("chat_metadata")
+        .and_then(|metadata| metadata.get("tavern_nsh"))
+        .and_then(|namespace| namespace.get("checkpoints"))
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
     let mut value = json!({
         "character_name": character_name,
         "user_name": user_name,
@@ -204,6 +212,10 @@ pub async fn read_chat_value(
         "parent_id": identity.parent_id,
         "branch_index": identity.branch_index,
         "branch_label": identity.branch_label,
+        "summary": prompt_meta.summary,
+        "summary_updated_at": prompt_meta.summary_updated_at,
+        "variables": prompt_meta.variables,
+        "checkpoint_count": checkpoint_count,
         "messages": messages
     });
     if let Some(create_date) = header.get("create_date") {
@@ -351,6 +363,37 @@ pub(crate) fn set_generation_action(message: &mut Value, action: Option<&str>) {
         .as_object_mut()
         .expect("extra object")
         .insert("generation_action".to_string(), json!(action));
+}
+
+pub async fn add_role_message(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    name: &str,
+    is_user: bool,
+    is_system: bool,
+    content: &str,
+) -> Result<Value, String> {
+    let path = chat_file_path(&state.root, character, file)?;
+    let mut lines = read_chat_lines(&path).await?;
+    if lines.is_empty() {
+        return Err("聊天文件为空".to_string());
+    }
+    let content = content.trim();
+    if content.is_empty() {
+        return Err("消息不能为空".to_string());
+    }
+    let message = json!({
+        "name": name.trim(),
+        "is_user": is_user,
+        "is_system": is_system,
+        "send_date": "",
+        "mes": content,
+        "extra": {}
+    });
+    lines.push(serde_json::to_string(&message).map_err(|error| error.to_string())?);
+    write_chat_lines(&path, &lines).await?;
+    read_chat_value(state, character, file).await
 }
 
 pub async fn add_message(

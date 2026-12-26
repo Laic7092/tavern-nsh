@@ -1,5 +1,10 @@
 use std::collections::HashSet;
 
+use std::collections::HashMap;
+
+use crate::config::{
+    AuthorNoteSettings, ContextTemplateSettings, InstructModeSettings, SummarySettings,
+};
 use crate::model::{CharacterDto, ChatMessageDto};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -94,6 +99,17 @@ pub fn prompt_defaults() -> Value {
         "layers": default_layers(),
         "jailbreak": builtin_jailbreak_preset(),
     })
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PromptModules {
+    pub author_note: AuthorNoteSettings,
+    pub context_template: ContextTemplateSettings,
+    pub instruct_mode: InstructModeSettings,
+    pub summary: SummarySettings,
+    pub summary_text: String,
+    pub chat_variables: HashMap<String, String>,
+    pub global_variables: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug)]
@@ -232,6 +248,8 @@ fn build_stable_context(
     persona: &str,
     user_name: &str,
     model: &str,
+    variables: &HashMap<String, String>,
+    global_variables: &HashMap<String, String>,
 ) -> (
     MacroContext,
     String,
@@ -249,6 +267,8 @@ fn build_stable_context(
     ctx.set("model", model.trim());
     ctx.set("group", "");
     ctx.set("notchar", "");
+    ctx.set_variables(variables.clone());
+    ctx.set_global_variables(global_variables.clone());
     let expand_names = |text: &str| ctx.render(text);
     let description = expand_names(character.description.trim());
     let personality = expand_names(character.personality.trim());
@@ -556,6 +576,97 @@ pub fn assemble_prompt(
     world_settings: &WorldInfoSettings,
     preset: Option<&PromptPreset>,
 ) -> PromptAssembly {
+    assemble_prompt_with_modules(
+        character,
+        persona,
+        user_name,
+        model,
+        history,
+        books,
+        world_settings,
+        preset,
+        &PromptModules::default(),
+    )
+}
+
+fn insert_at_depth(messages: &mut Vec<Value>, depth: usize, role: &str, content: &str) {
+    let content = content.trim();
+    if content.is_empty() {
+        return;
+    }
+    let index = messages.len().saturating_sub(depth);
+    messages.insert(
+        index,
+        json!({ "role": normalize_role(role), "content": content }),
+    );
+}
+
+fn render_instruct_content(
+    sequence: &str,
+    suffix: &str,
+    name: &str,
+    content: &str,
+) -> String {
+    let mut rendered = if sequence.contains("{{content}}") {
+        sequence.replace("{{content}}", content)
+    } else {
+        format!("{sequence}{content}")
+    };
+    if sequence.contains("{{name}}") {
+        rendered = rendered.replace("{{name}}", name);
+    } else if !name.trim().is_empty() {
+        rendered = format!("{name}: {rendered}");
+    }
+    rendered.push_str(suffix);
+    rendered
+}
+
+fn apply_instruct_mode(messages: &mut [Value], settings: &InstructModeSettings) {
+    if !settings.enabled {
+        return;
+    }
+    for message in messages {
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("system");
+        let content = message
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let (sequence, suffix, name) = match role {
+            "user" => (
+                settings.user_sequence.as_str(),
+                settings.user_suffix.as_str(),
+                settings.user_name.as_str(),
+            ),
+            "assistant" => (
+                settings.assistant_sequence.as_str(),
+                settings.assistant_suffix.as_str(),
+                settings.assistant_name.as_str(),
+            ),
+            _ => (
+                settings.system_sequence.as_str(),
+                settings.system_suffix.as_str(),
+                settings.system_name.as_str(),
+            ),
+        };
+        let formatted = render_instruct_content(sequence, suffix, name, content);
+        message["content"] = json!(formatted);
+    }
+}
+
+pub fn assemble_prompt_with_modules(
+    character: &CharacterDto,
+    persona: &str,
+    user_name: &str,
+    model: &str,
+    history: &[ChatMessageDto],
+    books: &[LoadedBook],
+    world_settings: &WorldInfoSettings,
+    preset: Option<&PromptPreset>,
+    modules: &PromptModules,
+) -> PromptAssembly {
     let (
         mut stable_ctx,
         system_prompt,
@@ -565,18 +676,33 @@ pub fn assemble_prompt(
         scenario,
         mes_example,
         _creator_notes,
-    ) = build_stable_context(character, persona, user_name, model);
+    ) = build_stable_context(
+        character,
+        persona,
+        user_name,
+        model,
+        &modules.chat_variables,
+        &modules.global_variables,
+    );
     // Hidden messages stay on disk but are excluded from prompt assembly.
     // Prompt-only and visible messages are both included in prompt history.
     // History text gets the same basic/character macro expansion as fields.
     let scripts: &[RegexScript] = preset
         .map(|preset| preset.regex_scripts.as_slice())
         .unwrap_or(&[]);
-    let visible_history: Vec<ChatMessageDto> = history
+    let mut visible_history: Vec<ChatMessageDto> = history
         .iter()
         .filter(|message| message.is_prompt_visible())
         .cloned()
         .collect();
+    if modules.context_template.enabled
+        && let Some(limit) = modules.context_template.max_messages
+        && limit > 0
+        && visible_history.len() > limit as usize
+    {
+        let keep = limit as usize;
+        visible_history = visible_history.split_off(visible_history.len() - keep);
+    }
     let history_len_total = visible_history.len();
     let history: Vec<ChatMessageDto> = visible_history
         .into_iter()
@@ -702,9 +828,7 @@ pub fn assemble_prompt(
         }
     }
 
-    let mut messages = prefix_messages;
-    let prefix_len = messages.len();
-    let mut history_len = 0usize;
+    let mut history_messages: Vec<Value> = Vec::new();
     for message in history {
         let content = message.mes.as_str();
         if content.trim().is_empty() {
@@ -717,10 +841,49 @@ pub fn assemble_prompt(
         } else {
             "assistant"
         };
-        messages.push(json!({ "role": role, "content": content }));
-        history_len += 1;
+        history_messages.push(json!({ "role": role, "content": content }));
     }
+    if modules.author_note.enabled {
+        let content = full_ctx.render(modules.author_note.content.trim());
+        let mut content = content.trim().to_string();
+        let role = normalize_role(&modules.author_note.role);
+        let placement = match role {
+            "user" => Some(PLACEMENT_USER_INPUT),
+            "assistant" => Some(PLACEMENT_AI_OUTPUT),
+            _ => None,
+        };
+        if let Some(placement) = placement {
+            content = regex_scripts::apply_prompt_scripts(scripts, &content, placement, None);
+        }
+        if !content.trim().is_empty() {
+            insert_at_depth(
+                &mut history_messages,
+                modules.author_note.depth as usize,
+                role,
+                &content,
+            );
+        }
+    }
+    if modules.summary.enabled {
+        let summary = full_ctx.render(modules.summary_text.trim());
+        if !summary.trim().is_empty() {
+            let content = format!("Chat Summary:\n{}", summary.trim());
+            insert_at_depth(
+                &mut history_messages,
+                modules.summary.depth as usize,
+                "system",
+                &content,
+            );
+        }
+    }
+    let history_len = history_messages.len();
+    let mut messages = prefix_messages;
+    let prefix_len = messages.len();
+    messages.extend(history_messages);
     messages.extend(tail_messages);
+    if modules.instruct_mode.enabled {
+        apply_instruct_mode(&mut messages, &modules.instruct_mode);
+    }
     let prefix_json = serde_json::to_vec(&messages[..prefix_len]).unwrap_or_default();
     let prefix_hash = fnv_hash(&prefix_json);
     PromptAssembly {
@@ -1214,6 +1377,164 @@ mod tests {
             Some(0),
         );
         assert_eq!(prompt_ai, "AIWORD");
+    }
+
+    #[test]
+    fn author_note_and_summary_inject_at_configured_depth() {
+        let character = character();
+        let history = vec![
+            chat_message("User", true, "第一句"),
+            chat_message("Seraphina", false, "第二句"),
+        ];
+        let baseline = assemble_prompt(
+            &character,
+            "",
+            "User",
+            "",
+            &history,
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+        );
+        let modules = PromptModules {
+            author_note: AuthorNoteSettings {
+                enabled: true,
+                content: "作者注记 {{char}}".to_string(),
+                role: "user".to_string(),
+                depth: 1,
+            },
+            summary: SummarySettings {
+                enabled: true,
+                depth: 0,
+            },
+            summary_text: "此前剧情摘要".to_string(),
+            ..PromptModules::default()
+        };
+        let assembly = assemble_prompt_with_modules(
+            &character,
+            "",
+            "User",
+            "",
+            &history,
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+            &modules,
+        );
+        assert_eq!(assembly.prefix_hash, baseline.prefix_hash);
+        let contents: Vec<&str> = assembly
+            .messages
+            .iter()
+            .filter_map(|message| message["content"].as_str())
+            .collect();
+        let first = contents.iter().position(|text| *text == "第一句").unwrap();
+        let note = contents
+            .iter()
+            .position(|text| *text == "作者注记 Seraphina")
+            .unwrap();
+        let second = contents.iter().position(|text| *text == "第二句").unwrap();
+        let summary = contents
+            .iter()
+            .position(|text| text.contains("此前剧情摘要"))
+            .unwrap();
+        assert!(first < note && note < second);
+        assert!(second < summary);
+        assert_eq!(assembly.messages[note]["role"], "user");
+        assert_eq!(assembly.messages[summary]["role"], "system");
+
+        // Disabling summary injection removes it without touching the author note.
+        let mut disabled = modules.clone();
+        disabled.summary.enabled = false;
+        let assembly = assemble_prompt_with_modules(
+            &character,
+            "",
+            "User",
+            "",
+            &history,
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+            &disabled,
+        );
+        let joined = serde_json::to_string(&assembly.messages).unwrap();
+        assert!(joined.contains("作者注记 Seraphina"));
+        assert!(!joined.contains("此前剧情摘要"));
+    }
+
+    #[test]
+    fn context_template_max_messages_and_instruct_mode_apply() {
+        let character = character();
+        let history = vec![
+            chat_message("User", true, "消息一"),
+            chat_message("Seraphina", false, "消息二"),
+            chat_message("User", true, "消息三"),
+            chat_message("Seraphina", false, "消息四"),
+        ];
+        let modules = PromptModules {
+            context_template: ContextTemplateSettings {
+                enabled: true,
+                max_messages: Some(2),
+                context_window: Some(4096),
+            },
+            instruct_mode: InstructModeSettings {
+                enabled: true,
+                system_sequence: "SYS[{{name}}]{{content}}".to_string(),
+                user_sequence: "USR[{{name}}]{{content}}".to_string(),
+                assistant_sequence: "AST[{{name}}]{{content}}".to_string(),
+                system_suffix: "".to_string(),
+                user_suffix: "".to_string(),
+                assistant_suffix: "".to_string(),
+                system_name: "S".to_string(),
+                user_name: "U".to_string(),
+                assistant_name: "A".to_string(),
+                stop_sequence: String::new(),
+            },
+            ..PromptModules::default()
+        };
+        let assembly = assemble_prompt_with_modules(
+            &character,
+            "",
+            "User",
+            "",
+            &history,
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+            &modules,
+        );
+        assert_eq!(assembly.history_len, 2);
+        let joined = serde_json::to_string(&assembly.messages).unwrap();
+        assert!(!joined.contains("消息一"));
+        assert!(!joined.contains("消息二"));
+        assert!(joined.contains("USR[U]消息三"));
+        assert!(joined.contains("AST[A]消息四"));
+        assert!(joined.contains("SYS[S]"));
+    }
+
+    #[test]
+    fn getvar_macros_read_chat_and_global_variables() {
+        let mut character = character();
+        character.description = "角色知道 {{getvar::secret}} 与 {{getglobalvar::world}}。".to_string();
+        let modules = PromptModules {
+            chat_variables: HashMap::from([("secret".to_string(), "密信".to_string())]),
+            global_variables: HashMap::from([("world".to_string(), "雾港".to_string())]),
+            ..PromptModules::default()
+        };
+        let assembly = assemble_prompt_with_modules(
+            &character,
+            "",
+            "User",
+            "",
+            &[],
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+            &modules,
+        );
+        let system = assembly.messages[0]["content"].as_str().unwrap();
+        assert!(system.contains("密信"));
+        assert!(system.contains("雾港"));
+        assert!(!system.contains("getvar::"));
     }
 
 }

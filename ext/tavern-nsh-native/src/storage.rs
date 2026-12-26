@@ -334,13 +334,16 @@ pub fn card_from_fields(fields: &Value, base: Option<&Value>) -> Result<Value, S
         "post_history_instructions".to_string(),
         json!(fields_string(fields, "post_history_instructions")),
     );
+    let alternate_greetings = if fields.contains_key("alternate_greetings") {
+        fields_string_list(fields, "alternate_greetings")
+    } else {
+        base_object
+            .map(|object| fields_string_list(object, "alternate_greetings"))
+            .unwrap_or_default()
+    };
     data.insert(
         "alternate_greetings".to_string(),
-        json!(
-            base_object
-                .map(|object| fields_string_list(object, "alternate_greetings"))
-                .unwrap_or_default()
-        ),
+        json!(alternate_greetings),
     );
     data.insert(
         "tags".to_string(),
@@ -362,6 +365,12 @@ pub fn card_from_fields(fields: &Value, base: Option<&Value>) -> Result<Value, S
                 .unwrap_or_default()
         ),
     );
+    let mut extensions = extensions;
+    if let Some(fav) = fields.get("fav").and_then(Value::as_bool)
+        && let Some(object) = extensions.as_object_mut()
+    {
+        object.insert("fav".to_string(), json!(fav));
+    }
     data.insert("extensions".to_string(), extensions);
     if let Some(book) = base_object
         .and_then(|object| object.get("character_book"))
@@ -523,6 +532,13 @@ impl AppState {
             prompt_preset,
             active_prompt_preset_id: config.active_prompt_preset_id,
             context_window,
+            author_note: config.author_note,
+            context_template: config.context_template,
+            instruct_mode: config.instruct_mode,
+            utility_prompts: config.utility_prompts,
+            stop_strings: config.stop_strings,
+            summary: config.summary,
+            global_variables: config.global_variables,
         })
     }
 

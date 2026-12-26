@@ -39,12 +39,14 @@ import {
   chatError,
   chatSearchResults,
   chats,
+  clearChatSummary,
   config,
   contextStats,
   continueReply,
   createNewChat,
   currentChat,
   deleteChat,
+  deleteChatCheckpoint,
   deleteMessage,
   deleteSwipe,
   deletedMessage,
@@ -63,6 +65,7 @@ import {
   importing,
   librarySection,
   loadAllChatLists,
+  loadChatCheckpoints,
   loadPromptPreviewDetail,
   loadWorldBooks,
   messageOf,
@@ -74,7 +77,10 @@ import {
   refreshContextStats,
   regenerateReply,
   renameChat,
+  restoreChatCheckpoint,
   restoreDeletedMessage,
+  saveChatCheckpoint,
+  saveChatSummary,
   searchChatsByContent,
   selectCharacter,
   selected,
@@ -83,6 +89,7 @@ import {
   sending,
   startNewChatFor,
   streamingText,
+  summarizeChatWithModel,
   switchSwipe,
   toggleActiveWorldBook,
   worldBooks,
@@ -91,11 +98,17 @@ import { loadQuickReplySets, quickReplySets } from "../quickReplies";
 import type { LibrarySection } from "../store";
 import type {
   CharacterItem,
+  ChatCheckpointItem,
   ChatItem,
   ChatMessage,
   MessageVisibility,
   PromptPreviewDetail,
 } from "../types";
+import {
+  executeQuickReply,
+  executeSlashScript,
+  isSlashCommand,
+} from "../slashCommands";
 import type { CharacterChatEntry } from "../store";
 import { chatMobilePane, searchOpen } from "../uiState";
 import { CharacterAvatar } from "../components/CharacterAvatar";
@@ -106,6 +119,7 @@ import {
   compact,
   DesktopNavHeader,
   EmptyState,
+  Field,
   medium,
   MoreMenu,
   nativeIOSHeader,
@@ -227,6 +241,37 @@ function ConversationContext(props: {
   const promptDetail = signal<PromptPreviewDetail | null>(null);
   const promptError = signal("");
   const promptLoading = signal(false);
+  const summaryDraft = signal("");
+  const editingSummary = signal(false);
+  const confirmClearSummary = signal(false);
+  const summaryBusy = signal(false);
+
+  async function generateSummary() {
+    if (summaryBusy()) return;
+    summaryBusy.set(true);
+    try {
+      await summarizeChatWithModel();
+    } finally {
+      summaryBusy.set(false);
+    }
+  }
+
+  async function submitSummary() {
+    const ok = await saveChatSummary(summaryDraft());
+    if (ok) {
+      editingSummary.set(false);
+      summaryDraft.set("");
+    }
+  }
+
+  async function removeSummary() {
+    const ok = await clearChatSummary();
+    if (ok) {
+      confirmClearSummary.set(false);
+      editingSummary.set(false);
+      summaryDraft.set("");
+    }
+  }
 
   toastSignal(() => promptError(), () => promptError.set(""), { tone: "error", testID: "prompt-preview-error" });
 
@@ -384,6 +429,109 @@ function ConversationContext(props: {
             ) : null}
           </View>
 
+          <View
+            testID="chat-summary-panel"
+            class="gap-2 rounded-xl border border-border bg-background p-3"
+          >
+            <View class="flex-row items-center justify-between gap-2">
+              <Text class="text-xs font-semibold text-card-foreground">
+                聊天摘要
+              </Text>
+              <Text class="text-xs text-muted-foreground">
+                {config().summary?.enabled === false ? "注入已关闭" : "已启用注入"}
+              </Text>
+            </View>
+            {editingSummary() ? (
+              <View class="gap-2">
+                <Field
+                  label="摘要内容"
+                  testID="summary-edit-input"
+                  value={summaryDraft()}
+                  multiline
+                  minHeight={88}
+                  placeholder="编辑当前聊天的记忆摘要"
+                  onChange={(value) => summaryDraft.set(value)}
+                />
+                <View class="flex-row flex-wrap justify-end gap-2">
+                  <ActionButton
+                    testID="save-summary"
+                    label="保存摘要"
+                    tone="primary"
+                    disabled={sending()}
+                    onPress={() => void submitSummary()}
+                  />
+                  <ActionButton
+                    testID="cancel-summary"
+                    label="取消"
+                    tone="outline"
+                    onPress={() => editingSummary.set(false)}
+                  />
+                </View>
+              </View>
+            ) : (
+              <Text
+                testID="chat-summary-text"
+                class="text-xs text-muted-foreground"
+              >
+                {currentChat()?.summary?.trim()
+                  ? currentChat()!.summary
+                  : "还没有摘要，可手动编辑或使用当前模型生成。"}
+              </Text>
+            )}
+            {confirmClearSummary() ? (
+              <View class="gap-2 rounded-lg border border-destructive bg-card p-2.5">
+                <Text class="text-xs text-muted-foreground">
+                  确定清除当前聊天的摘要吗？
+                </Text>
+                <View class="flex-row flex-wrap justify-end gap-2">
+                  <ActionButton
+                    testID="confirm-clear-summary"
+                    label="确认清除"
+                    tone="destructive"
+                    disabled={sending()}
+                    onPress={() => void removeSummary()}
+                  />
+                  <ActionButton
+                    testID="cancel-clear-summary"
+                    label="取消"
+                    tone="outline"
+                    onPress={() => confirmClearSummary.set(false)}
+                  />
+                </View>
+              </View>
+            ) : (
+              <View class="flex-row flex-wrap items-center gap-1.5">
+                <ActionButton
+                  testID="summary-generate"
+                  label={summaryBusy() ? "生成中…" : "生成摘要"}
+                  tone="outline"
+                  disabled={summaryBusy() || sending()}
+                  onPress={() => void generateSummary()}
+                />
+                <ActionButton
+                  testID="summary-edit"
+                  label="编辑摘要"
+                  tone="outline"
+                  disabled={sending()}
+                  onPress={() => {
+                    confirmClearSummary.set(false);
+                    summaryDraft.set(currentChat()?.summary ?? "");
+                    editingSummary.set(true);
+                  }}
+                />
+                {currentChat()?.summary?.trim() ? (
+                  <ActionButton
+                    testID="summary-clear"
+                    label="清除"
+                    tone="ghost"
+                    disabled={sending()}
+                    onPress={() => confirmClearSummary.set(true)}
+                  />
+                ) : null}
+              </View>
+            )}
+          </View>
+
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
             <Text class="text-xs font-semibold text-card-foreground">
               世界书
@@ -509,8 +657,7 @@ function ConversationContext(props: {
                       label={item().label}
                       tone="outline"
                       onPress={() => {
-                        draft.set(item().message);
-                        notice.set("已填入快捷回复");
+                        void executeQuickReply(item().message);
                         props.onClose();
                       }}
                       class="w-full"
@@ -546,6 +693,12 @@ export function ChatPage() {
     nodes: [],
   });
   const showHiddenMessages = signal(false);
+  const checkpointsOpen = signal(false);
+  const checkpoints = signal<ChatCheckpointItem[]>([]);
+  const checkpointName = signal("");
+  const checkpointPosition = signal(-1);
+  const checkpointSaving = signal(false);
+  const confirmRestoreCheckpoint = signal("");
   const keyboard = keyboardFrame;
   const mobileStack = createNavStack<"list" | "chat" | "context">(
     chatMobilePane() === "chat" && selected() ? ["list", "chat"] : ["list"],
@@ -862,9 +1015,65 @@ export function ChatPage() {
   });
 
   function submitDraft() {
-    if (!sending() && draft().trim() !== "") {
+    const text = draft().trim();
+    if (sending() || text === "") return;
+    if (isSlashCommand(text)) {
+      draft.set("");
       followOutput.set(true);
-      void sendMessage();
+      void executeSlashScript(text);
+      return;
+    }
+    followOutput.set(true);
+    void sendMessage();
+  }
+
+  async function openCheckpointsDialog(position = -1) {
+    if (!currentChat()) return;
+    try {
+      chatError.set("");
+      checkpointPosition.set(position);
+      checkpointName.set("");
+      confirmRestoreCheckpoint.set("");
+      checkpoints.set(await loadChatCheckpoints());
+      checkpointsOpen.set(true);
+    } catch (error) {
+      chatError.set(`读取检查点失败：${messageOf(error)}`);
+    }
+  }
+
+  function closeCheckpointsDialog() {
+    checkpointsOpen.set(false);
+    confirmRestoreCheckpoint.set("");
+  }
+
+  async function saveCheckpointFromDialog() {
+    if (checkpointSaving()) return;
+    checkpointSaving.set(true);
+    try {
+      const list = await saveChatCheckpoint(
+        checkpointName(),
+        checkpointPosition(),
+      );
+      if (list) {
+        checkpoints.set(list);
+        checkpointName.set("");
+      }
+    } finally {
+      checkpointSaving.set(false);
+    }
+  }
+
+  async function restoreCheckpointFromDialog(id: string) {
+    if (await restoreChatCheckpoint(id)) {
+      closeCheckpointsDialog();
+    }
+  }
+
+  async function deleteCheckpointFromDialog(id: string) {
+    const list = await deleteChatCheckpoint(id);
+    if (list) {
+      checkpoints.set(list);
+      if (confirmRestoreCheckpoint() === id) confirmRestoreCheckpoint.set("");
     }
   }
 
@@ -1035,6 +1244,12 @@ export function ChatPage() {
         disabled: sending(),
       },
       {
+        id: "checkpoint",
+        label: "保存为检查点",
+        testID: `checkpoint-message-${index}`,
+        disabled: sending(),
+      },
+      {
         id: "visibility-visible",
         label: "恢复显示",
         testID: `visibility-visible-${index}`,
@@ -1099,6 +1314,8 @@ export function ChatPage() {
     if (!character || !chat) return;
     if (action === "branch") {
       void branchChat(character, chat.file_name, index);
+    } else if (action === "checkpoint") {
+      void openCheckpointsDialog(index);
     } else if (action === "visibility-visible") {
       void setMessageVisibility(character, chat.file_name, index, "visible");
     } else if (action === "visibility-prompt-only") {
@@ -1963,6 +2180,7 @@ export function ChatPage() {
                           items={[
                             { id: "rename", label: "重命名聊天", testID: "rename-chat", disabled: sending() },
                             { id: "duplicate", label: "复制为新聊天", testID: "duplicate-chat", disabled: sending() },
+                            { id: "checkpoints", label: "检查点", testID: "open-checkpoints", disabled: sending() },
                             { id: "export-json", label: "导出 JSONL", testID: "export-chat" },
                             { id: "export-txt", label: "导出 TXT", testID: "export-chat-txt" },
                             { id: "delete", label: "删除聊天", testID: "delete-chat", destructive: true, disabled: sending() },
@@ -1970,6 +2188,7 @@ export function ChatPage() {
                           onSelect={(id) => {
                             if (id === "rename") beginRenameChat();
                             if (id === "duplicate") duplicateCurrentChat();
+                            if (id === "checkpoints") void openCheckpointsDialog(-1);
                             if (id === "export-json") exportCurrentChat();
                             if (id === "export-txt") exportCurrentChatTxt();
                             if (id === "delete") beginDeleteChat();
@@ -2707,6 +2926,133 @@ export function ChatPage() {
               onPress={() => newChatPickerOpen.set(false)}
             />
           </View>
+        </AppDialog>
+      ) : null}
+
+      {checkpointsOpen() && currentChat() ? (
+        <AppDialog
+          open={checkpointsOpen()}
+          animation="fade"
+          testID="checkpoints-dialog"
+          accessibilityLabel="聊天检查点"
+          width={compact() ? "100%" : 420}
+          top={56}
+          panelTestID="checkpoints-panel"
+          panelClass="gap-4"
+          onCancel={closeCheckpointsDialog}
+        >
+          <View class="flex-row items-start justify-between gap-2">
+            <View class="flex-1 gap-0.5">
+              <Text class="text-base font-semibold text-card-foreground">
+                聊天检查点
+              </Text>
+              <Text class="text-xs text-muted-foreground">
+                {checkpointPosition() >= 0
+                  ? `快照到第 ${checkpointPosition() + 1} 条消息`
+                  : "快照当前全部消息与元数据"}
+              </Text>
+            </View>
+            <ActionButton
+              testID="close-checkpoints"
+              label="关闭"
+              tone="ghost"
+              onPress={closeCheckpointsDialog}
+            />
+          </View>
+          <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+            <Input
+              testID="checkpoint-name-input"
+              accessibilityLabel="检查点名称"
+              value={checkpointName()}
+              placeholder="检查点名称（留空自动命名）"
+              onChange={(event: { value: string }) =>
+                checkpointName.set(event.value)
+              }
+              class="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
+            />
+            <View class="flex-row justify-end">
+              <ActionButton
+                testID="save-checkpoint"
+                label={checkpointSaving() ? "保存中…" : "保存检查点"}
+                tone="primary"
+                disabled={checkpointSaving() || sending()}
+                onPress={() => void saveCheckpointFromDialog()}
+              />
+            </View>
+          </View>
+          <Scroll class="max-h-72">
+            <View class="gap-2">
+              {checkpoints().length === 0 ? (
+                <Text class="py-3 text-center text-xs text-muted-foreground">
+                  还没有检查点
+                </Text>
+              ) : null}
+              <Each of={checkpoints()} key={(item) => item.id}>
+                {(item, index) => (
+                  <View
+                    testID={`checkpoint-row-${index()}`}
+                    class="gap-2 rounded-xl border border-border bg-background p-2.5"
+                  >
+                    <View class="gap-0.5">
+                      <Text class="text-sm font-medium text-card-foreground">
+                        {item().name}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {`${item().message_count} 条消息 · ${
+                          item().preview || "无预览"
+                        }`}
+                      </Text>
+                    </View>
+                    {confirmRestoreCheckpoint() === item().id ? (
+                      <View class="gap-2 rounded-lg border border-destructive bg-card p-2">
+                        <Text class="text-xs text-muted-foreground">
+                          恢复会覆盖当前消息；恢复前会自动保存一份「恢复前自动备份」。
+                        </Text>
+                        <View class="flex-row flex-wrap justify-end gap-2">
+                          <ActionButton
+                            testID={`confirm-restore-checkpoint-${index()}`}
+                            label="确认恢复"
+                            tone="destructive"
+                            disabled={sending()}
+                            onPress={() =>
+                              void restoreCheckpointFromDialog(item().id)
+                            }
+                          />
+                          <ActionButton
+                            testID={`cancel-restore-checkpoint-${index()}`}
+                            label="取消"
+                            tone="outline"
+                            onPress={() => confirmRestoreCheckpoint.set("")}
+                          />
+                        </View>
+                      </View>
+                    ) : (
+                      <View class="flex-row flex-wrap justify-end gap-2">
+                        <ActionButton
+                          testID={`restore-checkpoint-${index()}`}
+                          label="恢复"
+                          tone="outline"
+                          disabled={sending()}
+                          onPress={() =>
+                            confirmRestoreCheckpoint.set(item().id)
+                          }
+                        />
+                        <ActionButton
+                          testID={`delete-checkpoint-${index()}`}
+                          label="删除"
+                          tone="ghost"
+                          disabled={sending()}
+                          onPress={() =>
+                            void deleteCheckpointFromDialog(item().id)
+                          }
+                        />
+                      </View>
+                    )}
+                  </View>
+                )}
+              </Each>
+            </View>
+          </Scroll>
         </AppDialog>
       ) : null}
 

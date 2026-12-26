@@ -6,6 +6,7 @@ import {
   currentChat,
   deleteWorldBook,
   deleteWorldEntry,
+  exportWorldBook,
   importWorldBook,
   importWorldBookFromUrl,
   messageOf,
@@ -960,9 +961,16 @@ export function WorldInfoPage() {
                           testID="world-detail-more"
                           accessibilityLabel="更多世界书操作"
                           items={[
+                            { id: "export", label: "导出世界书 JSON", testID: "export-world" },
                             { id: "delete", label: "删除世界书", testID: "delete-world", destructive: true },
                           ]}
-                          onSelect={() => confirmDelete.set(true)}
+                          onSelect={(id) => {
+                            if (id === "export") {
+                              const book = selectedBook();
+                              if (book) void exportWorldBook(book);
+                            }
+                            if (id === "delete") confirmDelete.set(true);
+                          }}
                         />
                       )}
                     </View>

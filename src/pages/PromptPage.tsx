@@ -12,6 +12,7 @@ import {
   promptPresets,
   promptPresetsError,
   promptPresetsLoading,
+  saveOptions,
   savePromptPreset,
   setActivePromptPreset,
 } from "../store";
@@ -126,6 +127,168 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   const confirmDeletePresetId = signal("");
   const layersOpen = signal(false);
   const expandedIndex = signal(-1);
+
+  const cfg = initial;
+  const modulesOpen = signal(false);
+  const authorNoteEnabled = signal(cfg.author_note?.enabled === true);
+  const authorNoteContent = signal(cfg.author_note?.content ?? "");
+  const authorNoteRole = signal(cfg.author_note?.role ?? "system");
+  const authorNoteDepth = signal(String(cfg.author_note?.depth ?? 4));
+  const contextTemplateEnabled = signal(cfg.context_template?.enabled === true);
+  const contextTemplateMaxMessages = signal(
+    cfg.context_template?.max_messages === null ||
+      cfg.context_template?.max_messages === undefined
+      ? ""
+      : String(cfg.context_template.max_messages),
+  );
+  const contextTemplateWindow = signal(
+    cfg.context_template?.context_window === null ||
+      cfg.context_template?.context_window === undefined
+      ? ""
+      : String(cfg.context_template.context_window),
+  );
+  const instructEnabled = signal(cfg.instruct_mode?.enabled === true);
+  const instructSystemSequence = signal(
+    cfg.instruct_mode?.system_sequence ?? "### {{name}}:\n{{content}}\n",
+  );
+  const instructUserSequence = signal(
+    cfg.instruct_mode?.user_sequence ?? "### {{name}}:\n{{content}}\n",
+  );
+  const instructAssistantSequence = signal(
+    cfg.instruct_mode?.assistant_sequence ?? "### {{name}}:\n{{content}}\n",
+  );
+  const instructSystemSuffix = signal(cfg.instruct_mode?.system_suffix ?? "");
+  const instructUserSuffix = signal(cfg.instruct_mode?.user_suffix ?? "");
+  const instructAssistantSuffix = signal(
+    cfg.instruct_mode?.assistant_suffix ?? "",
+  );
+  const instructSystemName = signal(cfg.instruct_mode?.system_name ?? "System");
+  const instructUserName = signal(cfg.instruct_mode?.user_name ?? "User");
+  const instructAssistantName = signal(
+    cfg.instruct_mode?.assistant_name ?? "Assistant",
+  );
+  const instructStopSequence = signal(cfg.instruct_mode?.stop_sequence ?? "");
+  const utilityContinue = signal(cfg.utility_prompts?.continue_prompt ?? "");
+  const utilityImpersonate = signal(cfg.utility_prompts?.impersonate_prompt ?? "");
+  const utilityNudge = signal(cfg.utility_prompts?.nudge_prompt ?? "");
+  const utilitySummarize = signal(cfg.utility_prompts?.summarize_prompt ?? "");
+  const stopStringsText = signal((cfg.stop_strings ?? []).join("\n"));
+  const summaryEnabled = signal(cfg.summary?.enabled !== false);
+  const summaryDepth = signal(String(cfg.summary?.depth ?? 4));
+  const modulesSaving = signal(false);
+
+  function optionalInt(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const value = Number(trimmed);
+    return Number.isFinite(value) && value >= 0
+      ? Math.trunc(value)
+      : null;
+  }
+
+  function depthInt(raw: string, fallback: number): number {
+    const value = optionalInt(raw);
+    return value === null ? fallback : Math.min(value, 1000);
+  }
+
+  function modulesSnapshot(): string {
+    return JSON.stringify({
+      author_note: {
+        enabled: authorNoteEnabled(),
+        content: authorNoteContent(),
+        role: authorNoteRole(),
+        depth: depthInt(authorNoteDepth(), 4),
+      },
+      context_template: {
+        enabled: contextTemplateEnabled(),
+        max_messages: optionalInt(contextTemplateMaxMessages()),
+        context_window: optionalInt(contextTemplateWindow()),
+      },
+      instruct_mode: {
+        enabled: instructEnabled(),
+        system_sequence: instructSystemSequence(),
+        user_sequence: instructUserSequence(),
+        assistant_sequence: instructAssistantSequence(),
+        system_suffix: instructSystemSuffix(),
+        user_suffix: instructUserSuffix(),
+        assistant_suffix: instructAssistantSuffix(),
+        system_name: instructSystemName(),
+        user_name: instructUserName(),
+        assistant_name: instructAssistantName(),
+        stop_sequence: instructStopSequence(),
+      },
+      utility_prompts: {
+        continue_prompt: utilityContinue(),
+        impersonate_prompt: utilityImpersonate(),
+        nudge_prompt: utilityNudge(),
+        summarize_prompt: utilitySummarize(),
+      },
+      stop_strings: stopStringsText()
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+      summary: {
+        enabled: summaryEnabled(),
+        depth: depthInt(summaryDepth(), 4),
+      },
+    });
+  }
+
+  const savedModulesSnapshot = signal(modulesSnapshot());
+  let modulesSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function saveModules(force = false): Promise<void> {
+    const snapshot = modulesSnapshot();
+    if (!force && snapshot === savedModulesSnapshot()) return;
+    if (modulesSaving()) {
+      if (modulesSaveTimer) clearTimeout(modulesSaveTimer);
+      modulesSaveTimer = setTimeout(() => {
+        modulesSaveTimer = undefined;
+        void saveModules();
+      }, 200);
+      return;
+    }
+    modulesSaving.set(true);
+    error.set("");
+    try {
+      const data = JSON.parse(snapshot) as {
+        author_note: Record<string, unknown>;
+        context_template: Record<string, unknown>;
+        instruct_mode: Record<string, unknown>;
+        utility_prompts: Record<string, unknown>;
+        stop_strings: string[];
+        summary: Record<string, unknown>;
+      };
+      await saveOptions(data);
+      savedModulesSnapshot.set(snapshot);
+      pageNotice.set("提示词模块设置已保存");
+    } catch (caught) {
+      error.set(`保存模块设置失败：${messageOf(caught)}`);
+    } finally {
+      modulesSaving.set(false);
+    }
+  }
+
+  function queueModulesSave() {
+    if (modulesSaveTimer) clearTimeout(modulesSaveTimer);
+    modulesSaveTimer = setTimeout(() => {
+      modulesSaveTimer = undefined;
+      void saveModules();
+    }, 600);
+  }
+
+  effect(() => {
+    const snapshot = modulesSnapshot();
+    if (snapshot === savedModulesSnapshot()) return;
+    queueModulesSave();
+    return () => {
+      if (modulesSaveTimer) {
+        clearTimeout(modulesSaveTimer);
+        modulesSaveTimer = undefined;
+      }
+      void saveModules();
+    };
+  });
 
   void loadPromptPresets();
 
@@ -1053,6 +1216,254 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </Each>
           </View>
         ) : null}
+      </CollapsibleCard>
+
+      <CollapsibleCard
+        title="核心提示词模块"
+        toggleTestID="toggle-prompt-modules"
+        openSignal={modulesOpen}
+      >
+        <View testID="prompt-modules-panel" class="gap-4">
+          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+            <SwitchControl
+              testID="prompt-author-note-enabled"
+              checked={authorNoteEnabled()}
+              label="Author's Note"
+              onChange={(checked) => authorNoteEnabled.set(checked)}
+            />
+            <Field
+              label="Author's Note 内容"
+              testID="prompt-author-note-content"
+              value={authorNoteContent()}
+              placeholder="随对话深度注入的作者注记，支持 {{char}} / {{user}}"
+              multiline
+              minHeight={72}
+              onChange={(value) => authorNoteContent.set(value)}
+            />
+            <View class="flex-row flex-wrap items-center gap-2">
+              <ChoiceGroup
+                accessibilityLabel="Author's Note 角色"
+                items={LAYER_ROLES.map((role) => ({
+                  value: role,
+                  label: `角色 ${roleLabel(role)}`,
+                  testID: `prompt-author-note-role-${role}`,
+                }))}
+                value={authorNoteRole()}
+                onChange={(value) => authorNoteRole.set(value as string)}
+              />
+              <View style={{ width: 110 }}>
+                <Field
+                  label="注入深度 depth"
+                  testID="prompt-author-note-depth"
+                  value={authorNoteDepth()}
+                  onChange={(value) => authorNoteDepth.set(value)}
+                />
+              </View>
+            </View>
+          </View>
+
+          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+            <SwitchControl
+              testID="prompt-context-template-enabled"
+              checked={contextTemplateEnabled()}
+              label="上下文模板 Context Template"
+              onChange={(checked) => contextTemplateEnabled.set(checked)}
+            />
+            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+              <View class="flex-1">
+                <Field
+                  label="最大历史消息数（留空不限）"
+                  testID="prompt-context-template-max-messages"
+                  value={contextTemplateMaxMessages()}
+                  placeholder="例如 20"
+                  onChange={(value) => contextTemplateMaxMessages.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="上下文窗口覆盖（留空用全局）"
+                  testID="prompt-context-template-window"
+                  value={contextTemplateWindow()}
+                  placeholder="例如 8192"
+                  onChange={(value) => contextTemplateWindow.set(value)}
+                />
+              </View>
+            </View>
+          </View>
+
+          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+            <SwitchControl
+              testID="prompt-instruct-enabled"
+              checked={instructEnabled()}
+              label="Instruct Mode"
+              onChange={(checked) => instructEnabled.set(checked)}
+            />
+            <Text class="text-xs text-muted-foreground">
+              序列支持 {"{{name}}"} 与 {"{{content}}"}；用于支持的模型与预览。
+            </Text>
+            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+              <View class="flex-1">
+                <Field
+                  label="系统序列"
+                  testID="prompt-instruct-system-sequence"
+                  value={instructSystemSequence()}
+                  multiline
+                  onChange={(value) => instructSystemSequence.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="用户序列"
+                  testID="prompt-instruct-user-sequence"
+                  value={instructUserSequence()}
+                  multiline
+                  onChange={(value) => instructUserSequence.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="助手序列"
+                  testID="prompt-instruct-assistant-sequence"
+                  value={instructAssistantSequence()}
+                  multiline
+                  onChange={(value) => instructAssistantSequence.set(value)}
+                />
+              </View>
+            </View>
+            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+              <View class="flex-1">
+                <Field
+                  label="系统名称"
+                  testID="prompt-instruct-system-name"
+                  value={instructSystemName()}
+                  onChange={(value) => instructSystemName.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="用户名称"
+                  testID="prompt-instruct-user-name"
+                  value={instructUserName()}
+                  onChange={(value) => instructUserName.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="助手名称"
+                  testID="prompt-instruct-assistant-name"
+                  value={instructAssistantName()}
+                  onChange={(value) => instructAssistantName.set(value)}
+                />
+              </View>
+            </View>
+            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+              <View class="flex-1">
+                <Field
+                  label="系统后缀"
+                  testID="prompt-instruct-system-suffix"
+                  value={instructSystemSuffix()}
+                  onChange={(value) => instructSystemSuffix.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="用户后缀"
+                  testID="prompt-instruct-user-suffix"
+                  value={instructUserSuffix()}
+                  onChange={(value) => instructUserSuffix.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="助手后缀"
+                  testID="prompt-instruct-assistant-suffix"
+                  value={instructAssistantSuffix()}
+                  onChange={(value) => instructAssistantSuffix.set(value)}
+                />
+              </View>
+            </View>
+            <Field
+              label="Instruct 停止序列"
+              testID="prompt-instruct-stop"
+              value={instructStopSequence()}
+              placeholder="例如 </s>"
+              onChange={(value) => instructStopSequence.set(value)}
+            />
+          </View>
+
+          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+            <Text class="text-xs font-medium text-muted-foreground">
+              Utility Prompts
+            </Text>
+            <Field
+              label="续写指令"
+              testID="prompt-utility-continue"
+              value={utilityContinue()}
+              multiline
+              onChange={(value) => utilityContinue.set(value)}
+            />
+            <Field
+              label="代写指令"
+              testID="prompt-utility-impersonate"
+              value={utilityImpersonate()}
+              multiline
+              onChange={(value) => utilityImpersonate.set(value)}
+            />
+            <Field
+              label="旁白推进指令"
+              testID="prompt-utility-nudge"
+              value={utilityNudge()}
+              multiline
+              onChange={(value) => utilityNudge.set(value)}
+            />
+            <Field
+              label="聊天摘要指令"
+              testID="prompt-utility-summarize"
+              value={utilitySummarize()}
+              multiline
+              onChange={(value) => utilitySummarize.set(value)}
+            />
+          </View>
+
+          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+            <Field
+              label="自定义停止词（每行一个）"
+              testID="prompt-stop-strings"
+              value={stopStringsText()}
+              placeholder="遇到停止词时结束生成并从输出中移除"
+              multiline
+              minHeight={72}
+              onChange={(value) => stopStringsText.set(value)}
+            />
+            <SwitchControl
+              testID="prompt-summary-enabled"
+              checked={summaryEnabled()}
+              label="聊天摘要注入"
+              onChange={(checked) => summaryEnabled.set(checked)}
+            />
+            <View style={{ width: 140 }}>
+              <Field
+                label="摘要注入深度 depth"
+                testID="prompt-summary-depth"
+                value={summaryDepth()}
+                onChange={(value) => summaryDepth.set(value)}
+              />
+            </View>
+          </View>
+
+          <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+            <Text class="text-xs text-muted-foreground">
+              修改后自动保存到全局配置
+            </Text>
+            <ActionButton
+              testID="save-prompt-modules"
+              label={modulesSaving() ? "保存中…" : "保存模块设置"}
+              tone="primary"
+              disabled={modulesSaving()}
+              onPress={() => void saveModules(true)}
+            />
+          </View>
+        </View>
       </CollapsibleCard>
     </PageScaffold>
   );

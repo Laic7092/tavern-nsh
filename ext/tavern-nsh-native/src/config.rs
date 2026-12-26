@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,187 @@ pub fn default_api_format() -> String {
 
 pub fn default_prompt_cache_ttl() -> String {
     "5m".to_string()
+}
+
+fn default_role() -> String {
+    "system".to_string()
+}
+
+fn default_author_note_depth() -> u32 {
+    4
+}
+
+fn default_summary_depth() -> u32 {
+    4
+}
+
+fn default_instruct_sequence(_role: &str) -> String {
+    "### {{name}}:\n{{content}}\n".to_string()
+}
+
+fn default_instruct_name(role: &str) -> String {
+    role.to_string()
+}
+
+fn default_continue_prompt() -> String {
+    "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.".to_string()
+}
+
+fn default_impersonate_prompt() -> String {
+    "Write the next message as the user \"{{user}}\" in first person. Output only the message text, with no name prefix or explanation.".to_string()
+}
+
+fn default_nudge_prompt() -> String {
+    "As the narrator, briefly advance the scene and describe what happens next. Do not speak or act for the user \"{{user}}\".".to_string()
+}
+
+fn default_summarize_prompt() -> String {
+    "Summarize the conversation concisely for long-term memory. Keep main facts, relationships, unresolved threads, and important setting details. Output only the summary in the same language as the conversation.".to_string()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AuthorNoteSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default = "default_role")]
+    pub role: String,
+    #[serde(default = "default_author_note_depth")]
+    pub depth: u32,
+}
+
+impl Default for AuthorNoteSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            content: String::new(),
+            role: default_role(),
+            depth: default_author_note_depth(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ContextTemplateSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub max_messages: Option<u32>,
+    #[serde(default)]
+    pub context_window: Option<u32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct InstructModeSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_instruct_system_sequence")]
+    pub system_sequence: String,
+    #[serde(default = "default_instruct_user_sequence")]
+    pub user_sequence: String,
+    #[serde(default = "default_instruct_assistant_sequence")]
+    pub assistant_sequence: String,
+    #[serde(default)]
+    pub system_suffix: String,
+    #[serde(default)]
+    pub user_suffix: String,
+    #[serde(default)]
+    pub assistant_suffix: String,
+    #[serde(default = "default_instruct_system_name")]
+    pub system_name: String,
+    #[serde(default = "default_instruct_user_name")]
+    pub user_name: String,
+    #[serde(default = "default_instruct_assistant_name")]
+    pub assistant_name: String,
+    #[serde(default)]
+    pub stop_sequence: String,
+}
+
+fn default_instruct_system_sequence() -> String {
+    default_instruct_sequence("System")
+}
+
+fn default_instruct_user_sequence() -> String {
+    default_instruct_sequence("User")
+}
+
+fn default_instruct_assistant_sequence() -> String {
+    default_instruct_sequence("Assistant")
+}
+
+fn default_instruct_system_name() -> String {
+    default_instruct_name("System")
+}
+
+fn default_instruct_user_name() -> String {
+    default_instruct_name("User")
+}
+
+fn default_instruct_assistant_name() -> String {
+    default_instruct_name("Assistant")
+}
+
+impl Default for InstructModeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            system_sequence: default_instruct_system_sequence(),
+            user_sequence: default_instruct_user_sequence(),
+            assistant_sequence: default_instruct_assistant_sequence(),
+            system_suffix: String::new(),
+            user_suffix: String::new(),
+            assistant_suffix: String::new(),
+            system_name: default_instruct_system_name(),
+            user_name: default_instruct_user_name(),
+            assistant_name: default_instruct_assistant_name(),
+            stop_sequence: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UtilityPrompts {
+    #[serde(default = "default_continue_prompt")]
+    pub continue_prompt: String,
+    #[serde(default = "default_impersonate_prompt")]
+    pub impersonate_prompt: String,
+    #[serde(default = "default_nudge_prompt")]
+    pub nudge_prompt: String,
+    #[serde(default = "default_summarize_prompt")]
+    pub summarize_prompt: String,
+}
+
+impl Default for UtilityPrompts {
+    fn default() -> Self {
+        Self {
+            continue_prompt: default_continue_prompt(),
+            impersonate_prompt: default_impersonate_prompt(),
+            nudge_prompt: default_nudge_prompt(),
+            summarize_prompt: default_summarize_prompt(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SummarySettings {
+    #[serde(default = "default_true_bool")]
+    pub enabled: bool,
+    #[serde(default = "default_summary_depth")]
+    pub depth: u32,
+}
+
+fn default_true_bool() -> bool {
+    true
+}
+
+impl Default for SummarySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            depth: default_summary_depth(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -86,6 +268,20 @@ pub struct LlmConfig {
     pub active_prompt_preset_id: Option<String>,
     #[serde(default)]
     pub context_window: Option<u32>,
+    #[serde(default)]
+    pub author_note: AuthorNoteSettings,
+    #[serde(default)]
+    pub context_template: ContextTemplateSettings,
+    #[serde(default)]
+    pub instruct_mode: InstructModeSettings,
+    #[serde(default)]
+    pub utility_prompts: UtilityPrompts,
+    #[serde(default)]
+    pub stop_strings: Vec<String>,
+    #[serde(default)]
+    pub summary: SummarySettings,
+    #[serde(default)]
+    pub global_variables: BTreeMap<String, String>,
 }
 
 impl Default for LlmConfig {
@@ -113,6 +309,13 @@ impl Default for LlmConfig {
             prompt_presets: Vec::new(),
             active_prompt_preset_id: None,
             context_window: None,
+            author_note: AuthorNoteSettings::default(),
+            context_template: ContextTemplateSettings::default(),
+            instruct_mode: InstructModeSettings::default(),
+            utility_prompts: UtilityPrompts::default(),
+            stop_strings: Vec::new(),
+            summary: SummarySettings::default(),
+            global_variables: BTreeMap::new(),
         }
     }
 }
@@ -129,10 +332,16 @@ impl LlmConfig {
 }
 
 pub fn effective_context_window(config: &LlmConfig) -> usize {
+    if config.context_template.enabled
+        && let Some(value) = config.context_template.context_window
+        && value >= 256
+    {
+        return value as usize;
+    }
     config
         .context_window
         .map(|value| value as usize)
-        .filter(|value| *value >= 512)
+        .filter(|value| *value >= 256)
         .unwrap_or(DEFAULT_CONTEXT_WINDOW)
 }
 
@@ -167,6 +376,13 @@ pub struct LlmConfigView {
     pub prompt_preset: Option<PromptPreset>,
     pub active_prompt_preset_id: Option<String>,
     pub context_window: u32,
+    pub author_note: AuthorNoteSettings,
+    pub context_template: ContextTemplateSettings,
+    pub instruct_mode: InstructModeSettings,
+    pub utility_prompts: UtilityPrompts,
+    pub stop_strings: Vec<String>,
+    pub summary: SummarySettings,
+    pub global_variables: BTreeMap<String, String>,
 }
 
 use models_catalog::ProviderProtocol;
@@ -624,6 +840,88 @@ pub fn parse_world_book_list(value: &Value) -> Result<Vec<String>, String> {
             continue;
         }
         output.push(name.to_string());
+    }
+    Ok(output)
+}
+
+/// Merges a partial JSON object into a serializable settings value and
+/// deserializes it, so patch callers can update one field at a time.
+pub fn merge_settings<T>(current: &T, patch: &Value, name: &str) -> Result<T, String>
+where
+    T: Serialize + for<'de> Deserialize<'de>,
+{
+    let mut base = serde_json::to_value(current).map_err(|error| error.to_string())?;
+    let patch_object = patch
+        .as_object()
+        .ok_or_else(|| format!("{name} 需要是对象"))?;
+    let base_object = base
+        .as_object_mut()
+        .ok_or_else(|| format!("{name} 设置无效"))?;
+    for (key, value) in patch_object {
+        base_object.insert(key.clone(), value.clone());
+    }
+    serde_json::from_value(base).map_err(|error| format!("{name} 设置无效：{error}"))
+}
+
+pub fn normalize_instruct_role(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "system" => Ok("system".to_string()),
+        "user" => Ok("user".to_string()),
+        "assistant" => Ok("assistant".to_string()),
+        other => Err(format!("Author's Note 角色无效：{other}")),
+    }
+}
+
+pub fn normalize_stop_strings(value: &Value) -> Result<Vec<String>, String> {
+    let list = match value {
+        Value::Null => return Ok(Vec::new()),
+        Value::Array(items) => items.clone(),
+        Value::String(text) => text.lines().map(|line| json!(line)).collect(),
+        _ => return Err("stop_strings 需要是字符串数组".to_string()),
+    };
+    let mut output: Vec<String> = Vec::new();
+    for item in list {
+        let text = item
+            .as_str()
+            .ok_or_else(|| "stop_strings 只能包含字符串".to_string())?
+            .to_string();
+        if text.is_empty() {
+            continue;
+        }
+        if text.len() > 512 {
+            return Err("单个停止词不能超过 512 字符".to_string());
+        }
+        if !output.contains(&text) {
+            output.push(text);
+        }
+        if output.len() >= 32 {
+            break;
+        }
+    }
+    Ok(output)
+}
+
+pub fn normalize_global_variables(value: &Value) -> Result<BTreeMap<String, String>, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "global_variables 需要是对象".to_string())?;
+    let mut output = BTreeMap::new();
+    for (key, item) in object {
+        let name = key.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let text = match item {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            Value::Bool(flag) => flag.to_string(),
+            Value::Null => String::new(),
+            _ => return Err(format!("变量 {name} 的值需要是字符串")),
+        };
+        if name.len() > 128 || text.len() > 16384 {
+            return Err(format!("变量 {name} 过长"));
+        }
+        output.insert(name.to_string(), text);
     }
     Ok(output)
 }

@@ -5,6 +5,8 @@ pub struct MacroContext {
     values: HashMap<String, String>,
     runtime: HashMap<String, String>,
     alternate_greetings: Vec<String>,
+    variables: HashMap<String, String>,
+    global_variables: HashMap<String, String>,
 }
 
 impl MacroContext {
@@ -18,6 +20,14 @@ impl MacroContext {
 
     pub fn set_alternate_greetings(&mut self, greetings: Vec<String>) {
         self.alternate_greetings = greetings;
+    }
+
+    pub fn set_variables(&mut self, variables: HashMap<String, String>) {
+        self.variables = variables;
+    }
+
+    pub fn set_global_variables(&mut self, variables: HashMap<String, String>) {
+        self.global_variables = variables;
     }
 
     fn lookup(&self, expression: &str) -> Option<&str> {
@@ -79,7 +89,18 @@ impl MacroContext {
                         .unwrap_or(""),
                 )
             }
-            "getvar" | "getglobalvar" => Some(""),
+            "getvar" => Some(
+                self.variables
+                    .get(argument)
+                    .map(String::as_str)
+                    .unwrap_or(""),
+            ),
+            "getglobalvar" => Some(
+                self.global_variables
+                    .get(argument)
+                    .map(String::as_str)
+                    .unwrap_or(""),
+            ),
             _ => None,
         }
     }
