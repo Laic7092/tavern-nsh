@@ -1,0 +1,112 @@
+name: Tavern NSH iOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  NSH_VERSION: v0.10.1
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RUNNER_LTO: "false"
+  CARGO_PROFILE_RUNNER_OPT_LEVEL: "1"
+  CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RUNNER_DEBUG: "false"
+  CARGO_PROFILE_RUNNER_STRIP: "none"
+
+jobs:
+  build:
+    name: Build iOS .ipa
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # Install the pinned NSH toolchain and iOS Rust target before restoring
+      # caches, and derive the rustc fingerprint in the same step.
+      - name: Setup toolchain
+        id: toolchain
+        run: |
+          set -euo pipefail
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rustup target add aarch64-apple-ios
+          "$HOME/.local/bin/nsh" --version
+          echo "rustc=$(rustc -vV | shasum -a 256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-v1-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ hashFiles('nsh.lock', 'ext/tavern-nsh-native/Cargo.lock', 'ext/tavern-nsh-native/Cargo.toml') }}
+          restore-keys: |
+            cargo-v1-${{ runner.os }}-${{ env.NSH_VERSION }}-
+
+      - name: Cache iOS Rust build
+        uses: actions/cache@v6
+        with:
+          path: target
+          key: ios-rust-v1-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.toolchain.outputs.rustc }}-${{ hashFiles('nsh.lock', 'ext/tavern-nsh-native/Cargo.lock') }}
+          restore-keys: |
+            ios-rust-v1-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.toolchain.outputs.rustc }}-
+
+      - name: Package iOS app
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/ios"
+          IPA="tavern-nsh.ipa"
+
+          nsh package --target ios --out "$OUT"
+
+          APP=$(find "$OUT" -maxdepth 2 -type d -name '*.app' -print -quit)
+          if [ -z "$APP" ]; then
+            echo "No .app produced by nsh package" >&2
+            find "$OUT" -maxdepth 3 >&2
+            exit 1
+          fi
+
+          PLIST="$APP/Info.plist"
+          if [ ! -f "$PLIST" ]; then
+            echo "No Info.plist in $APP" >&2
+            exit 1
+          fi
+
+          SDK=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")
+          echo "Built with SDK: $SDK"
+          case "$SDK" in
+            iphoneos2[6-9]*|iphoneos[3-9]*) ;;
+            *)
+              echo "Expected an iOS 26+ SDK (macos-26 runner), got $SDK" >&2
+              exit 1
+              ;;
+          esac
+
+          rm -rf "$RUNNER_TEMP/Payload"
+          mkdir -p "$RUNNER_TEMP/Payload"
+          ditto "$APP" "$RUNNER_TEMP/Payload/$(basename "$APP")"
+          (cd "$RUNNER_TEMP" && ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/$IPA")
+
+          unzip -l "$GITHUB_WORKSPACE/$IPA" | grep -E 'Payload/.*\.app/Info\.plist'
+          ls -lh "$GITHUB_WORKSPACE/$IPA"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Tavern NSH for iOS"
+            echo ""
+            echo "- \`tavern-nsh.ipa\`"
+            echo "- iOS 15+; install with AltStore, Sideloadly, TrollStore, etc."
+            echo "- Re-sign with your own certificate before installing on a device."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tavern-nsh
+          path: tavern-nsh.ipa
+          if-no-files-found: error

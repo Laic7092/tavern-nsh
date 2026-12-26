@@ -17,11 +17,12 @@ import {
   CollapsibleCard,
   compact,
   Field,
+  ChoiceGroup,
   NoticeBar,
   PageScaffold,
   SaveBar,
   SectionCard,
-  SegmentedChoice,
+  SectionTabs,
 } from "../components/ui";
 import { BackupPage } from "./BackupPage";
 
@@ -151,12 +152,6 @@ export function SettingsPage() {
     const meta = PROVIDERS.find((item) => item.id === config().provider);
     return `已配置：${meta?.label ?? config().provider} · ${config().model}`;
   });
-  const includeReasoningLabel = computed(() => {
-    const value = includeReasoning();
-    if (value === "on") return "思考输出：开启";
-    if (value === "off") return "思考输出：关闭";
-    return "思考输出：跟随默认";
-  });
   const visibleModels = computed(() => models().slice(0, 80));
 
   function resetProbe() {
@@ -187,13 +182,6 @@ export function SettingsPage() {
     apiFormat.set(id);
     models.set([]);
     resetProbe();
-  }
-
-  function cycleIncludeReasoning() {
-    const current = includeReasoning();
-    includeReasoning.set(
-      current === "default" ? "on" : current === "on" ? "off" : "default",
-    );
   }
 
   function probeRequest(): ProviderProbeRequest {
@@ -304,6 +292,7 @@ export function SettingsPage() {
       title="设置"
       description="配置模型服务与默认生成参数，以及本地数据备份。用户人设和提示词预设属于内容资产，放在「库」中管理。"
       testID="settings-panel"
+      hideHeader={compact()}
       maxWidth={860}
       footer={
         settingsSection() === "model" ? (
@@ -333,7 +322,9 @@ export function SettingsPage() {
         ) : undefined
       }
     >
-      <SegmentedChoice
+      <SectionTabs
+        testID="settings-tabs"
+        accessibilityLabel="设置分类"
         items={[
           { value: "model", label: "模型与生成", testID: "settings-tab-model" },
           { value: "data", label: "数据与备份", testID: "settings-tab-data" },
@@ -374,18 +365,16 @@ export function SettingsPage() {
               <Text class="text-xs font-medium text-muted-foreground">
                 服务商
               </Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={PROVIDERS} key={(item) => item.id}>
-                  {(item) => (
-                    <ActionButton
-                      testID={`settings-provider-${item().id}`}
-                      label={item().label}
-                      tone={provider() === item().id ? "primary" : "outline"}
-                      onPress={() => chooseProvider(item().id)}
-                    />
-                  )}
-                </Each>
-              </View>
+              <ChoiceGroup
+                accessibilityLabel="服务商"
+                items={PROVIDERS.map((item) => ({
+                  value: item.id,
+                  label: item.label,
+                  testID: `settings-provider-${item.id}`,
+                }))}
+                value={provider()}
+                onChange={(value) => chooseProvider(value)}
+              />
               <Text class="text-xs text-muted-foreground">
                 {providerMeta().detail}
               </Text>
@@ -396,7 +385,8 @@ export function SettingsPage() {
                 <Text class="text-xs font-medium text-muted-foreground">
                   API 格式
                 </Text>
-                <SegmentedChoice
+                <ChoiceGroup
+                  accessibilityLabel="API 格式"
                   items={API_FORMATS.map((item) => ({
                     value: item.id,
                     label: item.label,
@@ -535,44 +525,53 @@ export function SettingsPage() {
                 />
               </View>
             </View>
-            <View class="flex-row flex-wrap gap-2">
-              <Each of={REASONING_EFFORTS} key="index">
-                {(item) => (
-                  <ActionButton
-                    testID={`settings-reasoning-${item().id || "auto"}`}
-                    label={item().label}
-                    tone={
-                      (reasoningEffort().trim().toLowerCase() === "" &&
-                        item().id === "") ||
-                      reasoningEffort().trim().toLowerCase() === item().id
-                        ? "primary"
-                        : "outline"
-                    }
-                    onPress={() => reasoningEffort.set(item().id)}
-                  />
-                )}
-              </Each>
-            </View>
-            <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background px-3.5 py-3">
-              <View class="flex-1 gap-0.5" style={{ minWidth: 180 }}>
+            <ChoiceGroup
+              accessibilityLabel="推理强度"
+              items={REASONING_EFFORTS.map((item) => ({
+                value: item.id,
+                label: item.label,
+                testID: `settings-reasoning-${item.id || "auto"}`,
+              }))}
+              value={
+                REASONING_EFFORTS.find(
+                  (item) =>
+                    item.id === reasoningEffort().trim().toLowerCase(),
+                )?.id ?? ""
+              }
+              onChange={(value) => reasoningEffort.set(value)}
+            />
+            <View class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3">
+              <View class="gap-0.5">
                 <Text class="text-sm text-card-foreground">
-                  {includeReasoningLabel()}
+                  思考输出
                 </Text>
                 <Text class="text-xs text-muted-foreground">
                   控制是否把模型思考内容作为流式输出的一部分
                 </Text>
               </View>
-              <ActionButton
-                testID="settings-include-reasoning"
-                label={
-                  includeReasoning() === "on"
-                    ? "已开启"
-                    : includeReasoning() === "off"
-                      ? "已关闭"
-                      : "跟随默认"
+              <ChoiceGroup
+                accessibilityLabel="思考输出"
+                items={[
+                  {
+                    value: "default",
+                    label: "跟随默认",
+                    testID: "settings-include-reasoning-default",
+                  },
+                  {
+                    value: "on",
+                    label: "开启",
+                    testID: "settings-include-reasoning-on",
+                  },
+                  {
+                    value: "off",
+                    label: "关闭",
+                    testID: "settings-include-reasoning-off",
+                  },
+                ]}
+                value={includeReasoning()}
+                onChange={(value) =>
+                  includeReasoning.set(value as "default" | "on" | "off")
                 }
-                tone={includeReasoning() === "on" ? "primary" : "outline"}
-                onPress={cycleIncludeReasoning}
               />
             </View>
 
@@ -580,18 +579,16 @@ export function SettingsPage() {
               <Text class="text-xs font-medium text-muted-foreground">
                 Claude Prompt Cache 断点
               </Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={CACHE_TTLS} key={(item) => item.id}>
-                  {(item) => (
-                    <ActionButton
-                      testID={`settings-cache-${item().id}`}
-                      label={item().label}
-                      tone={cacheTtl() === item().id ? "primary" : "outline"}
-                      onPress={() => cacheTtl.set(item().id)}
-                    />
-                  )}
-                </Each>
-              </View>
+              <ChoiceGroup
+                accessibilityLabel="Claude Prompt Cache 断点"
+                items={CACHE_TTLS.map((item) => ({
+                  value: item.id,
+                  label: item.label,
+                  testID: `settings-cache-${item.id}`,
+                }))}
+                value={cacheTtl()}
+                onChange={(value) => cacheTtl.set(value)}
+              />
               <Text class="text-xs text-muted-foreground">
                 稳定前缀（系统提示词/角色设定/用户人设/启用的世界书）与历史交界处会插入 cache_control 断点，不改写历史消息。
               </Text>

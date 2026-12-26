@@ -21,6 +21,7 @@ mod prompt_import;
 mod provider;
 mod quick_replies;
 mod regex_scripts;
+mod remote;
 mod search;
 mod storage;
 mod world_info;
@@ -117,6 +118,30 @@ fn default_data_root() -> String {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(home).join(".local").join("share"));
     base.join("tavern-nsh").to_string_lossy().to_string()
+}
+
+fn local_home_dir() -> Result<PathBuf, String> {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .map_err(|_| "无法确定用户主目录".to_string())
+}
+
+fn expand_local_path(raw: &str) -> Result<PathBuf, String> {
+    let cleaned = raw.trim().trim_matches('"').trim_matches('\'');
+    if cleaned.is_empty() {
+        return Err("请输入文件路径".to_string());
+    }
+    if cleaned == "~" {
+        return local_home_dir();
+    }
+    if let Some(rest) = cleaned
+        .strip_prefix("~/")
+        .or_else(|| cleaned.strip_prefix("~\\"))
+    {
+        return Ok(local_home_dir()?.join(rest));
+    }
+    Ok(PathBuf::from(cleaned))
 }
 
 async fn build_kernel(root: PathBuf) -> Result<AppState, String> {
@@ -581,6 +606,138 @@ impl Tavern {
         let kernel = current_kernel().await?;
         let result = kernel.import_character(&name, &bytes).await?;
         serde_json::to_string(&result).map_err(|error| error.to_string())
+    }
+
+    pub async fn read_local_file(path: String) -> Result<Vec<u8>, String> {
+        let display = path.trim().trim_matches('"').trim_matches('\'');
+        let expanded = expand_local_path(&path)?;
+        let metadata = tokio::fs::metadata(&expanded)
+            .await
+            .map_err(|error| format!("无法读取文件 {display}：{error}"))?;
+        if metadata.is_dir() {
+            return Err(format!("{display} 是目录，请选择文件"));
+        }
+        if metadata.len() > 512 * 1024 * 1024 {
+            return Err("文件太大（超过 512 MiB）".to_string());
+        }
+        tokio::fs::read(&expanded)
+            .await
+            .map_err(|error| format!("无法读取文件 {display}：{error}"))
+    }
+
+    pub async fn fetch_remote_file(url: String) -> Result<String, String> {
+        let file = remote::fetch_remote_file(&url).await?;
+        use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+        let payload = json!({
+            "name": file.name,
+            "url": file.final_url,
+            "content_type": file.content_type,
+            "size": file.bytes.len(),
+            "base64": BASE64.encode(&file.bytes),
+        });
+        serde_json::to_string(&payload).map_err(|error| error.to_string())
+    }
+
+    pub async fn local_path_info(path: String) -> Result<String, String> {
+        let display = path.trim().trim_matches('"').trim_matches('\'');
+        let target = expand_local_path(&path)?;
+        let metadata = tokio::fs::metadata(&target)
+            .await
+            .map_err(|error| format!("无法读取路径 {display}：{error}"))?;
+        let resolved = tokio::fs::canonicalize(&target).await.unwrap_or(target);
+        serde_json::to_string(&json!({
+            "path": resolved.to_string_lossy(),
+            "is_dir": metadata.is_dir(),
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    pub async fn list_local_directory(path: String) -> Result<String, String> {
+        let display = path.trim().trim_matches('"').trim_matches('\'');
+        let target = if display.is_empty() {
+            local_home_dir()?
+        } else {
+            expand_local_path(&path)?
+        };
+        let directory = tokio::fs::canonicalize(&target)
+            .await
+            .map_err(|error| format!("无法打开目录 {display}：{error}"))?;
+        let metadata = tokio::fs::metadata(&directory)
+            .await
+            .map_err(|error| format!("无法打开目录 {display}：{error}"))?;
+        if !metadata.is_dir() {
+            return Err(format!("{display} 不是目录"));
+        }
+        let mut read_dir = tokio::fs::read_dir(&directory)
+            .await
+            .map_err(|error| format!("无法打开目录 {display}：{error}"))?;
+        let mut rows: Vec<(bool, String, String, u64)> = Vec::new();
+        let mut truncated = false;
+        while let Some(entry) = read_dir
+            .next_entry()
+            .await
+            .map_err(|error| format!("无法读取目录 {display}：{error}"))?
+        {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let entry_path = entry.path();
+            let file_type = entry.file_type().await.map_err(|error| error.to_string())?;
+            let is_dir = if file_type.is_symlink() {
+                tokio::fs::metadata(&entry_path)
+                    .await
+                    .map(|meta| meta.is_dir())
+                    .unwrap_or(false)
+            } else {
+                file_type.is_dir()
+            };
+            let size = if is_dir {
+                0
+            } else {
+                entry.metadata().await.map(|meta| meta.len()).unwrap_or(0)
+            };
+            rows.push((
+                is_dir,
+                name,
+                entry_path.to_string_lossy().to_string(),
+                size,
+            ));
+            if rows.len() >= 2000 {
+                truncated = true;
+                break;
+            }
+        }
+        rows.sort_by(|left, right| {
+            right
+                .0
+                .cmp(&left.0)
+                .then_with(|| left.1.to_lowercase().cmp(&right.1.to_lowercase()))
+        });
+        let entries: Vec<Value> = rows
+            .into_iter()
+            .map(|(is_dir, name, entry_path, size)| {
+                json!({
+                    "name": name,
+                    "path": entry_path,
+                    "is_dir": is_dir,
+                    "size": size,
+                })
+            })
+            .collect();
+        let parent = directory
+            .parent()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let home = local_home_dir()?.to_string_lossy().to_string();
+        serde_json::to_string(&json!({
+            "path": directory.to_string_lossy(),
+            "parent": parent,
+            "home": home,
+            "entries": entries,
+            "truncated": truncated,
+        }))
+        .map_err(|error| error.to_string())
     }
 
     pub async fn character_chats(name: String) -> Result<String, String> {

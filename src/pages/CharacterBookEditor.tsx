@@ -1,5 +1,4 @@
-import { computed, Scroll, signal, Text, token, View } from "nsh";
-import { Button } from "nsh/base";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import {
   bookCharacter,
   bookDraft,
@@ -17,10 +16,12 @@ import {
 import {
   ActionButton,
   Badge,
+  ChoiceGroup,
   compact,
   EmptyState,
   Field,
   NoticeBar,
+  SwitchControl,
 } from "../components/ui";
 
 function parseKeys(raw: string): string[] {
@@ -143,114 +144,42 @@ function EntryEditor(props: {
       <View class={compact() ? "gap-3" : "flex-row gap-3"}>
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">注入位置</Text>
-          <View class="flex-row gap-2">
-            <Button
-              testID="book-edit-position-before"
-              onPress={() => props.onPosition(0)}
-              class="h-10 flex-1 items-center justify-center rounded-xl active:opacity-80"
-              style={{
-                backgroundColor:
-                  props.position === 0 ? token("primary") : token("muted"),
-              }}
-            >
-              <Text
-                class="text-xs font-medium"
-                style={{
-                  color:
-                    props.position === 0
-                      ? token("primary-foreground")
-                      : token("muted-foreground"),
-                }}
-              >
-                角色前
-              </Text>
-            </Button>
-            <Button
-              testID="book-edit-position-after"
-              onPress={() => props.onPosition(1)}
-              class="h-10 flex-1 items-center justify-center rounded-xl active:opacity-80"
-              style={{
-                backgroundColor:
-                  props.position === 1 ? token("primary") : token("muted"),
-              }}
-            >
-              <Text
-                class="text-xs font-medium"
-                style={{
-                  color:
-                    props.position === 1
-                      ? token("primary-foreground")
-                      : token("muted-foreground"),
-                }}
-              >
-                角色后
-              </Text>
-            </Button>
-          </View>
+          <ChoiceGroup
+            accessibilityLabel="注入位置"
+            items={[
+              { value: 0, label: "角色前", testID: "book-edit-position-before" },
+              { value: 1, label: "角色后", testID: "book-edit-position-after" },
+            ]}
+            value={props.position}
+            onChange={(value) => props.onPosition(value as number)}
+          />
         </View>
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">常驻</Text>
-          <Button
+          <SwitchControl
             testID="book-edit-constant"
-            onPress={props.onToggleConstant}
-            class="h-10 w-full items-center justify-center rounded-xl active:opacity-80"
-            style={{
-              backgroundColor: props.constant ? token("primary") : token("muted"),
-            }}
-          >
-            <Text
-              class="text-xs font-medium"
-              style={{
-                color: props.constant
-                  ? token("primary-foreground")
-                  : token("muted-foreground"),
-              }}
-            >
-              {props.constant ? "是" : "否"}
-            </Text>
-          </Button>
+            checked={props.constant}
+            label={props.constant ? "是" : "否"}
+            onChange={() => props.onToggleConstant()}
+          />
         </View>
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">选择性</Text>
-          <Button
+          <SwitchControl
             testID="book-edit-selective"
-            onPress={props.onToggleSelective}
-            class="h-10 w-full items-center justify-center rounded-xl active:opacity-80"
-            style={{
-              backgroundColor: props.selective ? token("primary") : token("muted"),
-            }}
-          >
-            <Text
-              class="text-xs font-medium"
-              style={{
-                color: props.selective
-                  ? token("primary-foreground")
-                  : token("muted-foreground"),
-              }}
-            >
-              {props.selective ? "是" : "否"}
-            </Text>
-          </Button>
+            checked={props.selective}
+            label={props.selective ? "是" : "否"}
+            onChange={() => props.onToggleSelective()}
+          />
         </View>
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">启用</Text>
-          <Button
+          <SwitchControl
             testID="book-edit-enabled"
-            onPress={props.onToggleEnabled}
-            class="h-10 w-full items-center justify-center rounded-xl active:opacity-80"
-            style={{
-              backgroundColor: props.enabled ? token("primary") : token("destructive"),
-            }}
-          >
-            <Text
-              class="text-xs font-medium"
-              style={{
-                color: token("primary-foreground"),
-              }}
-            >
-              {props.enabled ? "启用" : "禁用"}
-            </Text>
-          </Button>
+            checked={props.enabled}
+            label={props.enabled ? "启用" : "禁用"}
+            onChange={() => props.onToggleEnabled()}
+          />
         </View>
       </View>
       <View class="flex-row justify-end gap-2 border-t border-border pt-4">
@@ -396,7 +325,7 @@ export function CharacterBookEditor() {
           <NoticeBar testID="book-error" message={bookError()} tone="error" />
         </View>
       ) : null}
-      <Scroll class="flex-1">
+      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         <View
           testID="character-book-editor"
           class="gap-4 pb-24"
@@ -409,16 +338,11 @@ export function CharacterBookEditor() {
         >
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 200 }}>
-              <View class="flex-row">
-                <ActionButton
-                  testID="book-back"
-                  label="← 返回角色"
-                  onPress={closeCharacterBook}
-                />
-              </View>
-              <Text class="text-2xl font-semibold text-foreground">
-                {bookCharacter()?.name ?? "角色"} · 角色世界书
-              </Text>
+              {compact() ? null : (
+                <Text class="text-2xl font-semibold text-foreground">
+                  {bookCharacter()?.name ?? "角色"} · 角色世界书
+                </Text>
+              )}
               <Text class="text-xs text-muted-foreground">
                 编辑角色卡内嵌 character_book，并与条目格式兼容的世界书同步。
               </Text>
@@ -527,31 +451,14 @@ export function CharacterBookEditor() {
                     <Text class="text-xs font-medium text-muted-foreground">
                       递归扫描
                     </Text>
-                    <Button
+                    <SwitchControl
                       testID="book-recursive-scanning"
-                      onPress={() =>
-                        updateDraft({
-                          recursiveScanning: !(bookDraft()?.recursiveScanning ?? false),
-                        })
+                      checked={bookDraft()?.recursiveScanning ?? false}
+                      label={bookDraft()?.recursiveScanning ? "是" : "否"}
+                      onChange={(checked) =>
+                        updateDraft({ recursiveScanning: checked })
                       }
-                      class="h-10 w-full items-center justify-center rounded-xl active:opacity-80"
-                      style={{
-                        backgroundColor: bookDraft()?.recursiveScanning
-                          ? token("primary")
-                          : token("muted"),
-                      }}
-                    >
-                      <Text
-                        class="text-xs font-medium"
-                        style={{
-                          color: bookDraft()?.recursiveScanning
-                            ? token("primary-foreground")
-                            : token("muted-foreground"),
-                        }}
-                      >
-                        {bookDraft()?.recursiveScanning ? "是" : "否"}
-                      </Text>
-                    </Button>
+                    />
                   </View>
                 </View>
               </View>

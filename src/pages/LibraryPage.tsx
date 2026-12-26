@@ -10,7 +10,7 @@ import {
 import {
   compact,
   PageHeader,
-  SegmentedChoice,
+  SectionTabs,
 } from "../components/ui";
 import { CharactersPage } from "./CharactersPage";
 import { PersonaPage } from "./PersonaPage";
@@ -57,15 +57,19 @@ export function LibraryPage() {
             width: "100%",
             paddingLeft: compact() ? 16 : 32,
             paddingRight: compact() ? 16 : 32,
-            paddingTop: compact() ? 16 : 24,
-            paddingBottom: 12,
+            paddingTop: compact() ? 12 : 24,
+            paddingBottom: compact() ? 8 : 12,
           }}
         >
-          <PageHeader
-            title="库"
-            description="管理角色、用户人设、世界书、提示词预设、快捷回复与正则规则。"
-          />
-          <SegmentedChoice
+          {compact() ? null : (
+            <PageHeader
+              title="库"
+              description="管理角色、用户人设、世界书、提示词预设、快捷回复与正则规则。"
+            />
+          )}
+          <SectionTabs
+            testID="library-tabs"
+            accessibilityLabel="库分类"
             items={SECTIONS.map((item) => ({
               value: item.value,
               label: item.label,
@@ -74,7 +78,10 @@ export function LibraryPage() {
             value={librarySection()}
             onChange={(section) => selectSection(section)}
           />
-          <Text class="text-xs text-muted-foreground">
+          <Text
+            class="text-xs text-muted-foreground"
+            style={compact() ? { numberOfLines: 1 } : undefined}
+          >
             {activeSection().detail}
           </Text>
         </View>

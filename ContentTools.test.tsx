@@ -164,12 +164,12 @@ test("character book entries edit, sync to world book and export PNG", async () 
     app.texts().some((text) => text.includes("同步世界书：角色书测试世界")),
   ).toBe(true);
 
-  await app.press("id:book-back");
+  await app.back();
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:open-character-book");
   await app.waitFor("id:book-entry-1", { timeout: 15000 });
   expect(app.texts()).toContain("更新条目内容");
-  await app.press("id:book-back");
+  await app.back();
   await app.waitFor("id:character-detail", { timeout: 15000 });
 
   await app.press("id:nav-library");

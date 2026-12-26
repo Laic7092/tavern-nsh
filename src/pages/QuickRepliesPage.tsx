@@ -1,5 +1,5 @@
-import { Clipboard, Scroll, signal, Text, token, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Clipboard, List, Scroll, signal, Text, token, View } from "nsh";
+import { Button, createNavStack, Input, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   deleteQuickReplySet,
   loadQuickReplySets,
@@ -15,14 +15,35 @@ import {
   type QuickReplyItem,
   type QuickReplySet,
 } from "../quickReplies";
-import { ActionButton, compact } from "../components/ui";
+import { ActionButton, compact, DesktopNavHeader, nativeSplit, SwitchControl } from "../components/ui";
 
 export function QuickRepliesPage() {
   const draftName = signal("");
   const draftItems = signal<QuickReplyItem[]>([]);
   const confirmDeleteSet = signal(false);
   const userEditing = signal(false);
-  const mobilePane = signal<"list" | "editor">("list");
+  type Route = { kind: "list" } | { kind: "editor" };
+  const stack = createNavStack<Route>(
+    nativeSplit()
+      ? [{ kind: "editor" }]
+      : compact()
+        ? [{ kind: "list" }]
+        : [{ kind: "list" }, { kind: "editor" }],
+  );
+  const sidebarStack = createNavStack(["list"]);
+
+  function showRoute(route: Route) {
+    if (nativeSplit()) {
+      stack.setRoutes([route]);
+    } else if (compact()) {
+      const routes = stack.routes();
+      if (routes[routes.length - 1]?.kind !== route.kind) stack.push(route);
+    } else {
+      const routes = stack.routes();
+      if (routes.length > 1) stack.replace(route);
+      else stack.setRoutes([{ kind: "list" }, route]);
+    }
+  }
 
   function syncDraftFromSelected(preferredName?: string) {
     const name = preferredName ?? selectedQuickReplySet();
@@ -46,7 +67,7 @@ export function QuickRepliesPage() {
 
   function beginNewSet() {
     userEditing.set(true);
-    mobilePane.set("editor");
+    showRoute({ kind: "editor" });
     selectedQuickReplySet.set("");
     confirmDeleteSet.set(false);
     draftName.set("新快捷回复集");
@@ -55,7 +76,7 @@ export function QuickRepliesPage() {
 
   function selectSet(set: QuickReplySet) {
     userEditing.set(true);
-    mobilePane.set("editor");
+    showRoute({ kind: "editor" });
     selectedQuickReplySet.set(set.name);
     draftName.set(set.name);
     draftItems.set(set.items.map((item) => ({ ...item })));
@@ -66,6 +87,7 @@ export function QuickRepliesPage() {
     await deleteQuickReplySet(selectedQuickReplySet());
     userEditing.set(false);
     syncDraftFromSelected();
+    if (compact()) stack.popToRoot();
   }
 
   async function addItem() {
@@ -89,20 +111,33 @@ export function QuickRepliesPage() {
     draftItems.update((items) => items.filter((_, current) => current !== index));
   }
 
-  return (
-    <View
-      class="flex-1 bg-background"
-      style={{ flexDirection: compact() ? "column" : "row" }}
+  const headerStyle = {
+    backgroundColor: token("card"),
+    color: token("card-foreground"),
+    tintColor: token("primary"),
+  };
+  const newButton = () => (
+    <Button
+      testID="quick-reply-new"
+      onPress={beginNewSet}
+      class="h-9 items-center justify-center rounded-xl px-3 active:opacity-80"
+      style={{ backgroundColor: token("primary") }}
     >
-      {!compact() || mobilePane() === "list" ? (
-      <View
-        class={
-          compact()
-            ? "flex-1 flex-col bg-card"
-            : "flex-col border-r border-border bg-card"
-        }
-        style={{ width: compact() ? "100%" : 300 }}
-      >
+      <Text class="text-xs font-medium" style={{ color: token("primary-foreground") }}>
+        新建
+      </Text>
+    </Button>
+  );
+  const listView = (
+    <View
+      class={
+        compact()
+          ? "flex-1 flex-col bg-card"
+          : "flex-1 flex-col border-r border-border bg-card"
+      }
+      style={nativeSplit() ? undefined : { width: compact() ? "100%" : 300 }}
+    >
+      {nativeSplit() ? null : (
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
           <View class="gap-0.5">
             <Text class="text-lg font-semibold text-card-foreground">快捷回复</Text>
@@ -110,71 +145,67 @@ export function QuickRepliesPage() {
               共 {quickReplySets().length} 组
             </Text>
           </View>
-          <Button
-            testID="quick-reply-new"
-            onPress={beginNewSet}
-            class="h-9 items-center justify-center rounded-xl px-3 active:opacity-80"
-            style={{ backgroundColor: token("primary") }}
-          >
-            <Text class="text-xs font-medium" style={{ color: token("primary-foreground") }}>
-              新建
-            </Text>
-          </Button>
+          {compact() ? null : newButton()}
         </View>
-        <View class="gap-1 px-3 py-2">
-          {quickRepliesNotice() ? (
-            <Text testID="quick-replies-notice" class="text-xs text-muted-foreground">
-              {quickRepliesNotice()}
-            </Text>
-          ) : null}
-          {quickRepliesError() ? (
-            <Text testID="quick-replies-error" class="text-xs text-destructive">
-              {quickRepliesError()}
-            </Text>
-          ) : null}
-        </View>
-        <Scroll class="flex-1">
-          <View class="gap-1 px-2 pb-4">
-            {quickRepliesLoading() ? (
-              <Text class="px-2 py-2 text-xs text-muted-foreground">读取中…</Text>
-            ) : null}
-            {quickReplySets().length === 0 && !quickRepliesLoading() ? (
-              <Text class="px-2 py-3 text-xs text-muted-foreground">
-                还没有快捷回复集。点击「新建」创建第一组。
-              </Text>
-            ) : null}
-            <Each of={quickReplySets()} key={(set) => set.name}>
-              {(set) => (
-                <View
-                  testID={`quick-reply-set-${set().name}`}
-                  onPress={() => selectSet(set())}
-                  class="gap-0.5 rounded-xl px-3 py-2 active:opacity-80"
-                  style={{
-                    backgroundColor:
-                      selectedQuickReplySet() === set().name
-                        ? token("muted")
-                        : token("card"),
-                  }}
-                >
-                  <Text
-                    class="text-sm font-medium text-card-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {set().name}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {set().items.length} 条快捷回复
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </Scroll>
+      )}
+      <View class="gap-1 px-3 py-2">
+        {quickRepliesNotice() ? (
+          <Text testID="quick-replies-notice" class="text-xs text-muted-foreground">
+            {quickRepliesNotice()}
+          </Text>
+        ) : null}
+        {quickRepliesError() ? (
+          <Text testID="quick-replies-error" class="text-xs text-destructive">
+            {quickRepliesError()}
+          </Text>
+        ) : null}
       </View>
-      ) : null}
+      <List
+        testID="quick-reply-list"
+        each={quickReplySets()}
+        keyExtractor={(set) => set.name}
+        estimatedItemSize={58}
+        class="flex-1"
+        contentClass="gap-1 px-2 pb-4"
+        empty={
+          quickRepliesLoading() ? (
+            <Text class="px-2 py-2 text-xs text-muted-foreground">读取中…</Text>
+          ) : (
+            <Text class="px-2 py-3 text-xs text-muted-foreground">
+              还没有快捷回复集。点击「新建」创建第一组。
+            </Text>
+          )
+        }
+      >
+        {(set) => (
+          <View
+            testID={`quick-reply-set-${set().name}`}
+            onPress={() => selectSet(set())}
+            class="gap-0.5 rounded-xl px-3 py-2 active:opacity-80"
+            style={{
+              backgroundColor:
+                selectedQuickReplySet() === set().name
+                  ? token("muted")
+                  : token("card"),
+            }}
+          >
+            <Text
+              class="text-sm font-medium text-card-foreground"
+              style={{ numberOfLines: 1 }}
+            >
+              {set().name}
+            </Text>
+            <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {set().items.length} 条快捷回复
+            </Text>
+          </View>
+        )}
+      </List>
+    </View>
+  );
 
-      {!compact() || mobilePane() === "editor" ? (
-      <Scroll class="flex-1">
+  const editorView = (
+      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         <View
           testID="quick-reply-editor"
           class="gap-4"
@@ -186,15 +217,6 @@ export function QuickRepliesPage() {
             maxWidth: 860,
           }}
         >
-          {compact() ? (
-            <View class="flex-row">
-              <ActionButton
-                testID="quick-reply-back"
-                label="← 返回快捷回复列表"
-                onPress={() => mobilePane.set("list")}
-              />
-            </View>
-          ) : null}
           <View class="flex-row flex-wrap items-end justify-between gap-3">
             <View class="flex-1 gap-1.5">
               <Text class="text-xs font-medium text-muted-foreground">快捷回复集名称</Text>
@@ -244,25 +266,16 @@ export function QuickRepliesPage() {
                       class="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
                     />
                   </View>
-                  <Button
-                    testID={`quick-reply-enabled-${index()}`}
-                    onPress={() => updateItem(index(), { enabled: !item().enabled })}
-                    class="mt-4 h-10 rounded-xl px-3 active:opacity-70"
-                    style={{
-                      backgroundColor: item().enabled ? token("primary") : token("muted"),
-                    }}
-                  >
-                    <Text
-                      class="text-xs font-medium"
-                      style={{
-                        color: item().enabled
-                          ? token("primary-foreground")
-                          : token("muted-foreground"),
-                      }}
-                    >
-                      {item().enabled ? "启用" : "停用"}
-                    </Text>
-                  </Button>
+                  <View class="mt-4">
+                    <SwitchControl
+                      testID={`quick-reply-enabled-${index()}`}
+                      checked={item().enabled}
+                      label={item().enabled ? "启用" : "停用"}
+                      onChange={(checked) =>
+                        updateItem(index(), { enabled: checked })
+                      }
+                    />
+                  </View>
                 </View>
                 <View class="gap-1.5">
                   <Text class="text-xs font-medium text-muted-foreground">回复内容</Text>
@@ -377,7 +390,99 @@ export function QuickRepliesPage() {
           </View>
         </View>
       </Scroll>
-      ) : null}
+  );
+
+  return (
+    <View class="flex-1 bg-background">
+      {nativeSplit() ? (
+        <SplitView
+          testID="quick-replies-split"
+          sidebarWidth={{ min: 220, ideal: 300, max: 400 }}
+          sidebar={
+            <NavStack
+              testID="quick-replies-sidebar-stack"
+              class="flex-1"
+              state={sidebarStack}
+            >
+              {() => (
+                <NavPage
+                  testID="quick-replies-sidebar-page"
+                  title="快捷回复"
+                  header={
+                    <DesktopNavHeader title="快捷回复" actions={newButton()} />
+                  }
+                  headerRight={newButton()}
+                  headerStyle={headerStyle}
+                >
+                  {listView}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+          detail={
+            <NavStack
+              testID="quick-replies-detail-stack"
+              class="flex-1"
+              state={stack}
+            >
+              {(route) => (
+                <NavPage
+                  testID="quick-replies-editor-page"
+                  title="编辑快捷回复"
+                  headerStyle={headerStyle}
+                >
+                  {route.kind === "editor" ? editorView : <View />}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+        />
+      ) : compact() ? (
+        <NavStack testID="quick-replies-nav" class="flex-1" state={stack}>
+          {(route) =>
+            route.kind === "list" ? (
+              <NavPage
+                testID="quick-replies-list-page"
+                title="快捷回复"
+                headerStyle={headerStyle}
+                headerRight={
+                  <ActionButton
+                    testID="quick-reply-new"
+                    label="新建"
+                    tone="primary"
+                    onPress={beginNewSet}
+                  />
+                }
+              >
+                {listView}
+              </NavPage>
+            ) : (
+              <NavPage
+                testID="quick-replies-editor-page"
+                title="编辑快捷回复"
+                headerStyle={headerStyle}
+              >
+                {editorView}
+              </NavPage>
+            )
+          }
+        </NavStack>
+      ) : (
+        <View class="flex-1 flex-row">
+          {listView}
+          <View class="flex-1 bg-background">
+            <NavStack testID="quick-replies-detail-stack" class="flex-1" state={stack}>
+              {(route) =>
+                route.kind === "editor" ? (
+                  <NavPage>{editorView}</NavPage>
+                ) : (
+                  <View />
+                )
+              }
+            </NavStack>
+          </View>
+        </View>
+      )}
     </View>
   );
 }

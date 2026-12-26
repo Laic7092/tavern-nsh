@@ -1,5 +1,6 @@
-import { Clipboard, host, Picker, signal } from "nsh";
+import { Clipboard, host, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
+import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
 import type {
   AdvancedConfigPatch,
   CharacterFields,
@@ -554,31 +555,38 @@ export async function exportChatTxt(character: CharacterItem, file: string) {
   }
 }
 
-export async function importChat() {
+type FileSourcePicker = (options: {
+  title: string;
+  filters: { name: string; extensions: string[] }[];
+}) => Promise<PickedLocalFile | null>;
+
+async function importChatWith(pick: FileSourcePicker) {
   const character = selected();
   if (!character || sending()) return;
   try {
     chatError.set("");
     notice.set("");
-    const picked = await Picker.pickFiles({
-      multiple: false,
-      limit: 1,
+    const picked = await pick({
+      title: "导入聊天记录",
       filters: [{ name: "聊天记录", extensions: ["jsonl", "json"] }],
     });
-    if (picked.length === 0) return;
-    const item = picked[0];
-    if (item.status !== "read" || !item.file) {
-      throw new Error("文件太大，无法读取");
-    }
-    const bytes = await item.file.bytes();
-    const content = new TextDecoder().decode(bytes);
-    const created = await Tavern.importChat(characterId(character), item.name, content);
+    if (!picked) return;
+    const content = new TextDecoder().decode(picked.bytes);
+    const created = await Tavern.importChat(characterId(character), picked.name, content);
     await refreshChatList(character);
     await reloadChat(character, created);
     notice.set(`已导入聊天：${created}`);
   } catch (error) {
     chatError.set(`导入聊天失败：${messageOf(error)}`);
   }
+}
+
+export async function importChat() {
+  return importChatWith(pickFile);
+}
+
+export async function importChatFromUrl() {
+  return importChatWith(pickRemoteFile);
 }
 
 async function refreshCharactersInternal(selectAvatar?: string) {
@@ -663,26 +671,20 @@ export async function boot() {
   }
 }
 
-export async function importCharacter() {
+async function importCharacterWith(pick: FileSourcePicker) {
   if (importing()) return;
   try {
     importing.set(true);
     notice.set("");
     charactersError.set("");
     chatError.set("");
-    const picked = await Picker.pickFiles({
-      multiple: false,
-      limit: 1,
+    const picked = await pick({
+      title: "导入角色卡",
       filters: [{ name: "角色卡", extensions: ["png", "json"] }],
     });
-    if (picked.length === 0) return;
-    const item = picked[0];
-    if (item.status !== "read" || !item.file) {
-      throw new Error("文件太大，无法读取");
-    }
-    const bytes = await item.file.bytes();
+    if (!picked) return;
     const result = JSON.parse(
-      await Tavern.importCharacter(item.name, bytes),
+      await Tavern.importCharacter(picked.name, picked.bytes),
     ) as ImportCharacterResult;
     await refreshCharactersInternal(result.character.avatar);
     await showCharacterDetail(result.character);
@@ -692,6 +694,14 @@ export async function importCharacter() {
   } finally {
     importing.set(false);
   }
+}
+
+export async function importCharacter() {
+  return importCharacterWith(pickFile);
+}
+
+export async function importCharacterFromUrl() {
+  return importCharacterWith(pickRemoteFile);
 }
 
 export async function showCharacterDetail(character: CharacterItem) {
@@ -1233,29 +1243,31 @@ export async function openWorldBook(book: WorldBookItem) {
   }
 }
 
-export async function importWorldBook() {
+async function importWorldBookWith(pick: FileSourcePicker) {
   try {
     worldError.set("");
     worldNotice.set("");
-    const picked = await Picker.pickFiles({
-      multiple: false,
-      limit: 1,
+    const picked = await pick({
+      title: "导入世界书",
       filters: [{ name: "世界书", extensions: ["json"] }],
     });
-    if (picked.length === 0) return;
-    const item = picked[0];
-    if (item.status !== "read" || !item.file) {
-      throw new Error("文件太大，无法读取");
-    }
-    const bytes = await item.file.bytes();
+    if (!picked) return;
     const result = JSON.parse(
-      await Tavern.importWorldBook(item.name, bytes),
+      await Tavern.importWorldBook(picked.name, picked.bytes),
     ) as { name: string };
     await loadWorldBooks(result.name);
     worldNotice.set(`已导入世界书：${result.name}`);
   } catch (error) {
     worldError.set(`导入世界书失败：${messageOf(error)}`);
   }
+}
+
+export async function importWorldBook() {
+  return importWorldBookWith(pickFile);
+}
+
+export async function importWorldBookFromUrl() {
+  return importWorldBookWith(pickRemoteFile);
 }
 
 export async function deleteWorldBook(book: WorldBookItem) {

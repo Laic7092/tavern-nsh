@@ -9,6 +9,11 @@
       "height": 760
     }
   },
+  "ios": {
+    "infoPlist": {
+      "ITSAppUsesNonExemptEncryption": false
+    }
+  },
   "capabilities": {
     "picker": true,
     "clipboard": true

@@ -63,7 +63,7 @@ Tavern NSH 是本地角色扮演工作台。设计按照真实的请求链路和
 - 颜色只使用语义 token：`background/card/foreground/muted/primary/destructive/border`；错误与中性提示分开展示。
 - 破坏性操作与主操作分离：删除使用行内二次确认，消息删除保留撤销条。
 - 每个可交互控件带 `accessibilityLabel`；展开/选中/模态状态提供 `accessibilityState`；浮层使用 `Dialog` 保留 Esc/焦点语义。
-- 响应式断点：`compact < 760`、`medium < 1040`、`wide >= 1180`；双栏页面在窄屏切换为单栏并在详情提供返回按钮。
+- 响应式断点：`compact < 760`、`medium < 1040`、`wide >= 1180`；桌面/iPad 主从页面使用框架 `SplitView`（每列独立 `NavStack`，宽度可调，iOS/Mac Catalyst 为系统 UISplitViewController）；窄屏切换为单栏 `NavStack` 并在详情提供系统返回。
 
 ## 4. 各区域交互定义
 

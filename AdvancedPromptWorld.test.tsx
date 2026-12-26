@@ -141,7 +141,7 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   await app.press("id:prompt-add-tail-layer");
   await app.waitFor("id:prompt-layer-9", { timeout: 15000 });
   await app.type("id:prompt-layer-content-9", "动态尾部：{{lastMessage}}");
-  await app.press("id:prompt-layer-role-9");
+  await app.press("id:prompt-layer-role-9-user");
 
   await app.press("id:prompt-add-prefix-layer");
   await app.waitFor("id:prompt-layer-10", { timeout: 15000 });

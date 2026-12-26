@@ -1,4 +1,4 @@
-import { computed, Scroll, Text, token, View } from "nsh";
+import { computed, List, Scroll, Text, token, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   openSearchResult,
@@ -11,7 +11,7 @@ import {
   searchResults,
   type SearchKind,
 } from "../search";
-import { ActionButton, compact, NoticeBar } from "../components/ui";
+import { ActionButton, compact, NoticeBar, SectionTabs } from "../components/ui";
 
 const FILTERS: { id: "all" | SearchKind; label: string }[] = [
   { id: "all", label: "全部" },
@@ -30,7 +30,10 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
   });
 
   return (
-    <View testID="search-panel" class="flex-1 flex-col bg-background">
+    <View
+      testID="search-panel"
+      class="flex-1 flex-col bg-background"
+    >
       <View class="gap-3 px-4 pt-4">
         <View class="flex-row items-start justify-between gap-3">
           <View class="flex-1 gap-0.5">
@@ -55,6 +58,7 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
               accessibilityLabel="搜索内容"
               value={searchQuery()}
               placeholder="输入关键词，例如角色名、对话片段或世界书设定…"
+              returnKeyType="search"
               onChange={(event: { value: string }) => searchQuery.set(event.value)}
               onSubmit={() => void runGlobalSearch()}
               class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
@@ -77,33 +81,17 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
         </View>
 
         <View class="flex-row flex-wrap items-center gap-2">
-          <Each of={FILTERS} key={(filter) => filter.id}>
-            {(filter) => (
-              <Button
-                testID={`search-filter-${filter().id}`}
-                onPress={() => searchKindFilter.set(filter().id)}
-                class="rounded-lg px-3 py-1.5 active:opacity-70"
-                style={{
-                  backgroundColor:
-                    searchKindFilter() === filter().id
-                      ? token("primary")
-                      : token("muted"),
-                }}
-              >
-                <Text
-                  class="text-xs font-medium"
-                  style={{
-                    color:
-                      searchKindFilter() === filter().id
-                        ? token("primary-foreground")
-                        : token("muted-foreground"),
-                  }}
-                >
-                  {filter().label}
-                </Text>
-              </Button>
-            )}
-          </Each>
+          <SectionTabs
+            testID="search-filters"
+            accessibilityLabel="搜索类型"
+            items={FILTERS.map((filter) => ({
+              value: filter.id,
+              label: filter.label,
+              testID: `search-filter-${filter.id}`,
+            }))}
+            value={searchKindFilter()}
+            onChange={(value) => searchKindFilter.set(value)}
+          />
           {searchRan() ? (
             <Text testID="search-count" class="text-xs text-muted-foreground">
               找到 {searchResults().length} 条结果
@@ -115,17 +103,15 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
         ) : null}
       </View>
 
-      <Scroll class="flex-1">
-        <View
-          class="gap-2"
-          style={{
-            paddingLeft: compact() ? 16 : 16,
-            paddingRight: 16,
-            paddingTop: 12,
-            paddingBottom: 24,
-          }}
-        >
-          {searchRan() && filteredResults().length === 0 ? (
+      <List
+        testID="search-results"
+        each={filteredResults()}
+        keyExtractor={(result) => result.id}
+        estimatedItemSize={120}
+        class="flex-1"
+        contentClass="gap-2 p-4"
+        header={
+          searchRan() && filteredResults().length === 0 ? (
             <View
               testID="search-empty"
               class="items-center gap-1 rounded-2xl border border-border bg-card py-12"
@@ -135,9 +121,10 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
                 换一个关键词或类型试试
               </Text>
             </View>
-          ) : null}
-          <Each of={filteredResults()} key={(result) => result.id}>
-            {(result, index) => (
+          ) : undefined
+        }
+      >
+        {(result, index) => (
               <View
                 testID={`search-result-${index()}`}
                 class="gap-2 rounded-2xl border border-border bg-card p-4"
@@ -169,10 +156,9 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
                   {result().snippet}
                 </Text>
               </View>
-            )}
-          </Each>
-        </View>
-      </Scroll>
+
+        )}
+      </List>
     </View>
   );
 }

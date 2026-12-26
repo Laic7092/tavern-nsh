@@ -8,6 +8,7 @@ import {
   backupSummary,
   exportBackup,
   importBackupFromPicker,
+  importBackupFromUrl,
 } from "../backup";
 import { dataRoot } from "../store";
 import { compact, NoticeBar, PageHeader, PageScaffold } from "../components/ui";
@@ -70,6 +71,17 @@ function BackupContent() {
           >
             <Text class="text-sm font-medium text-foreground">
               {backupBusy() ? "处理中…" : "选择备份文件导入"}
+            </Text>
+          </Button>
+          <Button
+            testID="backup-import-url"
+            disabled={backupBusy()}
+            onPress={() => void importBackupFromUrl()}
+            class="h-10 items-center justify-center rounded-xl px-5 active:opacity-80 disabled:opacity-50"
+            style={{ backgroundColor: token("muted") }}
+          >
+            <Text class="text-sm font-medium text-foreground">
+              {backupBusy() ? "处理中…" : "从链接导入备份"}
             </Text>
           </Button>
           {backupImported() ? (

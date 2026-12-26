@@ -1,10 +1,272 @@
-import { computed, Scroll, signal, Text, token, windowSize, View } from "nsh";
+import { colorScheme, computed, host, platform, safeAreaInsets, Scroll, signal, Text, token, windowSize, View } from "nsh";
 import type { JSX, Signal } from "nsh";
-import { Button, Input } from "nsh/base";
+import {
+  Button,
+  Collapsible,
+  Dialog,
+  Input,
+  Radio,
+  RadioGroup,
+  Switch,
+  Tab,
+  Tabs,
+} from "nsh/base";
 
 export const compact = computed(() => windowSize().width < 760);
 export const medium = computed(() => windowSize().width < 1040);
 export const wide = computed(() => windowSize().width >= 1180);
+export const iosMobile = computed(() => compact() && platform.os === "ios");
+export const isTestHost = () =>
+  (host.params as Record<string, unknown> | null)?.isolatedTestData === true;
+/** Native SplitView columns for larger layouts; headless tests fall back to rows because the test host stacks columns at the same origin. */
+export const nativeSplit = computed(() => !compact() && !isTestHost());
+/** iOS/Android system headers are shown when a SplitView column is wrapped in NavPage. */
+export const nativeSystemHeader = computed(
+  () =>
+    nativeSplit() &&
+    (platform.os === "ios" || platform.os === "android"),
+);
+
+/** Shared native modal surface: pageSheet on iOS phones, centered dialog elsewhere. */
+export function AppDialog(props: {
+  open: boolean;
+  testID: string;
+  accessibilityLabel: string;
+  onCancel: () => void;
+  onOpenChange?: (event: { open: boolean }) => void;
+  width?: number | `${number}%`;
+  height?: `${number}%` | number;
+  maxHeight?: `${number}%`;
+  top?: number;
+  fill?: boolean;
+  panelTestID?: string;
+  panelClass?: string;
+  class?: string;
+  animation?: "slide" | "fade" | "none";
+  children?: JSX.Element;
+}) {
+  const sheet = iosMobile();
+  return (
+    <Dialog
+      open={props.open}
+      animation={props.animation ?? "fade"}
+      presentation={sheet ? "pageSheet" : undefined}
+      grabber={sheet}
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      onCancel={props.onCancel}
+      onOpenChange={(event) => {
+        if (props.onOpenChange) props.onOpenChange(event);
+        else if (!event.open) props.onCancel();
+      }}
+      class={
+        sheet
+          ? (props.class ?? "bg-card")
+          : `w-full ${props.class ?? "gap-4 rounded-2xl border border-border bg-card p-4"}`
+      }
+      style={
+        sheet
+          ? { width: "100%", flex: 1 }
+          : {
+              width: props.width ?? 420,
+              maxWidth: "94%",
+              height: props.height,
+              maxHeight: props.maxHeight ?? "82%",
+              alignSelf: "center",
+              marginTop: compact() ? 24 : (props.top ?? 48),
+            }
+      }
+      backdropClass="bg-black/30"
+    >
+      <SheetPanel
+        testID={props.panelTestID}
+        class={props.panelClass ?? "gap-4"}
+        fill={props.fill ?? sheet}
+      >
+        {props.children}
+      </SheetPanel>
+    </Dialog>
+  );
+}
+
+/** Framework Tabs/Tab for horizontal category and filter navigation. */
+export function SectionTabs<T extends string | number>(props: {
+  items: { value: T; label: string; testID?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  const list = (
+    <Tabs
+      orientation="horizontal"
+      accessibilityLabel={props.accessibilityLabel}
+      class="flex-row items-center gap-1.5"
+    >
+      <Each of={props.items} key={(item) => String(item.value)}>
+        {(item) => {
+          const active = () => Object.is(props.value, item().value);
+          return (
+            <Tab
+              testID={item().testID}
+              selected={active()}
+              accessibilityLabel={item().label}
+              hitSlop={compact() ? { top: 4, bottom: 4 } : undefined}
+              onPress={() => props.onChange(item().value)}
+              class={`group h-9 flex-row items-center justify-center rounded-full px-3.5 active:opacity-80 ${
+                active() ? "bg-primary" : "bg-muted"
+              }`}
+            >
+              <Text
+                class="text-xs font-medium"
+                style={{
+                  color: active()
+                    ? token("primary-foreground")
+                    : token("muted-foreground"),
+                }}
+              >
+                {item().label}
+              </Text>
+            </Tab>
+          );
+        }}
+      </Each>
+    </Tabs>
+  );
+  if (compact()) {
+    return (
+      <Scroll
+        testID={props.testID}
+        horizontal
+        scrollbar={false}
+        class="w-full"
+      >
+        <View class="pr-1">{list}</View>
+      </Scroll>
+    );
+  }
+  return (
+    <View testID={props.testID} class="w-full">
+      {list}
+    </View>
+  );
+}
+
+/** Mutually exclusive options using the framework RadioGroup/Radio behavior. */
+export function ChoiceGroup<T extends string | number | boolean | null>(props: {
+  items: { value: T; label: string; testID?: string; key?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  class?: string;
+}) {
+  return (
+    <RadioGroup
+      axis="horizontal"
+      accessibilityLabel={props.accessibilityLabel}
+      class={`flex-row flex-wrap gap-2 ${props.class ?? ""}`}
+    >
+      <Each
+        of={props.items}
+        key={(item) => item.key ?? String(item.value)}
+      >
+        {(item) => {
+          const active = () => Object.is(props.value, item().value);
+          return (
+            <Radio
+              testID={item().testID}
+              checked={active()}
+              disabled={props.disabled}
+              accessibilityLabel={item().label}
+              hitSlop={compact() ? { top: 2, bottom: 2 } : undefined}
+              onChange={() => props.onChange(item().value)}
+              class={`group h-10 flex-row items-center justify-center rounded-xl px-3.5 active:opacity-80 disabled:opacity-45 ${
+                active() ? "bg-primary" : "bg-muted"
+              }`}
+            >
+              <Text
+                class="text-xs font-medium"
+                style={{
+                  color: active()
+                    ? token("primary-foreground")
+                    : token("muted-foreground"),
+                }}
+              >
+                {item().label}
+              </Text>
+            </Radio>
+          );
+        }}
+      </Each>
+    </RadioGroup>
+  );
+}
+
+/** Framework Switch with a compact label, used for boolean settings and flags. */
+export function SwitchControl(props: {
+  testID?: string;
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+  class?: string;
+}) {
+  return (
+    <Switch
+      testID={props.testID}
+      checked={props.checked}
+      disabled={props.disabled}
+      accessibilityLabel={props.label}
+      hitSlop={compact() ? 6 : undefined}
+      onChange={(event: { checked: boolean }) => props.onChange(event.checked)}
+      class={`flex-row items-center gap-2 active:opacity-80 ${props.class ?? ""}`}
+      trackClass={`h-6 w-10 justify-center rounded-full px-0.5 ${
+        props.checked ? "bg-primary" : "bg-muted"
+      }`}
+      thumbClass="h-5 w-5 rounded-full bg-card shadow-sm"
+    >
+      <Text class="text-xs font-medium text-muted-foreground">
+        {props.label}
+      </Text>
+    </Switch>
+  );
+}
+
+/** A dialog body that keeps the sheet's safe area on iOS phones. */
+export function SheetPanel(props: {
+  testID?: string;
+  class?: string;
+  fill?: boolean;
+  children?: JSX.Element;
+}) {
+  const insets = safeAreaInsets();
+  const padded = compact();
+  const grow = props.fill === true || (padded && props.fill !== false);
+  return (
+    <View
+      testID={props.testID}
+      class={props.class}
+      style={
+        padded || grow
+          ? {
+              flex: grow ? 1 : undefined,
+              ...(padded
+                ? {
+                    paddingTop: Math.max(insets().top, 12),
+                    paddingBottom: Math.max(insets().bottom, 12),
+                    paddingLeft: Math.max(insets().left, 16),
+                    paddingRight: Math.max(insets().right, 16),
+                  }
+                : {}),
+            }
+          : undefined
+      }
+    >
+      {props.children}
+    </View>
+  );
+}
 
 export function Field(props: {
   label: string;
@@ -29,6 +291,7 @@ export function Field(props: {
         multiline={props.multiline ?? false}
         autoCapitalize="none"
         autoCorrect={false}
+        ios={{ keyboardAppearance: colorScheme() }}
         onChange={(event: { value: string }) => props.onChange(event.value)}
         class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
         style={props.multiline ? { minHeight: props.minHeight ?? 92 } : undefined}
@@ -48,7 +311,11 @@ export function SectionCard(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View class={`gap-4 rounded-2xl border border-border bg-card p-5 ${props.class ?? ""}`}>
+    <View
+      class={`gap-4 rounded-2xl border border-border bg-card ${
+        compact() ? "p-4" : "p-5"
+      } ${props.class ?? ""}`}
+    >
       {props.title || props.description || props.action ? (
         <View class="flex-row items-start justify-between gap-4">
           <View class="flex-1 gap-1">
@@ -87,42 +354,84 @@ export function CollapsibleCard(props: {
   return (
     <View
       testID={props.testID}
-      class={`gap-4 rounded-2xl border border-border bg-card p-5 ${props.class ?? ""}`}
+      class={`rounded-2xl border border-border bg-card ${
+        compact() ? "p-4" : "p-5"
+      } ${props.class ?? ""}`}
     >
-      <View class="flex-row flex-wrap items-start justify-between gap-3">
-        <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Text class="text-base font-semibold text-card-foreground">
-              {props.title}
-            </Text>
-            {props.advanced ? (
-              <Badge tone="outline">
-                <Text class="text-xs">高级</Text>
-              </Badge>
-            ) : null}
-            {props.badge ? (
-              <Badge tone="secondary">
-                <Text class="text-xs">{props.badge}</Text>
-              </Badge>
+      <Collapsible
+        open={open()}
+        class="gap-4"
+        content={<View class="gap-4">{props.children}</View>}
+      >
+        <View class="flex-row flex-wrap items-start justify-between gap-3">
+          <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Text class="text-base font-semibold text-card-foreground">
+                {props.title}
+              </Text>
+              {props.advanced ? (
+                <Badge tone="outline">
+                  <Text class="text-xs">高级</Text>
+                </Badge>
+              ) : null}
+              {props.badge ? (
+                <Badge tone="secondary">
+                  <Text class="text-xs">{props.badge}</Text>
+                </Badge>
+              ) : null}
+            </View>
+            {props.description ? (
+              <Text class="text-xs text-muted-foreground">
+                {props.description}
+              </Text>
             ) : null}
           </View>
-          {props.description ? (
-            <Text class="text-xs text-muted-foreground">
-              {props.description}
-            </Text>
-          ) : null}
+          <View class="flex-row flex-wrap items-center gap-2">
+            {props.action ?? null}
+            <ActionButton
+              testID={props.toggleTestID}
+              label={open() ? "收起" : "展开"}
+              tone="outline"
+              expanded={open()}
+              onPress={() => open.update((value) => !value)}
+            />
+          </View>
         </View>
-        <View class="flex-row flex-wrap items-center gap-2">
-          {props.action ?? null}
-          <ActionButton
-            testID={props.toggleTestID}
-            label={open() ? "收起" : "展开"}
-            tone="outline"
-            onPress={() => open.update((value) => !value)}
-          />
-        </View>
-      </View>
-      {open() ? <View class="gap-4">{props.children}</View> : null}
+      </Collapsible>
+    </View>
+  );
+}
+
+
+/** Desktop/web page header for NavPage.header (native platforms use the system header). */
+export function DesktopNavHeader(props: {
+  title: string;
+  onBack?: () => void;
+  backTestID?: string;
+  backLabel?: string;
+  actions?: JSX.Element;
+  testID?: string;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      class="flex-row items-center gap-3 border-b border-border bg-card px-4 py-3"
+    >
+      {props.onBack ? (
+        <ActionButton
+          testID={props.backTestID}
+          label={props.backLabel ?? "← 返回"}
+          tone="ghost"
+          onPress={props.onBack}
+        />
+      ) : null}
+      <Text
+        class="flex-1 text-base font-semibold text-card-foreground"
+        style={{ numberOfLines: 1 }}
+      >
+        {props.title}
+      </Text>
+      {props.actions ?? null}
     </View>
   );
 }
@@ -141,7 +450,7 @@ export function PageScaffold(props: {
   const maxWidth = props.maxWidth ?? 880;
   return (
     <View class="flex-1 flex-col">
-      <Scroll class="flex-1">
+      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         <View
           testID={props.testID}
           class="gap-5"
@@ -191,47 +500,14 @@ export function PageScaffold(props: {
 
 export function SaveBar(props: { children?: JSX.Element }) {
   return (
-    <View class="flex-row flex-wrap items-center justify-between gap-3">
+    <View
+      class={
+        compact()
+          ? "flex-col items-stretch gap-2"
+          : "flex-row flex-wrap items-center justify-between gap-3"
+      }
+    >
       {props.children}
-    </View>
-  );
-}
-
-export function SegmentedChoice<T extends string | number>(props: {
-  items: { value: T; label: string; testID?: string; detail?: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-  class?: string;
-}) {
-  return (
-    <View class={`flex-row flex-wrap gap-2 ${props.class ?? ""}`}>
-      <Each of={props.items} key={(item) => String(item.value)}>
-        {(item) => (
-          <Button
-            testID={item().testID}
-            disabled={props.disabled}
-            accessibilityLabel={item().label}
-            accessibilityState={{ selected: props.value === item().value }}
-            onPress={() => props.onChange(item().value)}
-            class={`h-10 items-center justify-center rounded-xl px-3.5 active:opacity-80 disabled:opacity-45 ${
-              props.value === item().value ? "bg-primary" : "bg-muted"
-            }`}
-          >
-            <Text
-              class="text-xs font-medium"
-              style={{
-                color:
-                  props.value === item().value
-                    ? token("primary-foreground")
-                    : token("muted-foreground"),
-              }}
-            >
-              {item().label}
-            </Text>
-          </Button>
-        )}
-      </Each>
     </View>
   );
 }
@@ -256,7 +532,12 @@ export function PageHeader(props: {
           {props.title}
         </Text>
         {props.description ? (
-          <Text class="text-sm text-muted-foreground">{props.description}</Text>
+          <Text
+            class="text-sm text-muted-foreground"
+            style={compact() ? { numberOfLines: 2 } : undefined}
+          >
+            {props.description}
+          </Text>
         ) : null}
       </View>
       {props.children ? (
@@ -377,6 +658,7 @@ export function ActionButton(props: {
   selected?: boolean;
   expanded?: boolean;
   accessibilityLabel?: string;
+  hitSlop?: number | { top?: number; right?: number; bottom?: number; left?: number };
   onPress?: () => void;
   class?: string;
 }) {
@@ -396,6 +678,10 @@ export function ActionButton(props: {
       testID={props.testID}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
+      hitSlop={
+        props.hitSlop ??
+        (compact() ? { top: 6, bottom: 6, left: 2, right: 2 } : undefined)
+      }
       accessibilityState={
         hasState
           ? {

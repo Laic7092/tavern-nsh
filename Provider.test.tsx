@@ -14,8 +14,7 @@ test("provider templates and provider parameters save through settings", async (
   await app.type("id:settings-key", "sk-ant-demo");
   await app.type("id:settings-top-k", "40");
   await app.press("id:settings-reasoning-high");
-  await app.press("id:settings-include-reasoning");
-  await app.press("id:settings-include-reasoning");
+  await app.press("id:settings-include-reasoning-off");
   await app.press("id:settings-cache-1h");
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
@@ -30,7 +29,7 @@ test("provider templates and provider parameters save through settings", async (
   await app.type("id:settings-model", "demo-model");
   await app.press("id:settings-format-openai_compat");
   await app.press("id:settings-reasoning-auto");
-  await app.press("id:settings-include-reasoning");
+  await app.press("id:settings-include-reasoning-default");
   await app.press("id:settings-cache-5m");
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });

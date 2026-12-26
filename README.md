@@ -10,15 +10,17 @@
 
 ## 功能
 
-- **聊天**：导入角色卡、切换角色、聊天搜索（文件名/内容/树路径）、流式生成、停止生成保留部分回复、swipe 多候选、分支聊天树（稳定元数据、折叠展开、面包屑、子上移/整树删除）、消息编辑/删除/复制/撤销删除、消息可见性（显示/隐藏/仅提示词）、续写/代写/旁白推进、聊天导入导出/复制（含 TXT 导出）、上下文 token 预算与自动截断、提示词预览
-- **角色**：导入 PNG/JSON 角色卡、新建/编辑/复制/删除角色、搜索筛选、复制角色 JSON、导出 PNG 角色卡、编辑内嵌 Character Book 并同步关联世界书、用备选开场白新建聊天
-- **世界书**：导入 JSON 世界书、查看/搜索条目、高级字段编辑（次关键词/selectiveLogic/大小写/整词/正则/递归/分组/概率/scanDepth/role 等）、static/keyword 激活模式、扫描测试、预算与溢出提示、启停注入
+- **聊天**：导入角色卡、切换角色、聊天搜索（文件名/内容/树路径）、流式生成、停止生成保留部分回复、swipe 多候选、分支聊天树（稳定元数据、折叠展开、面包屑、子上移/整树删除）、消息编辑/删除/复制/撤销删除、消息可见性（显示/隐藏/仅提示词）、续写/代写/旁白推进、聊天导入导出/复制（含 TXT 导出、从网络链接导入）、上下文 token 预算与自动截断、提示词预览
+- **角色**：导入 PNG/JSON 角色卡（本地文件或网络链接）、新建/编辑/复制/删除角色、搜索筛选、复制角色 JSON、导出 PNG 角色卡、编辑内嵌 Character Book 并同步关联世界书、用备选开场白新建聊天
+- **世界书**：导入 JSON 世界书（本地文件或网络链接）、查看/搜索条目、高级字段编辑（次关键词/selectiveLogic/大小写/整词/正则/递归/分组/概率/scanDepth/role 等）、static/keyword 激活模式、扫描测试、预算与溢出提示、启停注入
 - **用户人设**：独立的用户名称与用户人设页（会替换 `{{user}}` 并进入固定前缀）
-- **提示词预设**：多套提示词预设库（新建、导入 SillyTavern 预设 JSON、启用切换、编辑、复制、重命名、删除）、PromptPreset 分层管理（自定义固定前缀/尾部层、顺序、停用、角色、模板、历史后指令覆盖、内置破限预设）、稳定前缀/尾部标记与 prefix hash 预览
+- **提示词预设**：多套提示词预设库（新建、导入 SillyTavern 预设 JSON（本地文件或网络链接）、启用切换、编辑、复制、重命名、删除）、PromptPreset 分层管理（自定义固定前缀/尾部层、顺序、停用、角色、模板、历史后指令覆盖、内置破限预设）、稳定前缀/尾部标记与 prefix hash 预览
 - **正则脚本**：新建/编辑/删除/启停，按用户输入 / AI 回复 / 双向在消息发送与接收写入前生效，支持测试预览
 - **快捷回复**：创建、编辑、启用/停用快捷回复集，复制内容或一键填入聊天输入框
 - **全局搜索**：跨角色、聊天记录、世界书条目与快捷回复检索，并跳转到对应内容
-- **数据备份**：导出完整用户数据 JSON 备份到剪贴板，或从备份文件恢复并自动重新载入
+- **数据备份**：导出完整用户数据 JSON 备份到剪贴板，或从备份文件/网络链接恢复并自动重新载入
+- **统一框架原生交互**：全应用统一使用 NSH 框架组件与行为——手机端原生 TabBar 与导航栈（NavStack/NavPage，系统返回/侧滑）、桌面/iPad 主从工作区（聊天、角色、世界书、正则、快捷回复）使用 SplitView + 双 NavStack 可调分栏（iOS/Mac Catalyst 为原生 UISplitViewController）、Tab/Tabs 分类导航、列出条目的 List、RadioGroup/Radio 选项组、Switch 开关、Collapsible 折叠、Command 命令面板、ContextMenu 系统菜单、原生 Dialog/pageSheet 与 InputAccessoryView；各页面只保留布局与业务状态，不再维护自绘导航/选择/开关/列表状态机
+- **移动端 / iOS 基础适配**：安全区留白、软键盘避让与收起、系统导航头/返回/侧滑、原生 TabBar（iOS/Android）、紧凑弹窗原生 pageSheet/安全区、聊天输入回车换行与原生键盘 accessory 工具栏、横向可滚动分类标签、小控件扩大点击热区
 - **设置**：模型服务与生成参数分区——Provider 模板（自定义 / OpenAI / Claude / Gemini / DeepSeek / OpenRouter）、自定义 API 格式（OpenAI Chat / Responses、Claude Messages、Gemini generateContent / Interactions）、连接测试与模型列表拉取、Provider 参数（top_k / reasoning_effort / include_reasoning）、Claude cache_control 断点、API Key、上下文窗口与采样参数；另有数据与备份
 
 ## 前缀缓存策略
@@ -59,6 +61,10 @@ nsh check
 nsh test
 nsh run
 ```
+
+## iOS 安装包
+
+推送 `v*` 标签或手动运行 GitHub Actions 的 `Tavern NSH iOS` workflow，会在 `macos-26` runner 上用固定版本 NSH 构建并产出 `tavern-nsh` artifact（`tavern-nsh.ipa`）。该包未签名，需要使用 AltStore、Sideloadly、TrollStore 或自己的证书重签后安装。
 
 数据目录默认为 `~/.local/share/tavern-nsh`（可用 `TAVERN_NSH_DATA` 覆盖）。
 

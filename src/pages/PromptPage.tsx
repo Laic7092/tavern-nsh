@@ -1,4 +1,4 @@
-import { Clipboard, Picker, signal, Text, token, View } from "nsh";
+import { Clipboard, signal, Text, token, View } from "nsh";
 import { TextView } from "nsh/base";
 import {
   activePromptPresetId,
@@ -17,6 +17,7 @@ import {
   selected,
   setActivePromptPreset,
 } from "../store";
+import { pickFile, pickRemoteFile, type PickedLocalFile } from "../filePicker";
 import type {
   PromptLayer,
   PromptPreset,
@@ -26,12 +27,14 @@ import type {
 import {
   ActionButton,
   Badge,
+  ChoiceGroup,
   CollapsibleCard,
   compact,
   Field,
   NoticeBar,
   PageScaffold,
   SectionCard,
+  SwitchControl,
 } from "../components/ui";
 
 const CACHE_STAGES: { step: string; title: string; detail: string }[] = [
@@ -214,14 +217,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       layers.filter((_, current) => current !== index),
     );
     expandedIndex.set(-1);
-  }
-
-  function cycleLayerRole(index: number) {
-    const current = presetLayers()[index];
-    if (!current) return;
-    const next =
-      LAYER_ROLES[(LAYER_ROLES.indexOf(current.role) + 1) % LAYER_ROLES.length];
-    updateLayer(index, { role: next });
   }
 
   function applyPreset(preset: PromptPreset | null) {
@@ -416,27 +411,26 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     }
   }
 
-  async function importPreset() {
+  async function importPresetWith(
+    pick: (options: {
+      title: string;
+      filters: { name: string; extensions: string[] }[];
+    }) => Promise<PickedLocalFile | null>,
+  ) {
     if (presetSaving() || presetImporting()) return;
     presetImporting.set(true);
     error.set("");
     pageNotice.set("");
     try {
-      const picked = await Picker.pickFiles({
-        multiple: false,
-        limit: 1,
+      const picked = await pick({
+        title: "导入提示词预设",
         filters: [{ name: "提示词预设", extensions: ["json"] }],
       });
-      if (picked.length === 0) return;
-      const item = picked[0];
-      if (item.status !== "read" || !item.file) {
-        throw new Error("文件太大，无法读取");
-      }
-      const bytes = await item.file.bytes();
-      const text = new TextDecoder().decode(bytes);
+      if (!picked) return;
+      const text = new TextDecoder().decode(picked.bytes);
       const preset = await importPromptPreset(
         text,
-        item.name.replace(/\.json$/i, ""),
+        picked.name.replace(/\.json$/i, ""),
       );
       const saved = await savePromptPreset(preset);
       if (saved) {
@@ -452,6 +446,14 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     } finally {
       presetImporting.set(false);
     }
+  }
+
+  async function importPreset() {
+    return importPresetWith(pickFile);
+  }
+
+  async function importPresetFromUrl() {
+    return importPresetWith(pickRemoteFile);
   }
 
   function reloadPreset() {
@@ -570,6 +572,13 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               tone="outline"
               disabled={presetImporting() || presetSaving()}
               onPress={() => void loadBuiltinJailbreak()}
+            />
+            <ActionButton
+              testID="import-prompt-preset-url"
+              label="从链接导入"
+              tone="outline"
+              disabled={presetImporting() || presetSaving()}
+              onPress={() => void importPresetFromUrl()}
             />
             <ActionButton
               testID="import-prompt-preset"
@@ -901,12 +910,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                     </Text>
                   </View>
                   <View class="flex-row flex-wrap items-center gap-1.5">
-                    <ActionButton
+                    <SwitchControl
                       testID={`prompt-layer-toggle-${index()}`}
-                      label={layer().enabled ? "停用" : "启用"}
-                      tone="outline"
-                      onPress={() =>
-                        updateLayer(index(), { enabled: !layer().enabled })
+                      checked={layer().enabled}
+                      label={layer().enabled ? "启用" : "停用"}
+                      onChange={(checked) =>
+                        updateLayer(index(), { enabled: checked })
                       }
                     />
                     <ActionButton
@@ -924,11 +933,17 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 {expandedIndex() === index() ? (
                   <View class="gap-3 border-t border-border pt-3">
                     <View class="flex-row flex-wrap items-center gap-1.5">
-                      <ActionButton
-                        testID={`prompt-layer-role-${index()}`}
-                        label={`角色：${roleLabel(layer().role)}`}
-                        tone="outline"
-                        onPress={() => cycleLayerRole(index())}
+                      <ChoiceGroup
+                        accessibilityLabel="提示词角色"
+                        items={LAYER_ROLES.map((role) => ({
+                          value: role,
+                          label: roleLabel(role),
+                          testID: `prompt-layer-role-${index()}-${role}`,
+                        }))}
+                        value={layer().role}
+                        onChange={(value) =>
+                          updateLayer(index(), { role: value as string })
+                        }
                       />
                       {!Object.prototype.hasOwnProperty.call(
                         LAYER_LABELS,

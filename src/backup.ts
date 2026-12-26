@@ -1,5 +1,6 @@
-import { Clipboard, Picker, signal } from "nsh";
+import { Clipboard, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
+import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
 import { boot, messageOf } from "./store";
 
 export interface BackupSummary {
@@ -36,25 +37,24 @@ export async function exportBackup() {
   }
 }
 
-export async function importBackupFromPicker() {
+async function importBackupWith(
+  pick: (options: {
+    title: string;
+    filters: { name: string; extensions: string[] }[];
+  }) => Promise<PickedLocalFile | null>,
+) {
   if (backupBusy()) return;
   try {
     backupBusy.set(true);
     backupError.set("");
     backupNotice.set("");
-    const picked = await Picker.pickFiles({
-      multiple: false,
-      limit: 1,
+    const picked = await pick({
+      title: "导入备份",
       filters: [{ name: "Tavern NSH 备份", extensions: ["json"] }],
     });
-    if (picked.length === 0) return;
-    const item = picked[0];
-    if (item.status !== "read" || !item.file) {
-      throw new Error("文件太大，无法读取");
-    }
-    const bytes = await item.file.bytes();
+    if (!picked) return;
     const result = JSON.parse(
-      await Tavern.importBackupBytes(bytes),
+      await Tavern.importBackupBytes(picked.bytes),
     ) as { files: number; bytes: number };
     await boot();
     backupImported.set(result);
@@ -66,4 +66,12 @@ export async function importBackupFromPicker() {
   } finally {
     backupBusy.set(false);
   }
+}
+
+export async function importBackupFromPicker() {
+  return importBackupWith(pickFile);
+}
+
+export async function importBackupFromUrl() {
+  return importBackupWith(pickRemoteFile);
 }

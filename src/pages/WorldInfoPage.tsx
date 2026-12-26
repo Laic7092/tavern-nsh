@@ -1,5 +1,5 @@
-import { computed, Scroll, signal, Text, token, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { computed, List, Scroll, signal, Text, token, View } from "nsh";
+import { createNavStack, Input, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   addWorldEntry,
   config,
@@ -7,6 +7,7 @@ import {
   deleteWorldBook,
   deleteWorldEntry,
   importWorldBook,
+  importWorldBookFromUrl,
   messageOf,
   openWorldBook,
   runWorldScan,
@@ -30,12 +31,16 @@ import type {
 import {
   ActionButton,
   Badge,
+  ChoiceGroup,
   CollapsibleCard,
   compact,
+  DesktopNavHeader,
   EmptyState,
   Field,
   medium,
+  nativeSplit,
   NoticeBar,
+  SwitchControl,
 } from "../components/ui";
 
 interface EntryDraft {
@@ -211,35 +216,6 @@ function worldSettingsPatch(
   };
 }
 
-function ChoiceButton(props: {
-  testID: string;
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Button
-      testID={props.testID}
-      onPress={props.onPress}
-      class="h-9 items-center justify-center rounded-xl px-3 active:opacity-80"
-      style={{
-        backgroundColor: props.active ? token("primary") : token("muted"),
-      }}
-    >
-      <Text
-        class="text-xs font-medium"
-        style={{
-          color: props.active
-            ? token("primary-foreground")
-            : token("muted-foreground"),
-        }}
-      >
-        {props.label}
-      </Text>
-    </Button>
-  );
-}
-
 function EntryEditor(props: {
   isNew: boolean;
   draft: EntryDraft;
@@ -327,34 +303,30 @@ function EntryEditor(props: {
           />
         </View>
       </View>
-      <View class="flex-row flex-wrap gap-3">
-        <ChoiceButton
+      <View class="flex-row flex-wrap items-center gap-4">
+        <SwitchControl
           testID="world-edit-constant"
-          label={`常驻：${props.draft.constant ? "是" : "否"}`}
-          active={props.draft.constant}
-          onPress={() => props.onChange({ constant: !props.draft.constant })}
+          checked={props.draft.constant}
+          label="常驻"
+          onChange={(checked) => props.onChange({ constant: checked })}
         />
-        <ChoiceButton
+        <SwitchControl
           testID="world-edit-disabled"
-          label={`禁用：${props.draft.disabled ? "是" : "否"}`}
-          active={props.draft.disabled}
-          onPress={() => props.onChange({ disabled: !props.draft.disabled })}
+          checked={props.draft.disabled}
+          label="禁用"
+          onChange={(checked) => props.onChange({ disabled: checked })}
         />
-        <ChoiceButton
+        <SwitchControl
           testID="world-edit-use-probability"
-          label={`概率生效：${props.draft.useProbability ? "是" : "否"}`}
-          active={props.draft.useProbability}
-          onPress={() =>
-            props.onChange({ useProbability: !props.draft.useProbability })
-          }
+          checked={props.draft.useProbability}
+          label="概率生效"
+          onChange={(checked) => props.onChange({ useProbability: checked })}
         />
-        <ChoiceButton
+        <SwitchControl
           testID="world-edit-ignore-budget"
-          label={`忽略预算：${props.draft.ignoreBudget ? "是" : "否"}`}
-          active={props.draft.ignoreBudget}
-          onPress={() =>
-            props.onChange({ ignoreBudget: !props.draft.ignoreBudget })
-          }
+          checked={props.draft.ignoreBudget}
+          label="忽略预算"
+          onChange={(checked) => props.onChange({ ignoreBudget: checked })}
         />
       </View>
 
@@ -362,108 +334,84 @@ function EntryEditor(props: {
         <Text class="text-xs font-semibold text-muted-foreground">
           匹配规则与递归
         </Text>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <ChoiceButton
+        <View class="flex-row flex-wrap items-center gap-4">
+          <SwitchControl
             testID="world-edit-selective"
-            label={`选择性触发：${props.draft.selective ? "是" : "否"}`}
-            active={props.draft.selective}
-            onPress={() =>
-              props.onChange({ selective: !props.draft.selective })
-            }
+            checked={props.draft.selective}
+            label="选择性触发"
+            onChange={(checked) => props.onChange({ selective: checked })}
           />
-          <ChoiceButton
+          <SwitchControl
             testID="world-edit-regex"
-            label={`正则匹配：${props.draft.useRegex ? "是" : "否"}`}
-            active={props.draft.useRegex}
-            onPress={() => props.onChange({ useRegex: !props.draft.useRegex })}
+            checked={props.draft.useRegex}
+            label="正则匹配"
+            onChange={(checked) => props.onChange({ useRegex: checked })}
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
           <Text class="text-xs text-muted-foreground">次关键词逻辑</Text>
-          <Each of={LOGIC_OPTIONS} key="index">
-            {(option) => (
-              <ChoiceButton
-                testID={`world-edit-logic-${option().value}`}
-                label={option().label}
-                active={props.draft.selectiveLogic === option().value}
-                onPress={() =>
-                  props.onChange({ selectiveLogic: option().value })
-                }
-              />
-            )}
-          </Each>
+          <ChoiceGroup
+            accessibilityLabel="次关键词逻辑"
+            items={LOGIC_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+              testID: `world-edit-logic-${option.value}`,
+            }))}
+            value={props.draft.selectiveLogic}
+            onChange={(value) =>
+              props.onChange({ selectiveLogic: value as number })
+            }
+          />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
           <Text class="text-xs text-muted-foreground">大小写</Text>
-          <ChoiceButton
-            testID="world-edit-case-inherit"
-            label="继承全局"
-            active={props.draft.caseSensitive === null}
-            onPress={() => props.onChange({ caseSensitive: null })}
-          />
-          <ChoiceButton
-            testID="world-edit-case-on"
-            label="区分"
-            active={props.draft.caseSensitive === true}
-            onPress={() => props.onChange({ caseSensitive: true })}
-          />
-          <ChoiceButton
-            testID="world-edit-case-off"
-            label="忽略"
-            active={props.draft.caseSensitive === false}
-            onPress={() => props.onChange({ caseSensitive: false })}
+          <ChoiceGroup
+            accessibilityLabel="大小写"
+            items={[
+              { value: null, label: "继承全局", testID: "world-edit-case-inherit" },
+              { value: true, label: "区分", testID: "world-edit-case-on" },
+              { value: false, label: "忽略", testID: "world-edit-case-off" },
+            ] as { value: boolean | null; label: string; testID: string }[]}
+            value={props.draft.caseSensitive}
+            onChange={(value) =>
+              props.onChange({ caseSensitive: value as boolean | null })
+            }
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
           <Text class="text-xs text-muted-foreground">整词匹配</Text>
-          <ChoiceButton
-            testID="world-edit-whole-inherit"
-            label="继承全局"
-            active={props.draft.matchWholeWords === null}
-            onPress={() => props.onChange({ matchWholeWords: null })}
-          />
-          <ChoiceButton
-            testID="world-edit-whole-on"
-            label="整词"
-            active={props.draft.matchWholeWords === true}
-            onPress={() => props.onChange({ matchWholeWords: true })}
-          />
-          <ChoiceButton
-            testID="world-edit-whole-off"
-            label="子串"
-            active={props.draft.matchWholeWords === false}
-            onPress={() => props.onChange({ matchWholeWords: false })}
+          <ChoiceGroup
+            accessibilityLabel="整词匹配"
+            items={[
+              { value: null, label: "继承全局", testID: "world-edit-whole-inherit" },
+              { value: true, label: "整词", testID: "world-edit-whole-on" },
+              { value: false, label: "子串", testID: "world-edit-whole-off" },
+            ] as { value: boolean | null; label: string; testID: string }[]}
+            value={props.draft.matchWholeWords}
+            onChange={(value) =>
+              props.onChange({ matchWholeWords: value as boolean | null })
+            }
           />
         </View>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <ChoiceButton
+        <View class="flex-row flex-wrap items-center gap-4">
+          <SwitchControl
             testID="world-edit-exclude-recursion"
-            label={`禁止递归触发：${props.draft.excludeRecursion ? "是" : "否"}`}
-            active={props.draft.excludeRecursion}
-            onPress={() =>
-              props.onChange({
-                excludeRecursion: !props.draft.excludeRecursion,
-              })
-            }
+            checked={props.draft.excludeRecursion}
+            label="禁止递归触发"
+            onChange={(checked) => props.onChange({ excludeRecursion: checked })}
           />
-          <ChoiceButton
+          <SwitchControl
             testID="world-edit-prevent-recursion"
-            label={`不触发递归：${props.draft.preventRecursion ? "是" : "否"}`}
-            active={props.draft.preventRecursion}
-            onPress={() =>
-              props.onChange({
-                preventRecursion: !props.draft.preventRecursion,
-              })
-            }
+            checked={props.draft.preventRecursion}
+            label="不触发递归"
+            onChange={(checked) => props.onChange({ preventRecursion: checked })}
           />
-          <ChoiceButton
+          <SwitchControl
             testID="world-edit-delay-recursion"
-            label={`延迟到递归：${props.draft.delayUntilRecursion ? "是" : "否"}`}
-            active={props.draft.delayUntilRecursion}
-            onPress={() =>
-              props.onChange({
-                delayUntilRecursion: !props.draft.delayUntilRecursion,
-              })
+            checked={props.draft.delayUntilRecursion}
+            label="延迟到递归"
+            onChange={(checked) =>
+              props.onChange({ delayUntilRecursion: checked })
             }
           />
         </View>
@@ -502,27 +450,25 @@ function EntryEditor(props: {
           </View>
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
-          <ChoiceButton
+          <SwitchControl
             testID="world-edit-group-override"
-            label={`分组覆盖：${props.draft.groupOverride ? "是" : "否"}`}
-            active={props.draft.groupOverride}
-            onPress={() =>
-              props.onChange({ groupOverride: !props.draft.groupOverride })
-            }
+            checked={props.draft.groupOverride}
+            label="分组覆盖"
+            onChange={(checked) => props.onChange({ groupOverride: checked })}
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
           <Text class="text-xs text-muted-foreground">注入角色</Text>
-          <Each of={ROLE_OPTIONS} key="index">
-            {(option) => (
-              <ChoiceButton
-                testID={`world-edit-role-${option().value}`}
-                label={option().label}
-                active={props.draft.role === option().value}
-                onPress={() => props.onChange({ role: option().value })}
-              />
-            )}
-          </Each>
+          <ChoiceGroup
+            accessibilityLabel="注入角色"
+            items={ROLE_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+              testID: `world-edit-role-${option.value}`,
+            }))}
+            value={props.draft.role}
+            onChange={(value) => props.onChange({ role: value })}
+          />
         </View>
       </View>
 
@@ -551,7 +497,22 @@ export function WorldInfoPage() {
   const searchQuery = signal("");
   const editingId = signal("");
   const savingEntry = signal(false);
-  const mobilePane = signal<"list" | "detail">("list");
+  type Route = { kind: "list" } | { kind: "detail" };
+  const stack = createNavStack<Route>(
+    compact() ? [{ kind: "list" }] : [{ kind: "detail" }],
+  );
+  const sidebarStack = createNavStack(["list"]);
+
+  function showRoute(route: Route) {
+    if (!compact() && route.kind === "detail") {
+      stack.setRoutes([route]);
+      return;
+    }
+    const routes = stack.routes();
+    const top = routes[routes.length - 1];
+    if (top?.kind !== route.kind) stack.push(route);
+    else stack.replace(route);
+  }
   const entryDraft = signal<EntryDraft>(blankEntryDraft());
   const worldSettings = signal<WorldSettingsDraft>(
     draftWorldSettings(config().world_info),
@@ -745,64 +706,81 @@ export function WorldInfoPage() {
     return config().active_world_books.includes(fileId);
   }
 
-  return (
-    <View class="flex-1 flex-col bg-background">
-      {worldNotice() || worldError() ? (
-        <View class="gap-2 px-4 pt-3">
-          <NoticeBar testID="world-notice" message={worldNotice()} />
-          <NoticeBar testID="world-error" message={worldError()} tone="error" />
-        </View>
-      ) : null}
-
-      <View
-        class="flex-1"
-        style={{ flexDirection: compact() ? "column" : "row" }}
-      >
-        {!compact() || mobilePane() === "list" ? (
-          <View
+  const headerStyle = {
+    backgroundColor: token("card"),
+    color: token("card-foreground"),
+    tintColor: token("primary"),
+  };
+  const listView = (
+<View
             class={
               compact()
                 ? "flex-1 flex-col bg-card"
-                : "flex-col border-r border-border bg-card"
+                : nativeSplit()
+                  ? "flex-1 flex-col border-r border-border bg-card"
+                  : "flex-col border-r border-border bg-card"
             }
-            style={{
-              width: compact() ? "100%" : medium() ? 264 : 296,
-            }}
+            style={
+              nativeSplit()
+                ? undefined
+                : { width: compact() ? "100%" : medium() ? 264 : 296 }
+            }
           >
-            <View class="flex-row items-center justify-between gap-3 border-b border-border px-4 py-4">
-              <View class="gap-0.5">
-                <Text class="text-lg font-semibold text-card-foreground">
-                  世界书
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  共 {worldBooks().length} 本
-                </Text>
+            <View
+              class={`flex-row items-center gap-3 border-b border-border px-4 py-4 ${
+                nativeSplit() ? "justify-end" : "justify-between"
+              }`}
+            >
+              {nativeSplit() ? null : (
+                <View class="gap-0.5">
+                  <Text class="text-lg font-semibold text-card-foreground">
+                    世界书
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">
+                    共 {worldBooks().length} 本
+                  </Text>
+                </View>
+              )}
+              <View class="flex-row items-center gap-2">
+                <ActionButton
+                  testID="world-import-url"
+                  label="从链接导入"
+                  tone="outline"
+                  onPress={importWorldBookFromUrl}
+                />
+                <ActionButton
+                  testID="world-import"
+                  label="导入"
+                  tone="primary"
+                  onPress={importWorldBook}
+                />
               </View>
-              <ActionButton
-                testID="world-import"
-                label="导入"
-                tone="primary"
-                onPress={importWorldBook}
-              />
             </View>
 
-            <Scroll class="flex-1">
-              <View class="gap-1.5 p-3">
-                {worldLoading() ? (
-                  <Text class="px-2 py-4 text-xs text-muted-foreground">
-                    正在读取世界书…
-                  </Text>
-                ) : null}
-                {worldBooks().length === 0 && !worldLoading() ? (
-                  <EmptyState
-                    glyph="📖"
-                    title="还没有世界书"
-                    description="可以导入 SillyTavern 格式的 JSON 世界书。"
-                    class="py-10"
-                  />
-                ) : null}
-                <Each of={worldBooks()} key={(book) => book.file_id}>
-                  {(book) => (
+            <View class="flex-1">
+              <List
+                testID="world-list"
+                each={worldBooks()}
+                keyExtractor={(book) => book.file_id}
+                estimatedItemSize={64}
+                class="flex-1"
+                contentClass="gap-1.5 p-3"
+                header={
+                  worldLoading() ? (
+                    <Text class="px-2 py-4 text-xs text-muted-foreground">
+                      正在读取世界书…
+                    </Text>
+                  ) : worldBooks().length === 0 ? (
+                    <EmptyState
+                      glyph="📖"
+                      title="还没有世界书"
+                      description="可以导入 SillyTavern 格式的 JSON 世界书。"
+                      class="py-10"
+                    />
+                  ) : undefined
+                }
+              >
+                {(book) => (
                     <View
                       testID={`world-book-${book().file_id}`}
                       onPress={() => {
@@ -810,7 +788,7 @@ export function WorldInfoPage() {
                         confirmDeleteEntry.set("");
                         editingId.set("");
                         scanResult.set(null);
-                        mobilePane.set("detail");
+                        showRoute({ kind: "detail" });
                         void openWorldBook(book());
                       }}
                       class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 ${
@@ -839,29 +817,19 @@ export function WorldInfoPage() {
                         {book().file_id}
                       </Text>
                     </View>
-                  )}
-                </Each>
-              </View>
-            </Scroll>
+                )}
+              </List>
+            </View>
           </View>
-        ) : null}
-
-        {!compact() || mobilePane() === "detail" ? (
-          <View class="flex-1 bg-background">
+  );
+  const detailView = (
+    <View class="flex-1 bg-background">
             {selectedBook() ? (
               <View class="flex-1 flex-col">
                 <View class="gap-3 border-b border-border bg-card px-5 py-4">
                   <View class="flex-row flex-wrap items-start justify-between gap-3">
                     <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-                      {compact() ? (
-                        <View class="flex-row pb-1">
-                          <ActionButton
-                            testID="world-back"
-                            label="← 返回世界书列表"
-                            onPress={() => mobilePane.set("list")}
-                          />
-                        </View>
-                      ) : null}
+
                       <Text class="text-lg font-semibold text-foreground">
                         {selectedBook()!.name || selectedBook()!.file_id}
                       </Text>
@@ -936,7 +904,7 @@ export function WorldInfoPage() {
                   />
                 </View>
 
-                <Scroll class="flex-1">
+                <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
                   <View
                     class="gap-4 pb-24"
                     style={{
@@ -952,20 +920,25 @@ export function WorldInfoPage() {
                       toggleTestID="toggle-world-settings"
                     >
                       <View class="flex-row flex-wrap items-center gap-2">
-                        <ChoiceButton
-                          testID="world-mode-static"
-                          label="静态全量（前缀）"
-                          active={worldSettings().activation === "static"}
-                          onPress={() =>
-                            patchWorldSettings({ activation: "static" })
-                          }
-                        />
-                        <ChoiceButton
-                          testID="world-mode-keyword"
-                          label="关键词动态（尾部）"
-                          active={worldSettings().activation === "keyword"}
-                          onPress={() =>
-                            patchWorldSettings({ activation: "keyword" })
+                        <ChoiceGroup
+                          accessibilityLabel="世界书激活模式"
+                          items={[
+                            {
+                              value: "static",
+                              label: "静态全量（前缀）",
+                              testID: "world-mode-static",
+                            },
+                            {
+                              value: "keyword",
+                              label: "关键词动态（尾部）",
+                              testID: "world-mode-keyword",
+                            },
+                          ]}
+                          value={worldSettings().activation}
+                          onChange={(value) =>
+                            patchWorldSettings({
+                              activation: value as "static" | "keyword",
+                            })
                           }
                         />
                         <Badge tone="outline">
@@ -1034,45 +1007,37 @@ export function WorldInfoPage() {
                           />
                         </View>
                       </View>
-                      <View class="flex-row flex-wrap gap-2">
-                        <ChoiceButton
+                      <View class="flex-row flex-wrap items-center gap-4">
+                        <SwitchControl
                           testID="world-settings-include-names"
-                          label={`包含角色名：${worldSettings().includeNames ? "是" : "否"}`}
-                          active={worldSettings().includeNames}
-                          onPress={() =>
-                            patchWorldSettings({
-                              includeNames: !worldSettings().includeNames,
-                            })
+                          checked={worldSettings().includeNames}
+                          label="包含角色名"
+                          onChange={(checked) =>
+                            patchWorldSettings({ includeNames: checked })
                           }
                         />
-                        <ChoiceButton
+                        <SwitchControl
                           testID="world-settings-recursive"
-                          label={`递归扫描：${worldSettings().recursive ? "是" : "否"}`}
-                          active={worldSettings().recursive}
-                          onPress={() =>
-                            patchWorldSettings({
-                              recursive: !worldSettings().recursive,
-                            })
+                          checked={worldSettings().recursive}
+                          label="递归扫描"
+                          onChange={(checked) =>
+                            patchWorldSettings({ recursive: checked })
                           }
                         />
-                        <ChoiceButton
+                        <SwitchControl
                           testID="world-settings-case-sensitive"
-                          label={`默认区分大小写：${worldSettings().caseSensitive ? "是" : "否"}`}
-                          active={worldSettings().caseSensitive}
-                          onPress={() =>
-                            patchWorldSettings({
-                              caseSensitive: !worldSettings().caseSensitive,
-                            })
+                          checked={worldSettings().caseSensitive}
+                          label="默认区分大小写"
+                          onChange={(checked) =>
+                            patchWorldSettings({ caseSensitive: checked })
                           }
                         />
-                        <ChoiceButton
+                        <SwitchControl
                           testID="world-settings-whole-words"
-                          label={`默认整词匹配：${worldSettings().matchWholeWords ? "是" : "否"}`}
-                          active={worldSettings().matchWholeWords}
-                          onPress={() =>
-                            patchWorldSettings({
-                              matchWholeWords: !worldSettings().matchWholeWords,
-                            })
+                          checked={worldSettings().matchWholeWords}
+                          label="默认整词匹配"
+                          onChange={(checked) =>
+                            patchWorldSettings({ matchWholeWords: checked })
                           }
                         />
                       </View>
@@ -1372,9 +1337,92 @@ export function WorldInfoPage() {
                 />
               </EmptyState>
             )}
+    </View>
+  );
+  const routeTitle = (route: Route) =>
+    route.kind === "list"
+      ? "世界书"
+      : selectedBook()?.name || selectedBook()?.file_id || "世界书";
+
+  return (
+    <View class="flex-1 flex-col bg-background">
+      {worldNotice() || worldError() ? (
+        <View class="gap-2 px-4 pt-3">
+          <NoticeBar testID="world-notice" message={worldNotice()} />
+          <NoticeBar testID="world-error" message={worldError()} tone="error" />
+        </View>
+      ) : null}
+
+      {nativeSplit() ? (
+        <SplitView
+          testID="world-split"
+          sidebarWidth={{
+            min: 220,
+            ideal: medium() ? 264 : 296,
+            max: 400,
+          }}
+          sidebar={
+            <NavStack
+              testID="world-sidebar-stack"
+              class="flex-1"
+              state={sidebarStack}
+            >
+              {() => (
+                <NavPage
+                  testID="world-sidebar-page"
+                  title="世界书"
+                  header={<DesktopNavHeader title="世界书" />}
+                  headerStyle={headerStyle}
+                >
+                  {listView}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+          detail={
+            <NavStack testID="world-detail-stack" class="flex-1" state={stack}>
+              {(route) => (
+                <NavPage
+                  testID={`world-detail-${route.kind}`}
+                  title={routeTitle(route)}
+                  headerStyle={headerStyle}
+                >
+                  {route.kind === "detail" ? detailView : <View />}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+        />
+      ) : compact() ? (
+        <NavStack testID="world-nav" class="flex-1" state={stack}>
+          {(route) => (
+            <NavPage
+              testID={`world-page-${route.kind}`}
+              title={routeTitle(route)}
+              headerStyle={headerStyle}
+            >
+              {route.kind === "list" ? listView : detailView}
+            </NavPage>
+          )}
+        </NavStack>
+      ) : (
+        <View class="flex-1 flex-row">
+          {listView}
+          <View class="flex-1 bg-background">
+            <NavStack testID="world-detail-stack" class="flex-1" state={stack}>
+              {(route) => (
+                <NavPage
+                  testID={`world-detail-${route.kind}`}
+                  title={routeTitle(route)}
+                  headerStyle={headerStyle}
+                >
+                  {route.kind === "detail" ? detailView : <View />}
+                </NavPage>
+              )}
+            </NavStack>
           </View>
-        ) : null}
-      </View>
+        </View>
+      )}
     </View>
   );
 }

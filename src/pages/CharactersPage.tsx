@@ -1,5 +1,5 @@
-import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
-import { Input, TextView } from "nsh/base";
+import { Clipboard, computed, List, Scroll, signal, Text, token, View } from "nsh";
+import { createNavStack, Input, NavPage, NavStack, SplitView, TextView } from "nsh/base";
 import {
   characters,
   charactersError,
@@ -10,6 +10,7 @@ import {
   exportCharacterJson,
   exportCharacterPng,
   importCharacter,
+  importCharacterFromUrl,
   importing,
   messageOf,
   notice,
@@ -28,9 +29,11 @@ import {
   Badge,
   CollapsibleCard,
   compact,
+  DesktopNavHeader,
   EmptyState,
   Field,
   medium,
+  nativeSplit,
   NoticeBar,
   SectionCard,
   TagList,
@@ -64,10 +67,8 @@ function hasText(value: string | null | undefined): boolean {
 
 function Detail(props: {
   character: CharacterItem;
-  showBack: boolean;
   confirmDelete: () => boolean;
   setConfirmDelete: (value: boolean) => void;
-  onBack: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onCopy: () => void;
@@ -75,7 +76,7 @@ function Detail(props: {
   onExportPng: () => void;
 }) {
   return (
-    <Scroll class="flex-1">
+    <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
       <View
         testID="character-detail"
         class="gap-5"
@@ -89,17 +90,6 @@ function Detail(props: {
           paddingBottom: 96,
         }}
       >
-        {props.showBack ? (
-          <View class="flex-row">
-            <ActionButton
-              testID="character-back"
-              label="← 返回角色列表"
-              tone="ghost"
-              onPress={props.onBack}
-            />
-          </View>
-        ) : null}
-
         <View class="gap-5 rounded-2xl border border-border bg-card p-5">
           <View class="flex-row flex-wrap items-start justify-between gap-4">
             <View
@@ -354,7 +344,34 @@ export function CharactersPage() {
   const editingIsNew = signal(false);
   const editingAvatar = signal("");
   const saving = signal(false);
-  const mobilePane = signal<"list" | "detail">("list");
+  type Route =
+    | { kind: "list" }
+    | { kind: "detail" }
+    | { kind: "edit" }
+    | { kind: "book" };
+  const stack = createNavStack<Route>(
+    compact()
+      ? [{ kind: "list" }]
+      : [
+          bookEditorOpen()
+            ? { kind: "book" }
+            : editing()
+              ? { kind: "edit" }
+              : { kind: "detail" },
+        ],
+  );
+  const sidebarStack = createNavStack(["list"]);
+
+  function showRoute(route: Route) {
+    if (!compact() && route.kind === "detail") {
+      stack.setRoutes([route]);
+      return;
+    }
+    const routes = stack.routes();
+    const top = routes[routes.length - 1];
+    if (top?.kind !== route.kind) stack.push(route);
+    else stack.replace(route);
+  }
   const name = signal("");
   const description = signal("");
   const personality = signal("");
@@ -401,7 +418,7 @@ export function CharactersPage() {
     creatorNotes.set("");
     tags.set("");
     editing.set(true);
-    mobilePane.set("detail");
+    showRoute({ kind: "edit" });
   }
 
   function beginEdit(character: CharacterItem) {
@@ -422,14 +439,19 @@ export function CharactersPage() {
     creatorNotes.set(character.creator_notes);
     tags.set((character.tags ?? []).join(", "));
     editing.set(true);
-    mobilePane.set("detail");
+    showRoute({ kind: "edit" });
   }
 
   function cancelEdit() {
     editing.set(false);
     clearEditError();
     if (compact()) {
-      mobilePane.set(editingIsNew() ? "list" : "detail");
+      if (editingIsNew()) stack.popToRoot();
+      else if (stack.routes().length > 1) stack.pop();
+    } else if (stack.routes().length > 1) {
+      stack.pop();
+    } else {
+      stack.setRoutes([{ kind: "detail" }]);
     }
   }
 
@@ -456,7 +478,21 @@ export function CharactersPage() {
     try {
       if (editingIsNew()) {
         const ok = await createCharacter(fields);
-        if (ok) editing.set(false);
+        if (ok) {
+          editing.set(false);
+          if (compact()) {
+            const routes = stack.routes();
+            if (routes[routes.length - 1]?.kind === "edit") {
+              stack.replace({ kind: "detail" });
+            } else {
+              stack.push({ kind: "detail" });
+            }
+          } else if (stack.routes().length > 1) {
+            stack.pop();
+          } else {
+            stack.setRoutes([{ kind: "detail" }]);
+          }
+        }
       } else {
         const detail = characterDetail();
         const existing =
@@ -470,7 +506,21 @@ export function CharactersPage() {
           return;
         }
         const ok = await updateCharacter(existing, fields);
-        if (ok) editing.set(false);
+        if (ok) {
+          editing.set(false);
+          if (compact()) {
+            if (stack.routes().length > 2) stack.pop();
+            else if (stack.routes()[stack.routes().length - 1]?.kind === "edit") {
+              stack.replace({ kind: "detail" });
+            } else {
+              stack.push({ kind: "detail" });
+            }
+          } else if (stack.routes().length > 1) {
+            stack.pop();
+          } else {
+            stack.setRoutes([{ kind: "detail" }]);
+          }
+        }
       }
     } finally {
       saving.set(false);
@@ -488,50 +538,55 @@ export function CharactersPage() {
     }
   }
 
-  return (
-    <View class="flex-1 flex-col bg-background">
-      {notice() || charactersError() ? (
-        <View class="gap-2 px-4 pt-3">
-          <NoticeBar testID="characters-notice" message={notice()} />
-          <NoticeBar
-            testID="characters-page-error"
-            message={charactersError()}
-            tone="error"
-          />
-        </View>
-      ) : null}
-
-      <View
-        class="flex-1"
-        style={{ flexDirection: compact() ? "column" : "row" }}
-      >
-        {!compact() || mobilePane() === "list" ? (
-          <View
+  const headerStyle = {
+    backgroundColor: token("card"),
+    color: token("card-foreground"),
+    tintColor: token("primary"),
+  };
+  const listView = (
+<View
             class={
               compact()
                 ? "flex-1 flex-col bg-card"
-                : "flex-col border-r border-border bg-card"
+                : nativeSplit()
+                  ? "flex-1 flex-col border-r border-border bg-card"
+                  : "flex-col border-r border-border bg-card"
             }
-            style={{
-              width: compact() ? "100%" : medium() ? 284 : 312,
-            }}
+            style={
+              nativeSplit()
+                ? undefined
+                : { width: compact() ? "100%" : medium() ? 284 : 312 }
+            }
           >
             <View class="gap-3 border-b border-border px-4 py-4">
-              <View class="flex-row items-center justify-between gap-3">
-                <View class="gap-0.5">
-                  <Text class="text-lg font-semibold text-card-foreground">
-                    角色
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    共 {characters().length} 个角色
-                  </Text>
-                </View>
+              <View
+                class={`flex-row items-center gap-3 ${
+                  nativeSplit() ? "justify-end" : "justify-between"
+                }`}
+              >
+                {nativeSplit() ? null : (
+                  <View class="gap-0.5">
+                    <Text class="text-lg font-semibold text-card-foreground">
+                      角色
+                    </Text>
+                    <Text class="text-xs text-muted-foreground">
+                      共 {characters().length} 个角色
+                    </Text>
+                  </View>
+                )}
                 <View class="flex-row items-center gap-2">
                   <ActionButton
                     testID="characters-new"
                     label="新建"
                     tone="outline"
                     onPress={beginCreate}
+                  />
+                  <ActionButton
+                    testID="characters-import-url"
+                    label="从链接导入"
+                    tone="outline"
+                    disabled={importing()}
+                    onPress={importCharacterFromUrl}
                   />
                   <ActionButton
                     testID="characters-import"
@@ -552,43 +607,45 @@ export function CharactersPage() {
               />
             </View>
 
-            <Scroll class="flex-1">
-              <View class="gap-1.5 p-3">
-                {!ready() ? (
-                  <Text class="px-2 py-4 text-xs text-muted-foreground">
-                    正在读取角色列表…
-                  </Text>
-                ) : null}
-                {ready() && characters().length === 0 ? (
-                  <EmptyState
-                    glyph="👤"
-                    title="还没有角色"
-                    description="导入 PNG 或 JSON 角色卡，或点击「新建」开始。"
-                    class="py-10"
-                  >
-                    <ActionButton
-                      label="导入角色卡"
-                      tone="primary"
-                      size="md"
-                      disabled={importing()}
-                      onPress={importCharacter}
+            <View class="flex-1">
+              <List
+                testID="characters-list"
+                each={filteredCharacters()}
+                keyExtractor={(character) => character.avatar}
+                estimatedItemSize={78}
+                class="flex-1"
+                contentClass="gap-1.5 p-3"
+                header={
+                  !ready() ? (
+                    <Text class="px-2 py-4 text-xs text-muted-foreground">
+                      正在读取角色列表…
+                    </Text>
+                  ) : characters().length === 0 ? (
+                    <EmptyState
+                      glyph="👤"
+                      title="还没有角色"
+                      description="导入 PNG 或 JSON 角色卡，或点击「新建」开始。"
+                      class="py-10"
+                    >
+                      <ActionButton
+                        label="导入角色卡"
+                        tone="primary"
+                        size="md"
+                        disabled={importing()}
+                        onPress={importCharacter}
+                      />
+                    </EmptyState>
+                  ) : filteredCharacters().length === 0 ? (
+                    <EmptyState
+                      glyph="⌕"
+                      title="没有匹配的角色"
+                      description="换个关键词试试"
+                      class="py-8"
                     />
-                  </EmptyState>
-                ) : null}
-                {characters().length > 0 &&
-                filteredCharacters().length === 0 ? (
-                  <EmptyState
-                    glyph="⌕"
-                    title="没有匹配的角色"
-                    description="换个关键词试试"
-                    class="py-8"
-                  />
-                ) : null}
-                <Each
-                  of={filteredCharacters()}
-                  key={(character) => character.avatar}
-                >
-                  {(character) => (
+                  ) : undefined
+                }
+              >
+                {(character) => (
                     <View
                       testID={`character-list-row-${character().name}`}
                       role="button"
@@ -603,7 +660,7 @@ export function CharactersPage() {
                         confirmDelete.set(false);
                         editing.set(false);
                         clearEditError();
-                        mobilePane.set("detail");
+                        showRoute({ kind: "detail" });
                         void showCharacterDetail(character());
                       }}
                       class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
@@ -643,20 +700,15 @@ export function CharactersPage() {
                         </Text>
                       ) : null}
                     </View>
-                  )}
-                </Each>
-              </View>
-            </Scroll>
+                )}
+              </List>
+            </View>
           </View>
-        ) : null}
+  );
 
-        {!compact() || mobilePane() === "detail" ? (
-          <View class="flex-1 bg-background">
-            {bookEditorOpen() ? (
-              <CharacterBookEditor />
-            ) : editing() ? (
-              <View class="flex-1 flex-col">
-                <Scroll class="flex-1">
+  const editView = (
+<View class="flex-1 flex-col">
+                <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
                   <View
                     testID="character-edit-form"
                     class="gap-5"
@@ -670,16 +722,7 @@ export function CharactersPage() {
                       paddingBottom: 32,
                     }}
                   >
-                    {compact() ? (
-                      <View class="flex-row">
-                        <ActionButton
-                          testID="edit-character-back"
-                          label="← 返回"
-                          tone="ghost"
-                          onPress={cancelEdit}
-                        />
-                      </View>
-                    ) : null}
+
                     <View class="flex-row flex-wrap items-start justify-between gap-3">
                       <View class="flex-1 gap-1" style={{ minWidth: 200 }}>
                         <Text class="text-2xl font-semibold text-foreground">
@@ -838,16 +881,13 @@ export function CharactersPage() {
                   </View>
                 </View>
               </View>
-            ) : characterDetail() ? (
-              <Detail
+  );
+
+  const detailView = characterDetail() ? (
+<Detail
                 character={characterDetail()!}
-                showBack={compact()}
                 confirmDelete={confirmDelete}
                 setConfirmDelete={(value) => confirmDelete.set(value)}
-                onBack={() => {
-                  editing.set(false);
-                  mobilePane.set("list");
-                }}
                 onEdit={() => {
                   const current = characterDetail();
                   if (current) beginEdit(current);
@@ -862,24 +902,166 @@ export function CharactersPage() {
                 }}
                 onEditBook={() => {
                   const current = characterDetail();
-                  if (current) void openCharacterBook(current);
+                  if (!current) return;
+                  void openCharacterBook(current);
+                  showRoute({ kind: "book" });
                 }}
                 onExportPng={() => {
                   const current = characterDetail();
                   if (current) void exportCharacterPng(current);
                 }}
               />
-            ) : (
-              <EmptyState
+  ) : (
+<EmptyState
                 glyph="✦"
                 title="选择一个角色查看详情"
                 description="或导入 / 新建一个角色卡开始。"
                 class="flex-1"
               />
-            )}
+  );
+
+  function renderContent(route: Route) {
+    if (route.kind === "list") return listView;
+    if (route.kind === "edit") return editView;
+    if (route.kind === "book") return <CharacterBookEditor />;
+    return detailView;
+  }
+
+  function routeTitle(route: Route): string {
+    if (route.kind === "list") return "角色";
+    if (route.kind === "edit") return editingIsNew() ? "新建角色" : "编辑角色";
+    if (route.kind === "book") return "角色世界书";
+    return characterDetail()?.name ?? "角色";
+  }
+
+  function desktopHeader(route: Route) {
+    if (route.kind === "list") return undefined;
+    return (
+      <DesktopNavHeader
+        title={routeTitle(route)}
+        onBack={
+          route.kind === "book"
+            ? () => {
+                closeCharacterBook();
+                showRoute({ kind: "detail" });
+              }
+            : route.kind === "edit"
+              ? cancelEdit
+              : undefined
+        }
+        backTestID={
+          route.kind === "book"
+            ? "book-back"
+            : route.kind === "edit"
+              ? "edit-character-back"
+              : undefined
+        }
+      />
+    );
+  }
+
+  return (
+    <View class="flex-1 flex-col bg-background">
+      {notice() || charactersError() ? (
+        <View class="gap-2 px-4 pt-3">
+          <NoticeBar testID="characters-notice" message={notice()} />
+          <NoticeBar
+            testID="characters-page-error"
+            message={charactersError()}
+            tone="error"
+          />
+        </View>
+      ) : null}
+
+      {nativeSplit() ? (
+        <SplitView
+          testID="characters-split"
+          sidebarWidth={{
+            min: 240,
+            ideal: medium() ? 284 : 312,
+            max: 420,
+          }}
+          sidebar={
+            <NavStack
+              testID="characters-sidebar-stack"
+              class="flex-1"
+              state={sidebarStack}
+            >
+              {() => (
+                <NavPage
+                  testID="characters-sidebar-page"
+                  title="角色"
+                  header={<DesktopNavHeader title="角色" />}
+                  headerStyle={headerStyle}
+                >
+                  {listView}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+          detail={
+            <NavStack
+              testID="characters-detail-stack"
+              class="flex-1"
+              state={stack}
+            >
+              {(route) => (
+                <NavPage
+                  testID={`characters-detail-${route.kind}`}
+                  title={routeTitle(route)}
+                  header={desktopHeader(route)}
+                  headerStyle={headerStyle}
+                  onDismiss={() => {
+                    if (route.kind === "book") closeCharacterBook();
+                  }}
+                >
+                  {route.kind === "list" ? <View /> : renderContent(route)}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+        />
+      ) : compact() ? (
+        <NavStack testID="characters-nav" class="flex-1" state={stack}>
+          {(route) => (
+            <NavPage
+              testID={`characters-page-${route.kind}`}
+              title={routeTitle(route)}
+              headerStyle={headerStyle}
+              onDismiss={() => {
+                if (route.kind === "book") closeCharacterBook();
+              }}
+            >
+              {renderContent(route)}
+            </NavPage>
+          )}
+        </NavStack>
+      ) : (
+        <View class="flex-1 flex-row">
+          {listView}
+          <View class="flex-1 bg-background">
+            <NavStack
+              testID="characters-detail-stack"
+              class="flex-1"
+              state={stack}
+            >
+              {(route) => (
+                <NavPage
+                  testID={`characters-detail-${route.kind}`}
+                  title={routeTitle(route)}
+                  header={desktopHeader(route)}
+                  headerStyle={headerStyle}
+                  onDismiss={() => {
+                    if (route.kind === "book") closeCharacterBook();
+                  }}
+                >
+                  {route.kind === "list" ? <View /> : renderContent(route)}
+                </NavPage>
+              )}
+            </NavStack>
           </View>
-        ) : null}
-      </View>
+        </View>
+      )}
     </View>
   );
 }

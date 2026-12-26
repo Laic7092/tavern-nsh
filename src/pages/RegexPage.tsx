@@ -1,5 +1,5 @@
-import { Scroll, signal, Text, token, View } from "nsh";
-import { Button } from "nsh/base";
+import { List, Scroll, signal, Text, token, View } from "nsh";
+import { createNavStack, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   deleteRegexScript,
   loadRegexScripts,
@@ -16,11 +16,15 @@ import {
 import {
   ActionButton,
   Badge,
+  ChoiceGroup,
   compact,
+  DesktopNavHeader,
   EmptyState,
   Field,
   medium,
+  nativeSplit,
   NoticeBar,
+  SwitchControl,
 } from "../components/ui";
 
 function targetLabel(target: RegexTarget): string {
@@ -46,17 +50,38 @@ export function RegexPage() {
   const previewError = signal("");
   const previewBusy = signal(false);
   const confirmDelete = signal(false);
-  const mobilePane = signal<"list" | "editor">("list");
+  type Route = { kind: "list" } | { kind: "editor" };
+  const stack = createNavStack<Route>(
+    nativeSplit()
+      ? [{ kind: "editor" }]
+      : compact()
+        ? [{ kind: "list" }]
+        : [{ kind: "list" }, { kind: "editor" }],
+  );
+  const sidebarStack = createNavStack(["list"]);
+
+  function showRoute(route: Route) {
+    if (nativeSplit()) {
+      stack.setRoutes([route]);
+    } else if (compact()) {
+      const routes = stack.routes();
+      if (routes[routes.length - 1]?.kind !== route.kind) stack.push(route);
+    } else {
+      const routes = stack.routes();
+      if (routes.length > 1) stack.replace(route);
+      else stack.setRoutes([{ kind: "list" }, route]);
+    }
+  }
 
   async function initialize() {
     await loadRegexScripts();
     const first = regexScripts()[0];
-    if (first) selectScript(first);
+    if (first) selectScript(first, false);
   }
 
   void initialize();
 
-  function selectScript(script: RegexScript) {
+  function selectScript(script: RegexScript, navigate = true) {
     selectedId.set(script.id);
     draftName.set(script.name);
     draftFind.set(script.find);
@@ -67,7 +92,7 @@ export function RegexPage() {
     previewOutput.set("");
     previewError.set("");
     confirmDelete.set(false);
-    mobilePane.set("editor");
+    if (navigate) showRoute({ kind: "editor" });
   }
 
   function beginNew() {
@@ -81,7 +106,7 @@ export function RegexPage() {
     previewOutput.set("");
     previewError.set("");
     confirmDelete.set(false);
-    mobilePane.set("editor");
+    showRoute({ kind: "editor" });
   }
 
   async function currentScript(): Promise<RegexScript> {
@@ -149,162 +174,166 @@ export function RegexPage() {
     draftTarget.set(target);
   }
 
-  return (
-    <View class="flex-1 flex-col bg-background">
-      {regexNotice() || regexError() ? (
-        <View class="gap-2 px-4 pt-3">
-          <NoticeBar testID="regex-notice" message={regexNotice()} />
-          <NoticeBar testID="regex-error" message={regexError()} tone="error" />
+  const headerStyle = {
+    backgroundColor: token("card"),
+    color: token("card-foreground"),
+    tintColor: token("primary"),
+  };
+  const newButton = () => (
+    <ActionButton
+      testID="regex-new"
+      label="新建"
+      tone="primary"
+      onPress={beginNew}
+    />
+  );
+  const listView = (
+    <View
+      class={
+        compact()
+          ? "flex-1 flex-col bg-card"
+          : "flex-1 flex-col border-r border-border bg-card"
+      }
+      style={
+        nativeSplit()
+          ? undefined
+          : { width: compact() ? "100%" : medium() ? 264 : 296 }
+      }
+    >
+      {nativeSplit() ? null : (
+        <View class="flex-row items-center justify-between gap-3 border-b border-border px-4 py-4">
+        <View class="flex-1 gap-0.5">
+          <Text class="text-lg font-semibold text-card-foreground">
+            正则脚本
+          </Text>
+          <Text class="text-xs text-muted-foreground">
+            共 {regexScripts().length} 条，发送与接收时生效
+          </Text>
         </View>
-      ) : null}
-
-      <View
+          {compact() ? null : newButton()}
+        </View>
+      )}
+      <List
+        testID="regex-list"
+        each={regexScripts()}
+        keyExtractor={(script) => script.id}
+        estimatedItemSize={64}
         class="flex-1"
-        style={{ flexDirection: compact() ? "column" : "row" }}
+        contentClass="gap-1.5 p-3"
+        empty={
+          regexScriptsLoading() ? (
+            <Text class="px-2 py-4 text-xs text-muted-foreground">
+              正在读取正则脚本…
+            </Text>
+          ) : (
+            <EmptyState
+              glyph="🪄"
+              title="还没有正则脚本"
+              description="新建脚本，在消息发送或模型回复时做查找替换。"
+              class="py-10"
+            />
+          )
+        }
       >
-        {!compact() || mobilePane() === "list" ? (
+        {(script) => (
           <View
-            class={
-              compact()
-                ? "flex-1 flex-col bg-card"
-                : "flex-col border-r border-border bg-card"
-            }
-            style={{ width: compact() ? "100%" : medium() ? 264 : 296 }}
+            testID={`regex-script-${script().id}`}
+            onPress={() => selectScript(script())}
+            class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 ${
+              selectedId() === script().id
+                ? "border-border bg-muted"
+                : "border-transparent bg-card"
+            }`}
           >
-            <View class="flex-row items-center justify-between gap-3 border-b border-border px-4 py-4">
-              <View class="gap-0.5">
-                <Text class="text-lg font-semibold text-card-foreground">
-                  正则脚本
+            <View class="flex-row items-center gap-2">
+              <Text
+                class="flex-1 text-sm font-medium text-card-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                {script().name}
+              </Text>
+              {script().enabled ? (
+                <Badge tone="primary">
+                  <Text class="text-xs">启用</Text>
+                </Badge>
+              ) : (
+                <Badge tone="outline">
+                  <Text class="text-xs">停用</Text>
+                </Badge>
+              )}
+            </View>
+            <Text
+              class="text-xs text-muted-foreground"
+              style={{ numberOfLines: 1 }}
+            >
+              {targetValue(script())} · /{script().find}/{script().flags}
+            </Text>
+          </View>
+        )}
+      </List>
+    </View>
+  );
+
+  const editorView = (
+    <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+      <View
+        class="gap-4 pb-24"
+        style={{
+          paddingLeft: compact() ? 16 : 24,
+          paddingRight: compact() ? 16 : 24,
+          paddingTop: compact() ? 16 : 24,
+          maxWidth: 820,
+        }}
+      >
+        <View class="flex-row flex-wrap items-center justify-between gap-3">
+          <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
+            {compact() ? (
+              <Text class="text-xs text-muted-foreground">
+                用户输入在发送前替换；AI 回复在写入聊天前替换。支持 $1 捕获组。
+              </Text>
+            ) : (
+              <>
+                <Text class="text-2xl font-semibold text-foreground">
+                  {selectedId() ? "编辑正则脚本" : "新建正则脚本"}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  共 {regexScripts().length} 条，发送与接收时生效
+                  用户输入在发送前替换；AI 回复在写入聊天前替换。支持 $1 捕获组。
                 </Text>
-              </View>
-              <ActionButton
-                testID="regex-new"
-                label="新建"
-                tone="primary"
-                onPress={beginNew}
-              />
-            </View>
-            <Scroll class="flex-1">
-              <View class="gap-1.5 p-3">
-                {regexScriptsLoading() ? (
-                  <Text class="px-2 py-4 text-xs text-muted-foreground">
-                    正在读取正则脚本…
-                  </Text>
-                ) : null}
-                {regexScripts().length === 0 && !regexScriptsLoading() ? (
-                  <EmptyState
-                    glyph="🪄"
-                    title="还没有正则脚本"
-                    description="新建脚本，在消息发送或模型回复时做查找替换。"
-                    class="py-10"
-                  />
-                ) : null}
-                <Each of={regexScripts()} key={(script) => script.id}>
-                  {(script) => (
-                    <View
-                      testID={`regex-script-${script().id}`}
-                      onPress={() => selectScript(script())}
-                      class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 ${
-                        selectedId() === script().id
-                          ? "border-border bg-muted"
-                          : "border-transparent bg-card"
-                      }`}
-                    >
-                      <View class="flex-row items-center gap-2">
-                        <Text
-                          class="flex-1 text-sm font-medium text-card-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {script().name}
-                        </Text>
-                        {script().enabled ? (
-                          <Badge tone="primary">
-                            <Text class="text-xs">启用</Text>
-                          </Badge>
-                        ) : (
-                          <Badge tone="outline">
-                            <Text class="text-xs">停用</Text>
-                          </Badge>
-                        )}
-                      </View>
-                      <Text
-                        class="text-xs text-muted-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {targetValue(script())} · /{script().find}/{script().flags}
-                      </Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </Scroll>
+              </>
+            )}
           </View>
-        ) : null}
-
-        {!compact() || mobilePane() === "editor" ? (
-          <Scroll class="flex-1">
-            <View
-              class="gap-4 pb-24"
-              style={{
-                paddingLeft: compact() ? 16 : 24,
-                paddingRight: compact() ? 16 : 24,
-                paddingTop: compact() ? 16 : 24,
-                maxWidth: 820,
-              }}
-            >
-              {compact() ? (
-                <View class="flex-row">
+          <View class="flex-row flex-wrap items-center gap-2">
+            {selectedId() ? (
+              confirmDelete() ? (
+                <View class="flex-row items-center gap-2">
                   <ActionButton
-                    testID="regex-back"
-                    label="← 返回脚本列表"
-                    onPress={() => mobilePane.set("list")}
+                    testID="regex-confirm-delete"
+                    label="确认删除"
+                    tone="destructive"
+                    onPress={() => void removeSelected()}
+                  />
+                  <ActionButton
+                    label="取消"
+                    onPress={() => confirmDelete.set(false)}
                   />
                 </View>
-              ) : null}
-              <View class="flex-row flex-wrap items-center justify-between gap-3">
-                <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-                  <Text class="text-2xl font-semibold text-foreground">
-                    {selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    用户输入在发送前替换；AI 回复在写入聊天前替换。支持 $1 捕获组。
-                  </Text>
-                </View>
-                <View class="flex-row flex-wrap items-center gap-2">
-                  {selectedId() ? (
-                    confirmDelete() ? (
-                      <View class="flex-row items-center gap-2">
-                        <ActionButton
-                          testID="regex-confirm-delete"
-                          label="确认删除"
-                          tone="destructive"
-                          onPress={() => void removeSelected()}
-                        />
-                        <ActionButton
-                          label="取消"
-                          onPress={() => confirmDelete.set(false)}
-                        />
-                      </View>
-                    ) : (
-                      <ActionButton
-                        testID="regex-delete"
-                        label="删除"
-                        onPress={() => confirmDelete.set(true)}
-                      />
-                    )
-                  ) : null}
-                  <ActionButton
-                    testID="regex-save"
-                    label="保存脚本"
-                    tone="primary"
-                    size="md"
-                    onPress={() => void save()}
-                  />
-                </View>
-              </View>
+              ) : (
+                <ActionButton
+                  testID="regex-delete"
+                  label="删除"
+                  onPress={() => confirmDelete.set(true)}
+                />
+              )
+            ) : null}
+            <ActionButton
+              testID="regex-save"
+              label="保存脚本"
+              tone="primary"
+              size="md"
+              onPress={() => void save()}
+            />
+          </View>
+        </View>
 
               <View class="gap-4 rounded-2xl border border-border bg-card p-5">
                 <Field
@@ -349,105 +378,25 @@ export function RegexPage() {
                     <Text class="text-xs font-medium text-muted-foreground">
                       生效范围
                     </Text>
-                    <View class="flex-row flex-wrap gap-2">
-                      <Button
-                        testID="regex-target-user"
-                        onPress={() => selectTarget("user")}
-                        class="h-10 flex-1 items-center justify-center rounded-xl active:opacity-80"
-                        style={{
-                          backgroundColor:
-                            draftTarget() === "user"
-                              ? token("primary")
-                              : token("muted"),
-                        }}
-                      >
-                        <Text
-                          class="text-xs font-medium"
-                          style={{
-                            color:
-                              draftTarget() === "user"
-                                ? token("primary-foreground")
-                                : token("muted-foreground"),
-                          }}
-                        >
-                          用户输入
-                        </Text>
-                      </Button>
-                      <Button
-                        testID="regex-target-ai"
-                        onPress={() => selectTarget("ai")}
-                        class="h-10 flex-1 items-center justify-center rounded-xl active:opacity-80"
-                        style={{
-                          backgroundColor:
-                            draftTarget() === "ai"
-                              ? token("primary")
-                              : token("muted"),
-                        }}
-                      >
-                        <Text
-                          class="text-xs font-medium"
-                          style={{
-                            color:
-                              draftTarget() === "ai"
-                                ? token("primary-foreground")
-                                : token("muted-foreground"),
-                          }}
-                        >
-                          AI 回复
-                        </Text>
-                      </Button>
-                      <Button
-                        testID="regex-target-both"
-                        onPress={() => selectTarget("both")}
-                        class="h-10 flex-1 items-center justify-center rounded-xl active:opacity-80"
-                        style={{
-                          backgroundColor:
-                            draftTarget() === "both"
-                              ? token("primary")
-                              : token("muted"),
-                        }}
-                      >
-                        <Text
-                          class="text-xs font-medium"
-                          style={{
-                            color:
-                              draftTarget() === "both"
-                                ? token("primary-foreground")
-                                : token("muted-foreground"),
-                          }}
-                        >
-                          双向
-                        </Text>
-                      </Button>
-                    </View>
+                    <ChoiceGroup
+                      accessibilityLabel="生效范围"
+                      items={[
+                        { value: "user", label: "用户输入", testID: "regex-target-user" },
+                        { value: "ai", label: "AI 回复", testID: "regex-target-ai" },
+                        { value: "both", label: "双向", testID: "regex-target-both" },
+                      ]}
+                      value={draftTarget()}
+                      onChange={(value) => selectTarget(value as RegexTarget)}
+                      class="flex-1"
+                    />
                   </View>
                 </View>
-                <View class="flex-row items-center gap-3">
-                  <Text class="text-xs font-medium text-muted-foreground">
-                    启用脚本
-                  </Text>
-                  <Button
-                    testID="regex-enabled"
-                    onPress={() => draftEnabled.set(!draftEnabled())}
-                    class="h-9 items-center justify-center rounded-xl px-4 active:opacity-80"
-                    style={{
-                      backgroundColor: draftEnabled()
-                        ? token("primary")
-                        : token("muted"),
-                    }}
-                  >
-                    <Text
-                      class="text-xs font-medium"
-                      style={{
-                        color: draftEnabled()
-                          ? token("primary-foreground")
-                          : token("muted-foreground"),
-                      }}
-                    >
-                      {draftEnabled() ? "已启用" : "已停用"}
-                    </Text>
-                  </Button>
-                </View>
+                <SwitchControl
+                  testID="regex-enabled"
+                  checked={draftEnabled()}
+                  label={draftEnabled() ? "已启用脚本" : "已停用脚本"}
+                  onChange={(checked) => draftEnabled.set(checked)}
+                />
               </View>
 
               <View class="gap-4 rounded-2xl border border-border bg-card p-5">
@@ -503,10 +452,102 @@ export function RegexPage() {
                   </View>
                 ) : null}
               </View>
-            </View>
-          </Scroll>
-        ) : null}
       </View>
+    </Scroll>
+  );
+
+  const pageBody = (
+    <View class="flex-1 flex-col bg-background">
+      {regexNotice() || regexError() ? (
+        <View class="gap-2 px-4 pt-3">
+          <NoticeBar testID="regex-notice" message={regexNotice()} />
+          <NoticeBar testID="regex-error" message={regexError()} tone="error" />
+        </View>
+      ) : null}
+      {nativeSplit() ? (
+        <SplitView
+          testID="regex-split"
+          sidebarWidth={{
+            min: 220,
+            ideal: medium() ? 264 : 296,
+            max: 400,
+          }}
+          sidebar={
+            <NavStack
+              testID="regex-sidebar-stack"
+              class="flex-1"
+              state={sidebarStack}
+            >
+              {() => (
+                <NavPage
+                  testID="regex-sidebar-page"
+                  title="正则脚本"
+                  header={
+                    <DesktopNavHeader title="正则脚本" actions={newButton()} />
+                  }
+                  headerRight={newButton()}
+                  headerStyle={headerStyle}
+                >
+                  {listView}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+          detail={
+            <NavStack testID="regex-detail-stack" class="flex-1" state={stack}>
+              {(route) => (
+                <NavPage
+                  testID="regex-editor-page"
+                  title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
+                  headerStyle={headerStyle}
+                >
+                  {route.kind === "editor" ? editorView : <View />}
+                </NavPage>
+              )}
+            </NavStack>
+          }
+        />
+      ) : compact() ? (
+        <NavStack testID="regex-nav" class="flex-1" state={stack}>
+          {(route) =>
+            route.kind === "list" ? (
+              <NavPage
+                testID="regex-list-page"
+                title="正则脚本"
+                headerStyle={headerStyle}
+                headerRight={newButton()}
+              >
+                {listView}
+              </NavPage>
+            ) : (
+              <NavPage
+                testID="regex-editor-page"
+                title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
+                headerStyle={headerStyle}
+              >
+                {editorView}
+              </NavPage>
+            )
+          }
+        </NavStack>
+      ) : (
+        <View class="flex-1 flex-row">
+          {listView}
+          <View class="flex-1 bg-background">
+            <NavStack testID="regex-detail-stack" class="flex-1" state={stack}>
+              {(route) =>
+                route.kind === "editor" ? (
+                  <NavPage>{editorView}</NavPage>
+                ) : (
+                  <View />
+                )
+              }
+            </NavStack>
+          </View>
+        </View>
+      )}
     </View>
   );
+
+  return pageBody;
 }
