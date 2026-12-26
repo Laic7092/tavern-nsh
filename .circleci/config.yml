@@ -64,6 +64,7 @@ jobs:
             OUT="$HOME/ios"
             IPA="$CIRCLE_WORKING_DIRECTORY/tavern-nsh.ipa"
             export IOS_LINK_ROOT="$CIRCLE_WORKING_DIRECTORY"
+            export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER="$HOME/bin/cc"
 
             nsh package --target ios --out "$OUT"
 
