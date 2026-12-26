@@ -16,6 +16,16 @@ case " $* " in
       *" -lquickjs "*) exec "$REAL_CC" "$@" ;;
     esac
     ROOT="${IOS_LINK_ROOT:-$PWD}"
+    if [ ! -d "$ROOT/target" ]; then
+      dir="$PWD"
+      while [ "$dir" != "/" ]; do
+        if [ -d "$dir/target" ]; then
+          ROOT="$dir"
+          break
+        fi
+        dir=$(dirname "$dir")
+      done
+    fi
     LIB=""
     for candidate in \
       "$ROOT"/target/*/runner/build/quickjs-jit-sys-*/out/libquickjs.a \
@@ -26,9 +36,14 @@ case " $* " in
         break
       fi
     done
+    if [ -z "$LIB" ] && [ -d "$ROOT/target" ]; then
+      LIB=$(find "$ROOT/target" -path '*quickjs-jit-sys-*/out/libquickjs.a' -print -quit 2>/dev/null || true)
+    fi
     if [ -n "$LIB" ]; then
+      echo "ios-cc-wrapper: linking $LIB" >&2
       exec "$REAL_CC" "$@" -L"$(dirname "$LIB")" -lquickjs
     fi
+    echo "ios-cc-wrapper: no libquickjs.a found under $ROOT/target" >&2
     ;;
 esac
 
