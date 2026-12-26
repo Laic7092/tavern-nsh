@@ -1,4 +1,4 @@
-import { computed, List, Scroll, signal, Text, token, View } from "nsh";
+import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   addWorldEntry,
@@ -30,6 +30,7 @@ import type {
 } from "../types";
 import {
   ActionButton,
+  AppDialog,
   Badge,
   ChoiceGroup,
   CollapsibleCard,
@@ -42,9 +43,10 @@ import {
   nativeIOSHeader,
   medium,
   nativeSplit,
-  NoticeBar,
   SwitchControl,
 } from "../components/ui";
+import { toastSignal } from "../toast";
+import { librarySubpage } from "../uiState";
 
 interface EntryDraft {
   comment: string;
@@ -507,6 +509,10 @@ export function WorldInfoPage() {
   );
   const sidebarStack = createNavStack(["list"]);
 
+  toastSignal(() => worldNotice(), () => worldNotice.set(""), { testID: "world-notice" });
+
+  toastSignal(() => worldError(), () => worldError.set(""), { tone: "error", testID: "world-error" });
+
   function showRoute(route: Route) {
     if (!compact() && route.kind === "detail") {
       stack.setRoutes([route]);
@@ -731,20 +737,10 @@ export function WorldInfoPage() {
             }
           >
             <View
-              class={`flex-row items-center gap-3 border-b border-border ${
+              class={`flex-row items-center justify-end gap-3 border-b border-border ${
                 compact() ? "px-3 py-2.5" : "px-4 py-4"
-              } ${nativeSplit() || compact() ? "justify-end" : "justify-between"}`}
+              }`}
             >
-              {nativeSplit() || compact() ? null : (
-                <View class="gap-0.5">
-                  <Text class="text-base font-semibold text-card-foreground">
-                    世界书
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    共 {worldBooks().length} 本
-                  </Text>
-                </View>
-              )}
               <View class="flex-row items-center gap-2">
                 <ActionButton
                   testID="world-import"
@@ -752,15 +748,14 @@ export function WorldInfoPage() {
                   tone="primary"
                   onPress={importWorldBook}
                 />
-                <MoreMenu testID="world-more" accessibilityLabel="更多世界书操作">
-                  <MenuItem
-                    testID="world-import-url"
-                    onSelect={importWorldBookFromUrl}
-                    class={MENU_ITEM_CLASS}
-                  >
-                    <Text class="text-sm text-card-foreground">从链接导入</Text>
-                  </MenuItem>
-                </MoreMenu>
+                <MoreMenu
+                  testID="world-more"
+                  accessibilityLabel="更多世界书操作"
+                  items={[
+                    { id: "url", label: "从链接导入", testID: "world-import-url" },
+                  ]}
+                  onSelect={() => void importWorldBookFromUrl()}
+                />
               </View>
             </View>
 
@@ -886,16 +881,11 @@ export function WorldInfoPage() {
                         <MoreMenu
                           testID="world-detail-more"
                           accessibilityLabel="更多世界书操作"
-                        >
-                          <MenuItem
-                            testID="delete-world"
-                            destructive
-                            onSelect={() => confirmDelete.set(true)}
-                            class={`${MENU_ITEM_CLASS} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}
-                          >
-                            <Text class="text-sm text-destructive">删除世界书</Text>
-                          </MenuItem>
-                        </MoreMenu>
+                          items={[
+                            { id: "delete", label: "删除世界书", testID: "delete-world", destructive: true },
+                          ]}
+                          onSelect={() => confirmDelete.set(true)}
+                        />
                       )}
                     </View>
                   </View>
@@ -1170,17 +1160,6 @@ export function WorldInfoPage() {
                       </View>
                     </CollapsibleCard>
 
-                    {editingId() !== "" ? (
-                      <EntryEditor
-                        isNew={editingId() === "__new__"}
-                        draft={entryDraft()}
-                        saving={savingEntry()}
-                        onChange={patchEntryDraft}
-                        onSave={() => void saveEntry()}
-                        onCancel={() => editingId.set("")}
-                      />
-                    ) : null}
-
                     {filteredEntries().length === 0 && editingId() === "" ? (
                       <View testID="world-empty">
                         <EmptyState
@@ -1318,13 +1297,34 @@ export function WorldInfoPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      {worldNotice() || worldError() ? (
-        <View class="gap-2 px-4 pt-3">
-          <NoticeBar testID="world-notice" message={worldNotice()} />
-          <NoticeBar testID="world-error" message={worldError()} tone="error" />
-        </View>
+      {editingId() !== "" ? (
+        <AppDialog
+          open={editingId() !== ""}
+          animation="fade"
+          testID="world-entry-dialog"
+          accessibilityLabel={editingId() === "__new__" ? "新增世界书条目" : "编辑世界书条目"}
+          width={compact() ? "100%" : 620}
+          top={40}
+          panelClass="gap-2"
+          onCancel={() => editingId.set("")}
+        >
+          <Scroll
+            class={compact() ? "flex-1" : ""}
+            style={compact() ? undefined : { maxHeight: 600 }}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+          >
+            <EntryEditor
+              isNew={editingId() === "__new__"}
+              draft={entryDraft()}
+              saving={savingEntry()}
+              onChange={patchEntryDraft}
+              onSave={() => void saveEntry()}
+              onCancel={() => editingId.set("")}
+            />
+          </Scroll>
+        </AppDialog>
       ) : null}
-
       {nativeSplit() ? (
         <SplitView
           testID="world-split"
@@ -1344,7 +1344,7 @@ export function WorldInfoPage() {
                 <NavPage
                   testID="world-sidebar-page"
                   title="世界书"
-                  header={<DesktopNavHeader title="世界书" />}
+                  headerVisible={false}
                   headerStyle={headerStyle}
                 >
                   {listView}
@@ -1367,11 +1367,21 @@ export function WorldInfoPage() {
           }
         />
       ) : compact() ? (
-        <NavStack testID="world-nav" class="flex-1" state={stack}>
+        <NavStack
+          testID="world-nav"
+          class="flex-1"
+          state={stack}
+          onChange={(event) => {
+            const top = event.routes[event.routes.length - 1];
+            librarySubpage.set(compact() && !!top && top.kind !== "list");
+          }}
+        >
           {(route) => (
             <NavPage
               testID={`world-page-${route.kind}`}
               title={routeTitle(route)}
+              headerVisible={route.kind !== "list"}
+              hidesBottomBarWhenPushed={route.kind !== "list"}
               headerStyle={headerStyle}
               ios={
                 nativeIOSHeader() && route.kind === "detail"

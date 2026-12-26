@@ -53,6 +53,8 @@ import {
   editMessage,
   exportChat,
   exportChatTxt,
+  generationAction,
+  generationTargetIndex,
   impersonateReply,
   importCharacter,
   importChat,
@@ -100,10 +102,11 @@ import {
   DesktopNavHeader,
   EmptyState,
   medium,
+  MoreMenu,
   nativeSplit,
   nativeSystemHeader,
-  NoticeBar,
 } from "../components/ui";
+import { toastSignal } from "../toast";
 
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
@@ -182,6 +185,8 @@ function ConversationContext(props: {
   const promptDetail = signal<PromptPreviewDetail | null>(null);
   const promptError = signal("");
   const promptLoading = signal(false);
+
+  toastSignal(() => promptError(), () => promptError.set(""), { tone: "error", testID: "prompt-preview-error" });
 
   const sortedBooks = computed(() => {
     const active = config().active_world_books;
@@ -297,11 +302,6 @@ function ConversationContext(props: {
               当前启用预设：
               {config().prompt_preset?.name ?? "内置默认分层"}
             </Text>
-            <NoticeBar
-              testID="prompt-preview-error"
-              message={promptError()}
-              tone="error"
-            />
             {promptOpen() ? (
               <View testID="prompt-preview-panel" class="gap-2">
                 <View class="flex-row items-center justify-between gap-2">
@@ -598,7 +598,16 @@ export function ChatPage() {
   const sidebarStack = createNavStack(["list"]);
   const chatDetailStack = createNavStack(["chat"]);
   let messageScroll: ScrollRef | null = null;
+  let lastScrollContentHeight = 0;
+  let lastScrollOffset = 0;
+  let scrollFrame: number | null = null;
   const modelReady = () => config().base_url !== "" && config().model !== "";
+
+  toastSignal(() => notice(), () => notice.set(""), { testID: "notice-text" });
+
+  toastSignal(() => chatError(), () => chatError.set(""), { tone: "error", testID: "chat-error" });
+
+  toastSignal(() => charactersError(), () => charactersError.set(""), { tone: "error", testID: "characters-error" });
 
   const filteredCharacters = computed(() => {
     const query = characterQuery().trim().toLowerCase();
@@ -747,6 +756,38 @@ export function ChatPage() {
       ).length,
   );
 
+  function isStreamingTarget(index: number): boolean {
+    if (!sending() || generationTargetIndex() !== index) return false;
+    const action = generationAction();
+    return action === "continue" || action === "regenerate";
+  }
+
+  function streamingTargetVisible(): boolean {
+    if (!sending()) return false;
+    const action = generationAction();
+    if (action !== "continue" && action !== "regenerate") return false;
+    const index = generationTargetIndex();
+    if (index < 0) return false;
+    return messageRows().some((row) => row.index === index);
+  }
+
+  function showStreamingBubble(): boolean {
+    return (
+      sending() &&
+      generationAction() !== "impersonate" &&
+      !streamingTargetVisible()
+    );
+  }
+
+  function messageDisplayText(message: ChatMessage, index: number): string {
+    if (isStreamingTarget(index)) {
+      const action = generationAction();
+      if (action === "continue") return message.mes + streamingText();
+      if (action === "regenerate") return streamingText() || message.mes;
+    }
+    return message.mes;
+  }
+
   const actionMessage = computed(() => {
     const index = messageMenu();
     const chat = currentChat();
@@ -758,25 +799,28 @@ export function ChatPage() {
     };
   });
 
+  function scheduleScrollToEnd() {
+    if (!followOutput() || scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      if (followOutput() && messageScroll) {
+        messageScroll.scrollToEnd({ animated: false });
+      }
+    });
+  }
+
   effect(() => {
     currentChat()?.file_name;
     currentChat()?.messages.length;
     streamingText();
     sending();
-    if (followOutput() && messageScroll) {
-      messageScroll.scrollToEnd({ animated: false });
-    }
+    generationAction();
+    generationTargetIndex();
+    scheduleScrollToEnd();
   });
 
   effect(() => {
-    const height = keyboard().height;
-    if (height <= 0) return;
-    followOutput();
-    requestAnimationFrame(() => {
-      if (followOutput() && messageScroll) {
-        messageScroll.scrollToEnd({ animated: false });
-      }
-    });
+    if (keyboard().height > 0) scheduleScrollToEnd();
   });
 
   effect(() => {
@@ -804,12 +848,24 @@ export function ChatPage() {
   }
 
   function handleMessageScroll(event: ScrollEvent) {
-    const distance =
-      event.contentSize.height - event.offset.y - event.size.height;
+    const contentHeight = event.contentSize.height;
+    const offset = event.offset.y;
+    const contentChanged =
+      Math.abs(contentHeight - lastScrollContentHeight) > 0.5;
+    const offsetChanged = Math.abs(offset - lastScrollOffset) > 0.5;
+    lastScrollContentHeight = contentHeight;
+    lastScrollOffset = offset;
+    const distance = contentHeight - offset - event.size.height;
     const nearBottom = distance < 96;
-    if (nearBottom !== followOutput()) {
-      followOutput.set(nearBottom);
+    if (nearBottom) {
+      if (!followOutput()) followOutput.set(true);
+      return;
     }
+    if (contentChanged && !offsetChanged && followOutput()) {
+      scheduleScrollToEnd();
+      return;
+    }
+    if (followOutput()) followOutput.set(false);
   }
 
   function scrollToBottom() {
@@ -892,6 +948,133 @@ export function ChatPage() {
       renamingChat.set(true);
     } else if (mode === "delete") {
       confirmDeleteChat.set(true);
+    }
+  }
+
+  function beginRenameChat() {
+    const chat = currentChat();
+    if (!chat) return;
+    renameDraft.set(chat.file_name.replace(/\.jsonl$/i, ""));
+    renamingChat.set(true);
+    confirmDeleteChat.set(false);
+    chatManagerOpen.set(true);
+  }
+
+  function beginDeleteChat() {
+    if (!currentChat()) return;
+    renamingChat.set(false);
+    confirmDeleteChat.set(true);
+    chatManagerOpen.set(true);
+  }
+
+  function messageActionItems(
+    index: number,
+    message: ChatMessage,
+    isLast: boolean,
+  ) {
+    const visibility = messageVisibility(message);
+    const items: {
+      id: string;
+      label: string;
+      testID: string;
+      disabled?: boolean;
+      destructive?: boolean;
+    }[] = [
+      { id: "copy", label: "复制消息", testID: `copy-message-${index}` },
+      {
+        id: "edit",
+        label: "编辑消息",
+        testID: `edit-message-${index}`,
+        disabled: sending(),
+      },
+      {
+        id: "branch",
+        label: "从这里创建分支",
+        testID: `branch-message-${index}`,
+        disabled: sending(),
+      },
+      {
+        id: "visibility-visible",
+        label: "恢复显示",
+        testID: `visibility-visible-${index}`,
+        disabled: sending() || visibility === "visible",
+      },
+      {
+        id: "visibility-prompt-only",
+        label: "设为仅提示词（聊天中隐藏）",
+        testID: `visibility-prompt-only-${index}`,
+        disabled: sending() || visibility === "prompt_only",
+      },
+      {
+        id: "visibility-hidden",
+        label: "设为隐藏（不进入提示词）",
+        testID: `visibility-hidden-${index}`,
+        disabled: sending() || visibility === "hidden",
+      },
+    ];
+    if (!message.is_user && isLast && !sending()) {
+      items.push({
+        id: "regenerate",
+        label: "重新生成回复",
+        testID: "regenerate-message",
+      });
+    }
+    if (!message.is_user && swipeList(message).length > 1) {
+      items.push({
+        id: "delete-swipe",
+        label: "删除当前候选回复",
+        testID: `delete-swipe-${index}`,
+        disabled: sending(),
+      });
+    }
+    items.push({
+      id: "delete",
+      label: "删除消息",
+      testID: `delete-message-${index}`,
+      disabled: sending(),
+      destructive: true,
+    });
+    return items;
+  }
+
+  function runMessageAction(
+    index: number,
+    message: ChatMessage,
+    isLast: boolean,
+    action: string,
+  ) {
+    if (action === "copy") {
+      void Clipboard.writeText(message.mes);
+      notice.set("已复制消息");
+      return;
+    }
+    if (action === "edit") {
+      editingText.set(message.mes);
+      editingIndex.set(index);
+      return;
+    }
+    const character = selected();
+    const chat = currentChat();
+    if (!character || !chat) return;
+    if (action === "branch") {
+      void branchChat(character, chat.file_name, index);
+    } else if (action === "visibility-visible") {
+      void setMessageVisibility(character, chat.file_name, index, "visible");
+    } else if (action === "visibility-prompt-only") {
+      void setMessageVisibility(character, chat.file_name, index, "prompt_only");
+    } else if (action === "visibility-hidden") {
+      void setMessageVisibility(character, chat.file_name, index, "hidden");
+    } else if (action === "regenerate" && isLast) {
+      void regenerateReply();
+    } else if (action === "delete-swipe") {
+      void deleteSwipe(
+        character,
+        chat.file_name,
+        index,
+        swipePosition(message),
+      );
+    } else if (action === "delete") {
+      void deleteMessage(character, chat.file_name, index);
     }
   }
 
@@ -1099,6 +1282,15 @@ export function ChatPage() {
   const showChatPane = computed(
     () => !compact() || (chatMobilePane() === "chat" && !!selected()),
   );
+  const canRegenerate = computed(() => {
+    const chat = currentChat();
+    const messages = chat?.messages ?? [];
+    return (
+      !sending() &&
+      messages.length > 0 &&
+      !messages[messages.length - 1].is_user
+    );
+  });
 
   const nativeHeaderStyle = {
     backgroundColor: token("card"),
@@ -1122,21 +1314,9 @@ export function ChatPage() {
         accessibilityLabel="搜索全部内容"
         hitSlop={4}
         onPress={() => searchOpen.set(true)}
-        class="h-8 px-2 items-center justify-center rounded-lg active:opacity-70"
+        class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
       >
-        {headerText("搜索")}
-      </Button>
-      <Button
-        testID="compact-model-status"
-        accessibilityLabel="模型连接状态"
-        hitSlop={4}
-        onPress={() => {
-          settingsSection.set("model");
-          page.set("settings");
-        }}
-        class="h-8 px-2 items-center justify-center rounded-lg active:opacity-70"
-      >
-        {headerText(modelReady() ? "模型" : "配置")}
+        <Text class="text-base">🔍</Text>
       </Button>
     </View>
   );
@@ -1172,16 +1352,26 @@ export function ChatPage() {
         </Button>
       ) : null}
       {currentChat() ? (
-        <Button
+        <MoreMenu
           testID="chat-more"
           accessibilityLabel="聊天管理"
-          accessibilityState={{ expanded: chatManagerOpen() }}
-          hitSlop={4}
-          onPress={openChatManager}
-          class="h-8 px-2 items-center justify-center rounded-lg active:opacity-70"
-        >
-          {headerText("⋯")}
-        </Button>
+          label="⋯"
+          tone="ghost"
+          items={[
+            { id: "rename", label: "重命名聊天", testID: "rename-chat", disabled: sending() },
+            { id: "duplicate", label: "复制为新聊天", testID: "duplicate-chat", disabled: sending() },
+            { id: "export-json", label: "导出 JSONL", testID: "export-chat" },
+            { id: "export-txt", label: "导出 TXT", testID: "export-chat-txt" },
+            { id: "delete", label: "删除聊天", testID: "delete-chat", destructive: true, disabled: sending() },
+          ]}
+          onSelect={(id) => {
+            if (id === "rename") beginRenameChat();
+            if (id === "duplicate") duplicateCurrentChat();
+            if (id === "export-json") exportCurrentChat();
+            if (id === "export-txt") exportCurrentChatTxt();
+            if (id === "delete") beginDeleteChat();
+          }}
+        />
       ) : null}
     </View>
   );
@@ -1201,44 +1391,10 @@ export function ChatPage() {
               : { width: compact() ? "100%" : medium() ? 272 : 304 }
           }
         >
-          <View class="gap-3 border-b border-border px-4 py-4">
-            {compact() || nativeSplit() ? (
-              <ActionButton
-                testID="import-character"
-                label={importing() ? "导入中…" : "导入角色卡"}
-                tone="outline"
-                size="md"
-                disabled={importing()}
-                onPress={importCharacter}
-                class="w-full"
-              />
-            ) : (
-              <View class="flex-row items-start justify-between gap-2">
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-lg font-semibold text-card-foreground">
-                    聊天
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    选择角色开始对话
-                  </Text>
-                </View>
-                <ActionButton
-                  testID="import-character"
-                  label={importing() ? "导入中…" : "导入角色卡"}
-                  tone="outline"
-                  disabled={importing()}
-                  onPress={importCharacter}
-                />
-              </View>
-            )}
-            <NoticeBar
-              testID="characters-error"
-              message={charactersError()}
-              tone="error"
-            />
-            {(!modelReady() || characters().length === 0) &&
-            !welcomeDismissed() ? (
-              compact() ? (
+          {(!modelReady() || characters().length === 0) &&
+          !welcomeDismissed() ? (
+            <View class={compact() ? "px-3 pt-2" : "px-4 pt-3"}>
+              {compact() ? (
                 <View
                   testID="getting-started"
                   class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-3 py-2"
@@ -1318,9 +1474,9 @@ export function ChatPage() {
                     </Text>
                   </View>
                 </View>
-              )
-            ) : null}
-          </View>
+              )}
+            </View>
+          ) : null}
 
           <View class="px-4 py-3">
             <View
@@ -1713,14 +1869,24 @@ export function ChatPage() {
                         />
                       ) : null}
                       {currentChat() ? (
-                        <ActionButton
+                        <MoreMenu
                           testID="chat-more"
-                          label={compact() ? "⋯" : "更多"}
-                          hitSlop={compact() ? 8 : undefined}
-                          tone="outline"
                           accessibilityLabel="聊天管理"
-                          expanded={chatManagerOpen()}
-                          onPress={openChatManager}
+                          label={compact() ? "⋯" : "更多"}
+                          items={[
+                            { id: "rename", label: "重命名聊天", testID: "rename-chat", disabled: sending() },
+                            { id: "duplicate", label: "复制为新聊天", testID: "duplicate-chat", disabled: sending() },
+                            { id: "export-json", label: "导出 JSONL", testID: "export-chat" },
+                            { id: "export-txt", label: "导出 TXT", testID: "export-chat-txt" },
+                            { id: "delete", label: "删除聊天", testID: "delete-chat", destructive: true, disabled: sending() },
+                          ]}
+                          onSelect={(id) => {
+                            if (id === "rename") beginRenameChat();
+                            if (id === "duplicate") duplicateCurrentChat();
+                            if (id === "export-json") exportCurrentChat();
+                            if (id === "export-txt") exportCurrentChatTxt();
+                            if (id === "delete") beginDeleteChat();
+                          }}
                         />
                       ) : null}
                     </View>
@@ -1909,8 +2075,14 @@ export function ChatPage() {
                             ) : (
                               <TextView
                                 class="text-sm"
-                                markdown={row().message.mes}
+                                markdown={messageDisplayText(row().message, row().index)}
                                 selectable
+                                options={{ streaming: isStreamingTarget(row().index) }}
+                                streamingCaret={
+                                  isStreamingTarget(row().index) ? (
+                                    <Text class="text-sm text-muted-foreground">▍</Text>
+                                  ) : undefined
+                                }
                               />
                             )}
                           </View>
@@ -1990,14 +2162,27 @@ export function ChatPage() {
                                   />
                                 </View>
                               ) : null}
-                              <ActionButton
+                              <MoreMenu
                                 testID={`message-more-${row().index}`}
                                 label="⋯"
                                 tone="ghost"
                                 accessibilityLabel="消息操作"
-                                hitSlop={8}
                                 class="h-7 px-2"
-                                onPress={() => messageMenu.set(row().index)}
+                                items={messageActionItems(
+                                  row().index,
+                                  row().message,
+                                  row().index ===
+                                    (currentChat()?.messages.length ?? 0) - 1,
+                                )}
+                                onSelect={(id) =>
+                                  runMessageAction(
+                                    row().index,
+                                    row().message,
+                                    row().index ===
+                                      (currentChat()?.messages.length ?? 0) - 1,
+                                    id,
+                                  )
+                                }
                               />
                             </View>
                           ) : null}
@@ -2005,7 +2190,7 @@ export function ChatPage() {
                       )}
                     </Each>
 
-                    {sending() ? (
+                    {showStreamingBubble() ? (
                       <View
                         class="gap-2 rounded-2xl border border-border px-4 py-3"
                         style={{
@@ -2077,7 +2262,6 @@ export function ChatPage() {
                       : "gap-2 border-t border-border bg-card px-4 py-3"
                   }
                 >
-                  <NoticeBar testID="notice-text" message={notice()} />
                   {deletedMessage() &&
                   currentChat()?.file_name === deletedMessage()!.file ? (
                     <View
@@ -2103,82 +2287,70 @@ export function ChatPage() {
                       </View>
                     </View>
                   ) : null}
-                  <NoticeBar
-                    testID="chat-error"
-                    message={chatError()}
-                    tone="error"
-                  />
                   <View class="flex-row items-end gap-2">
-                    <Menu
-                      placement="top"
-                      align="start"
-                      popupClass="min-w-44 rounded-xl border border-border bg-card p-1.5"
-                      trigger={
-                        <ActionButton
-                          testID="chat-input-actions"
-                          label="⋯"
-                          tone="outline"
-                          size="md"
-                          hitSlop={compact() ? 4 : undefined}
-                          class={compact() ? "h-10 w-10 px-0" : undefined}
-                          accessibilityLabel="快捷操作菜单"
-                        />
-                      }
-                    >
-                      <MenuItem
-                        testID="input-action-continue"
-                        disabled={
-                          sending() ||
-                          !currentChat() ||
-                          (currentChat()?.messages.length ?? 0) === 0
+                    <MoreMenu
+                      testID="chat-input-actions"
+                      accessibilityLabel="快捷操作菜单"
+                      label="⋯"
+                      tone="outline"
+                      size="md"
+                      class={compact() ? "h-10 w-10 px-0" : undefined}
+                      items={[
+                        {
+                          id: "regenerate",
+                          label: "重新生成回复",
+                          testID: "input-action-regenerate",
+                          disabled: !canRegenerate(),
+                        },
+                        {
+                          id: "continue",
+                          label: "续写",
+                          testID: "input-action-continue",
+                          disabled:
+                            sending() ||
+                            !currentChat() ||
+                            (currentChat()?.messages.length ?? 0) === 0,
+                        },
+                        {
+                          id: "impersonate",
+                          label: "代写",
+                          testID: "input-action-impersonate",
+                          disabled: sending() || !currentChat(),
+                        },
+                        {
+                          id: "nudge",
+                          label: "旁白推进",
+                          testID: "input-action-nudge",
+                          disabled: sending() || !currentChat(),
+                        },
+                        {
+                          id: "context",
+                          label: "本次对话",
+                          testID: "input-action-context",
+                        },
+                        ...(nonVisibleMessageCount() > 0
+                          ? [
+                              {
+                                id: "hidden",
+                                label: showHiddenMessages()
+                                  ? `收起隐藏消息 (${nonVisibleMessageCount()})`
+                                  : `显示隐藏消息 (${nonVisibleMessageCount()})`,
+                                testID: "input-action-hidden",
+                              },
+                            ]
+                          : []),
+                      ]}
+                      onSelect={(id) => {
+                        if (id === "regenerate") void regenerateReply();
+                        if (id === "continue") runQuickAction("continue");
+                        if (id === "impersonate") runQuickAction("impersonate");
+                        if (id === "nudge") runQuickAction("nudge");
+                        if (id === "context") selectConversationContext();
+                        if (id === "hidden") {
+                          showHiddenMessages.set(!showHiddenMessages());
                         }
-                        onSelect={() => runQuickAction("continue")}
-                        class="rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80"
-                      >
-                        <Text class="text-sm text-card-foreground">续写</Text>
-                      </MenuItem>
-                      <MenuItem
-                        testID="input-action-impersonate"
-                        disabled={sending() || !currentChat()}
-                        onSelect={() => runQuickAction("impersonate")}
-                        class="rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80"
-                      >
-                        <Text class="text-sm text-card-foreground">代写</Text>
-                      </MenuItem>
-                      <MenuItem
-                        testID="input-action-nudge"
-                        disabled={sending() || !currentChat()}
-                        onSelect={() => runQuickAction("nudge")}
-                        class="rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80"
-                      >
-                        <Text class="text-sm text-card-foreground">旁白推进</Text>
-                      </MenuItem>
-                      <MenuSeparator class="my-1 h-px bg-border" />
-                      <MenuItem
-                        testID="input-action-context"
-                        onSelect={selectConversationContext}
-                        class="rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80"
-                      >
-                        <Text class="text-sm text-card-foreground">
-                          本次对话
-                        </Text>
-                      </MenuItem>
-                      {nonVisibleMessageCount() > 0 ? (
-                        <MenuItem
-                          testID="input-action-hidden"
-                          onSelect={() =>
-                            showHiddenMessages.set(!showHiddenMessages())
-                          }
-                          class="rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80"
-                        >
-                          <Text class="text-sm text-card-foreground">
-                            {showHiddenMessages()
-                              ? `收起隐藏消息 (${nonVisibleMessageCount()})`
-                              : `显示隐藏消息 (${nonVisibleMessageCount()})`}
-                          </Text>
-                        </MenuItem>
-                      ) : null}
-                    </Menu>
+                      }}
+                    />
                     <Input
                       testID="message-input"
                       accessibilityLabel="输入消息"
@@ -2345,6 +2517,7 @@ export function ChatPage() {
                 title={selected()?.name ?? "聊天"}
                 headerStyle={nativeHeaderStyle}
                 headerRight={chatHeaderRight}
+                hidesBottomBarWhenPushed
               >
                 {chatView}
               </NavPage>
@@ -2468,17 +2641,6 @@ export function ChatPage() {
                 </Each>
               </View>
             </Scroll>
-            {characters().length > 0 ? (
-              <View class="flex-row justify-end border-t border-border pt-3">
-                <ActionButton
-                  testID="picker-import-character"
-                  label={importing() ? "导入中…" : "导入新角色"}
-                  tone="outline"
-                  disabled={importing()}
-                  onPress={importCharacter}
-                />
-              </View>
-            ) : null}
         </AppDialog>
       ) : null}
 
@@ -2487,390 +2649,118 @@ export function ChatPage() {
           open={chatManagerOpen()}
           animation="fade"
           testID="chat-manager-dialog"
-          accessibilityLabel="聊天管理"
+          accessibilityLabel={renamingChat() ? "重命名聊天" : "删除聊天"}
           width={compact() ? "100%" : 380}
           top={56}
           panelTestID="chat-manager-panel"
           panelClass="gap-4"
           onCancel={closeChatManager}
-
         >
-
-            <View class="flex-row items-start justify-between gap-2">
-              <View class="flex-1 gap-0.5">
-                <Text class="text-base font-semibold text-card-foreground">
-                  聊天管理
-                </Text>
-                <Text
-                  class="text-xs text-muted-foreground"
-                  style={{ numberOfLines: 1 }}
-                >
-                  {currentChat()!.file_name}
-                </Text>
-              </View>
-              <ActionButton
-                testID="close-chat-manager"
-                label="关闭"
-                tone="ghost"
-                onPress={closeChatManager}
-              />
-            </View>
-
-            <View class="gap-2">
-              <Text class="text-xs font-medium text-muted-foreground">
-                操作
+          <View class="flex-row items-start justify-between gap-2">
+            <View class="flex-1 gap-0.5">
+              <Text class="text-base font-semibold text-card-foreground">
+                {renamingChat() ? "重命名聊天" : "删除聊天"}
               </Text>
-              {renamingChat() ? (
-                <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
-                  <Input
-                    testID="rename-chat-input"
-                    accessibilityLabel="聊天名称"
-                    value={renameDraft()}
-                    placeholder="聊天名称"
-                    autoFocus={!compact()}
-                    selectTextOnFocus
-                    onChange={(event: { value: string }) =>
-                      renameDraft.set(event.value)
-                    }
-                    class="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-                  />
-                  <View class="flex-row justify-end gap-2">
-                    <ActionButton
-                      testID="save-rename-chat"
-                      label="保存"
-                      tone="primary"
-                      disabled={sending()}
-                      onPress={() => void saveRename()}
-                    />
-                    <ActionButton
-                      testID="cancel-rename-chat"
-                      label="取消"
-                      tone="outline"
-                      onPress={() => renamingChat.set(false)}
-                    />
-                  </View>
-                </View>
-              ) : (
-                <ActionButton
-                  testID="rename-chat"
-                  label="重命名聊天"
-                  tone="outline"
-                  disabled={sending()}
-                  onPress={() => {
-                    const chat = currentChat();
-                    if (!chat) return;
-                    renameDraft.set(chat.file_name.replace(/\.jsonl$/i, ""));
-                    renamingChat.set(true);
-                  }}
-                  class="w-full"
-                />
-              )}
-              <ActionButton
-                testID="duplicate-chat"
-                label="复制为新聊天"
-                tone="outline"
-                disabled={sending()}
-                onPress={duplicateCurrentChat}
-                class="w-full"
-              />
-              <ActionButton
-                testID="export-chat"
-                label="导出 JSONL 到剪贴板"
-                tone="outline"
-                onPress={exportCurrentChat}
-                class="w-full"
-              />
-              <ActionButton
-                testID="export-chat-txt"
-                label="导出 TXT 到剪贴板"
-                tone="outline"
-                onPress={exportCurrentChatTxt}
-                class="w-full"
-              />
-            </View>
-
-            <View class="gap-2 border-t border-border pt-4">
-              <Text class="text-xs font-medium text-muted-foreground">
-                危险操作
+              <Text
+                class="text-xs text-muted-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                {currentChat()!.file_name}
               </Text>
-              {confirmDeleteChat() ? (
-                currentChildCount() > 0 ? (
-                  <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
-                    <Text class="text-xs text-muted-foreground">
-                      当前聊天有 {currentChildCount()} 个子分支，请选择删除方式：
-                    </Text>
-                    <ActionButton
-                      testID="confirm-delete-chat"
-                      label="仅删除当前分支（子分支上移）"
-                      tone="destructive"
-                      disabled={sending()}
-                      onPress={() => deleteCurrentChat("promote")}
-                      class="w-full"
-                    />
-                    <ActionButton
-                      testID="confirm-delete-chat-tree"
-                      label="删除整个分支树"
-                      tone="destructive"
-                      disabled={sending()}
-                      onPress={() => deleteCurrentChat("tree")}
-                      class="w-full"
-                    />
-                    <ActionButton
-                      testID="cancel-delete-chat"
-                      label="取消"
-                      tone="outline"
-                      onPress={() => confirmDeleteChat.set(false)}
-                      class="w-full"
-                    />
-                  </View>
-                ) : (
-                  <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
-                    <Text class="text-xs text-muted-foreground">
-                      删除后无法恢复，确定删除当前聊天吗？
-                    </Text>
-                    <View class="flex-row justify-end gap-2">
-                      <ActionButton
-                        testID="confirm-delete-chat"
-                        label="确认删除"
-                        tone="destructive"
-                        disabled={sending()}
-                        onPress={() => deleteCurrentChat("simple")}
-                      />
-                      <ActionButton
-                        testID="cancel-delete-chat"
-                        label="取消"
-                        tone="outline"
-                        onPress={() => confirmDeleteChat.set(false)}
-                      />
-                    </View>
-                  </View>
-                )
-              ) : (
-                <ActionButton
-                  testID="delete-chat"
-                  label="删除聊天"
-                  tone="ghost"
-                  disabled={sending()}
-                  onPress={() => confirmDeleteChat.set(true)}
-                  class="w-full"
-                />
-              )}
             </View>
-        </AppDialog>
-      ) : null}
+            <ActionButton
+              testID="close-chat-manager"
+              label="关闭"
+              tone="ghost"
+              onPress={closeChatManager}
+            />
+          </View>
 
-      <If when={actionMessage()}>
-        {(action) => (
-          <AppDialog
-            open={actionMessage() !== null}
-            animation="fade"
-            testID="message-actions-dialog"
-            accessibilityLabel="消息操作"
-            width={compact() ? "100%" : 340}
-            top={56}
-            panelTestID="message-actions-panel"
-            panelClass="gap-4"
-            onCancel={() => messageMenu.set(-1)}
-
-          >
-
-              <View class="flex-row items-start justify-between gap-2">
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-base font-semibold text-card-foreground">
-                    消息操作
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {action().message.is_user
-                      ? "你"
-                      : selected()?.name ?? action().message.name}
-                  </Text>
-                </View>
+          {renamingChat() ? (
+            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+              <Input
+                testID="rename-chat-input"
+                accessibilityLabel="聊天名称"
+                value={renameDraft()}
+                placeholder="聊天名称"
+                autoFocus={!compact()}
+                selectTextOnFocus
+                onChange={(event: { value: string }) =>
+                  renameDraft.set(event.value)
+                }
+                class="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
+              />
+              <View class="flex-row justify-end gap-2">
                 <ActionButton
-                  testID="close-message-actions"
-                  label="关闭"
-                  tone="ghost"
-                  onPress={() => messageMenu.set(-1)}
+                  testID="save-rename-chat"
+                  label="保存"
+                  tone="primary"
+                  disabled={sending()}
+                  onPress={() => void saveRename()}
+                />
+                <ActionButton
+                  testID="cancel-rename-chat"
+                  label="取消"
+                  tone="outline"
+                  onPress={closeChatManager}
                 />
               </View>
-              <View class="rounded-xl border border-border bg-background px-3 py-2.5">
-                <Text
-                  class="text-xs text-muted-foreground"
-                  style={{ numberOfLines: 3 }}
-                >
-                  {action().message.mes}
+            </View>
+          ) : confirmDeleteChat() ? (
+            currentChildCount() > 0 ? (
+              <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
+                <Text class="text-xs text-muted-foreground">
+                  当前聊天有 {currentChildCount()} 个子分支，请选择删除方式：
                 </Text>
-              </View>
-              <View class="gap-2">
                 <ActionButton
-                  testID={`copy-message-${action().index}`}
-                  label="复制消息"
-                  tone="outline"
-                  onPress={() => {
-                    messageMenu.set(-1);
-                    void Clipboard.writeText(action().message.mes);
-                    notice.set("已复制消息");
-                  }}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID={`edit-message-${action().index}`}
-                  label="编辑消息"
-                  tone="outline"
-                  disabled={sending()}
-                  onPress={() => {
-                    editingText.set(action().message.mes);
-                    editingIndex.set(action().index);
-                    messageMenu.set(-1);
-                  }}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID={`branch-message-${action().index}`}
-                  label="从这里创建分支"
-                  tone="outline"
-                  disabled={sending()}
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    messageMenu.set(-1);
-                    if (!character || !chat) return;
-                    void branchChat(
-                      character,
-                      chat.file_name,
-                      action().index,
-                    );
-                  }}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID={`visibility-visible-${action().index}`}
-                  label="恢复显示"
-                  tone="outline"
-                  disabled={
-                    sending() ||
-                    messageVisibility(action().message) === "visible"
-                  }
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    const target = action().index;
-                    messageMenu.set(-1);
-                    if (!character || !chat) return;
-                    void setMessageVisibility(
-                      character,
-                      chat.file_name,
-                      target,
-                      "visible",
-                    );
-                  }}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID={`visibility-prompt-only-${action().index}`}
-                  label="设为仅提示词（聊天中隐藏）"
-                  tone="outline"
-                  disabled={
-                    sending() ||
-                    messageVisibility(action().message) === "prompt_only"
-                  }
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    const target = action().index;
-                    messageMenu.set(-1);
-                    if (!character || !chat) return;
-                    void setMessageVisibility(
-                      character,
-                      chat.file_name,
-                      target,
-                      "prompt_only",
-                    );
-                  }}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID={`visibility-hidden-${action().index}`}
-                  label="设为隐藏（不进入提示词）"
-                  tone="outline"
-                  disabled={
-                    sending() ||
-                    messageVisibility(action().message) === "hidden"
-                  }
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    const target = action().index;
-                    messageMenu.set(-1);
-                    if (!character || !chat) return;
-                    void setMessageVisibility(
-                      character,
-                      chat.file_name,
-                      target,
-                      "hidden",
-                    );
-                  }}
-                  class="w-full"
-                />
-                {!action().message.is_user &&
-                action().isLast &&
-                !sending() ? (
-                  <ActionButton
-                    testID="regenerate-message"
-                    label="重新生成回复"
-                    tone="primary"
-                    onPress={() => {
-                      messageMenu.set(-1);
-                      void regenerateReply();
-                    }}
-                    class="w-full"
-                  />
-                ) : null}
-              </View>
-              <View class="gap-2 border-t border-border pt-4">
-                {!action().message.is_user &&
-                swipeList(action().message).length > 1 ? (
-                  <ActionButton
-                    testID={`delete-swipe-${action().index}`}
-                    label="删除当前候选回复"
-                    tone="outline"
-                    disabled={sending()}
-                    onPress={() => {
-                      const character = selected();
-                      const chat = currentChat();
-                      messageMenu.set(-1);
-                      if (!character || !chat) return;
-                      void deleteSwipe(
-                        character,
-                        chat.file_name,
-                        action().index,
-                        swipePosition(action().message),
-                      );
-                    }}
-                    class="w-full"
-                  />
-                ) : null}
-                <ActionButton
-                  testID={`delete-message-${action().index}`}
-                  label="删除消息"
+                  testID="confirm-delete-chat"
+                  label="仅删除当前分支（子分支上移）"
                   tone="destructive"
                   disabled={sending()}
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    messageMenu.set(-1);
-                    if (!character || !chat) return;
-                    void deleteMessage(
-                      character,
-                      chat.file_name,
-                      action().index,
-                    );
-                  }}
+                  onPress={() => deleteCurrentChat("promote")}
+                  class="w-full"
+                />
+                <ActionButton
+                  testID="confirm-delete-chat-tree"
+                  label="删除整个分支树"
+                  tone="destructive"
+                  disabled={sending()}
+                  onPress={() => deleteCurrentChat("tree")}
+                  class="w-full"
+                />
+                <ActionButton
+                  testID="cancel-delete-chat"
+                  label="取消"
+                  tone="outline"
+                  onPress={closeChatManager}
                   class="w-full"
                 />
               </View>
-          </AppDialog>
-        )}
-      </If>
+            ) : (
+              <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
+                <Text class="text-xs text-muted-foreground">
+                  删除后无法恢复，确定删除当前聊天吗？
+                </Text>
+                <View class="flex-row justify-end gap-2">
+                  <ActionButton
+                    testID="confirm-delete-chat"
+                    label="确认删除"
+                    tone="destructive"
+                    disabled={sending()}
+                    onPress={() => deleteCurrentChat("simple")}
+                  />
+                  <ActionButton
+                    testID="cancel-delete-chat"
+                    label="取消"
+                    tone="outline"
+                    onPress={closeChatManager}
+                  />
+                </View>
+              </View>
+            )
+          ) : null}
+        </AppDialog>
+      ) : null}
 
       {compact() && contextOpen() && selected() ? (
         <AppDialog

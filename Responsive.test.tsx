@@ -9,21 +9,22 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   await app.press("id:character-row-Seraphina");
   await app.waitFor("id:message-input", { timeout: 15000 });
   // Persistent chrome stays compact in a mobile conversation: no global
-  // topbar, short header/input, no quick-action row, single-row bottom tabs.
+  // topbar, short header/input, no quick-action row, and no tab bar on the
+  // pushed conversation page.
   expect(app.shows("id:open-search")).toBe(false);
   expect(app.shows("id:context-usage")).toBe(false);
   expect(app.shows("id:chat-quick-actions")).toBe(false);
+  expect(app.shows("id:nav-chat")).toBe(false);
   const input = app.layout("id:message-input");
   const headerAction = app.layout("id:chat-context");
-  const nav = app.layout("id:nav-chat");
   expect(input?.height ?? 99).toBeLessThanOrEqual(40);
   expect(headerAction).not.toBeNull();
-  expect(nav?.height ?? 99).toBeLessThanOrEqual(44);
   // The action menu sits to the left of the input box.
   const actions = app.layout("id:chat-input-actions");
   expect(actions).not.toBeNull();
   expect(actions!.x).toBeLessThan(input!.x);
   await app.press("id:chat-input-actions");
+  await app.waitFor("id:input-action-regenerate", { timeout: 5000 });
   await app.waitFor("id:input-action-context", { timeout: 5000 });
   await app.press("id:input-action-context");
   await app.waitFor("id:context-dialog", { timeout: 15000 });
@@ -35,6 +36,7 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   await app.back();
   await app.waitFor("id:character-switcher", { timeout: 15000 });
   expect(app.shows("id:open-search")).toBe(true);
+  expect(app.shows("id:nav-chat")).toBe(true);
   await app.press("id:nav-library");
   const libraryTabs = app.layout("id:library-tabs");
   expect(libraryTabs).not.toBeNull();
@@ -133,7 +135,8 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
     timeout: 15000,
   });
 
-  // The software keyboard lifts the input and hides the bottom tabs.
+  // The conversation is a pushed page, so the bottom tabs are already gone;
+  // the software keyboard still lifts the input above it.
   await app.setKeyboardHeight(300);
   await app.waitUntil(() => {
     const current = app.layout("id:message-input");
@@ -142,7 +145,11 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
   expect(app.shows("id:nav-chat")).toBe(false);
   expect(app.layout("id:chat-context")?.y ?? 0).toBeGreaterThanOrEqual(47);
   await app.setKeyboardHeight(0);
-  await app.waitUntil(() => app.shows("id:nav-chat"), { timeout: 5000 });
+  await app.waitUntil(() => {
+    const current = app.layout("id:message-input");
+    return !!current && current.y + current.height <= 780 - 34;
+  }, { timeout: 5000 });
+  expect(app.shows("id:nav-chat")).toBe(false);
 
   // Library also uses a native NavPage header and system safe area.
   await app.back();
@@ -167,6 +174,7 @@ test("native iOS navigation stack goes back from a chat to the list", async () =
   await app.waitFor("id:chat-list-page", { timeout: 15000 });
   await app.waitFor("id:character-switcher", { timeout: 15000 });
   expect(app.shows("id:message-input")).toBe(false);
+  expect(app.shows("id:nav-chat")).toBe(true);
 });
 
 test("mobile secondary pages use framework stacks and native back", async () => {
@@ -192,6 +200,8 @@ test("mobile secondary pages use framework stacks and native back", async () => 
   await app.waitFor("id:character-book-editor", { timeout: 15000 });
   await app.back();
   await app.waitFor("id:character-detail", { timeout: 15000 });
+  await app.back();
+  await app.waitFor("id:characters-search", { timeout: 15000 });
 
   await app.press("id:library-tab-regex");
   await app.waitFor("id:regex-new", { timeout: 15000 });

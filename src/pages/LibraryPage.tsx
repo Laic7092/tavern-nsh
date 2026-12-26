@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { safeArea, Text, View } from "nsh";
 import {
   characterDetail,
   characters,
@@ -7,7 +7,8 @@ import {
   showCharacterDetail,
   type LibrarySection,
 } from "../store";
-import { compact, SectionTabs } from "../components/ui";
+import { librarySubpage, searchOpen } from "../uiState";
+import { ActionButton, compact, SectionTabs } from "../components/ui";
 import { CharactersPage } from "./CharactersPage";
 import { PersonaPage } from "./PersonaPage";
 import { WorldInfoPage } from "./WorldInfoPage";
@@ -27,6 +28,7 @@ const SECTIONS: { value: LibrarySection; label: string }[] = [
 export function LibraryPage() {
   function selectSection(section: LibrarySection) {
     librarySection.set(section);
+    librarySubpage.set(false);
     if (section === "worldinfo") {
       void loadWorldBooks();
     }
@@ -35,33 +37,68 @@ export function LibraryPage() {
     }
   }
 
+  const tabs = (
+    <SectionTabs
+      testID="library-tabs"
+      accessibilityLabel="库分类"
+      items={SECTIONS.map((item) => ({
+        value: item.value,
+        label: item.label,
+        testID: `library-tab-${item.value}`,
+      }))}
+      value={librarySection()}
+      onChange={(section) => selectSection(section)}
+    />
+  );
+
   return (
     <View class="flex-1 flex-col bg-background">
-      <View class="border-b border-border bg-card">
-        <View
-          class="gap-2"
-          style={{
-            alignSelf: "center",
-            width: "100%",
-            paddingLeft: compact() ? 16 : 28,
-            paddingRight: compact() ? 16 : 28,
-            paddingTop: compact() ? 8 : 14,
-            paddingBottom: compact() ? 8 : 10,
-          }}
-        >
-          <SectionTabs
-            testID="library-tabs"
-            accessibilityLabel="库分类"
-            items={SECTIONS.map((item) => ({
-              value: item.value,
-              label: item.label,
-              testID: `library-tab-${item.value}`,
-            }))}
-            value={librarySection()}
-            onChange={(section) => selectSection(section)}
-          />
+      {compact() ? (
+        librarySubpage() ? null : (
+          <View
+            class="border-b border-border bg-card"
+            style={{ paddingTop: safeArea().top }}
+          >
+            <View class="h-11 flex-row items-center justify-between px-4">
+              <Text class="text-base font-semibold text-card-foreground">
+                库
+              </Text>
+              <ActionButton
+                testID="open-search"
+                label="🔍"
+                tone="ghost"
+                accessibilityLabel="搜索全部内容"
+                onPress={() => searchOpen.set(true)}
+              />
+            </View>
+            <View
+              style={{
+                paddingLeft: 16,
+                paddingRight: 16,
+                paddingBottom: 8,
+              }}
+            >
+              {tabs}
+            </View>
+          </View>
+        )
+      ) : (
+        <View class="border-b border-border bg-card">
+          <View
+            class="gap-2"
+            style={{
+              alignSelf: "center",
+              width: "100%",
+              paddingLeft: 28,
+              paddingRight: 28,
+              paddingTop: 14,
+              paddingBottom: 10,
+            }}
+          >
+            {tabs}
+          </View>
         </View>
-      </View>
+      )}
       <View class="flex-1">
         {librarySection() === "worldinfo" ? (
           <WorldInfoPage />

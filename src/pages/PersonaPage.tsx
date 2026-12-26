@@ -6,11 +6,11 @@ import {
   compact,
   Field,
   nativeIOSHeader,
-  NoticeBar,
   PageScaffold,
   SaveBar,
   SectionCard,
 } from "../components/ui";
+import { notify, toastSignal } from "../toast";
 
 export function PersonaPage() {
   const initial = config();
@@ -19,6 +19,10 @@ export function PersonaPage() {
   const saving = signal(false);
   const error = signal("");
   const pageNotice = signal("");
+
+  toastSignal(() => error(), () => error.set(""), { tone: "error", testID: "persona-error" });
+
+  toastSignal(() => pageNotice(), () => pageNotice.set(""), { testID: "persona-notice" });
 
   async function save() {
     if (saving()) return;
@@ -30,7 +34,7 @@ export function PersonaPage() {
         user_name: userName(),
         persona: persona(),
       });
-      pageNotice.set("用户人设已保存");
+      notify("用户人设已保存", { testID: "persona-notice" });
     } catch (caught) {
       error.set(`保存用户人设失败：${messageOf(caught)}`);
     } finally {
@@ -57,10 +61,7 @@ export function PersonaPage() {
       footer={
         nativeIOSHeader() ? undefined : (
           <SaveBar>
-            <View class="flex-1 gap-2" style={{ minWidth: 180 }}>
-              <NoticeBar testID="persona-error" message={error()} tone="error" />
-              <NoticeBar testID="persona-notice" message={pageNotice()} />
-            </View>
+            <View class="flex-1" />
             <ActionButton
               testID="save-persona"
               label={saving() ? "保存中…" : "保存人设"}
@@ -74,12 +75,6 @@ export function PersonaPage() {
         )
       }
     >
-      {nativeIOSHeader() ? (
-        <View class="gap-2">
-          <NoticeBar testID="persona-error" message={error()} tone="error" />
-          <NoticeBar testID="persona-notice" message={pageNotice()} />
-        </View>
-      ) : null}
 
       <SectionCard title="你的身份">
         <Field

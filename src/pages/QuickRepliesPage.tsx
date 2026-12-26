@@ -1,4 +1,4 @@
-import { Clipboard, List, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { Button, createNavStack, Input, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   deleteQuickReplySet,
@@ -15,7 +15,9 @@ import {
   type QuickReplyItem,
   type QuickReplySet,
 } from "../quickReplies";
-import { ActionButton, compact, DesktopNavHeader, nativeIOSHeader, nativeSplit, SwitchControl } from "../components/ui";
+import { ActionButton, compact, nativeIOSHeader, nativeSplit, SwitchControl } from "../components/ui";
+import { toastSignal } from "../toast";
+import { librarySubpage } from "../uiState";
 
 export function QuickRepliesPage() {
   const draftName = signal("");
@@ -31,6 +33,10 @@ export function QuickRepliesPage() {
         : [{ kind: "list" }, { kind: "editor" }],
   );
   const sidebarStack = createNavStack(["list"]);
+
+  toastSignal(() => quickRepliesNotice(), () => quickRepliesNotice.set(""), { testID: "quick-replies-notice" });
+
+  toastSignal(() => quickRepliesError(), () => quickRepliesError.set(""), { tone: "error", testID: "quick-replies-error" });
 
   function showRoute(route: Route) {
     if (nativeSplit()) {
@@ -137,28 +143,12 @@ export function QuickRepliesPage() {
       }
       style={nativeSplit() ? undefined : { width: compact() ? "100%" : 300 }}
     >
-      {nativeSplit() || compact() ? null : (
-        <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
-          <View class="gap-0.5">
-            <Text class="text-base font-semibold text-card-foreground">快捷回复</Text>
-            <Text class="text-xs text-muted-foreground">
-              共 {quickReplySets().length} 组
-            </Text>
-          </View>
-          {newButton()}
-        </View>
-      )}
-      <View class="gap-1 px-3 py-2">
-        {quickRepliesNotice() ? (
-          <Text testID="quick-replies-notice" class="text-xs text-muted-foreground">
-            {quickRepliesNotice()}
-          </Text>
-        ) : null}
-        {quickRepliesError() ? (
-          <Text testID="quick-replies-error" class="text-xs text-destructive">
-            {quickRepliesError()}
-          </Text>
-        ) : null}
+      <View
+        class={`flex-row items-center justify-end border-b border-border ${
+          compact() ? "px-3 py-2" : "px-4 py-3"
+        }`}
+      >
+        {newButton()}
       </View>
       <List
         testID="quick-reply-list"
@@ -410,10 +400,7 @@ export function QuickRepliesPage() {
                 <NavPage
                   testID="quick-replies-sidebar-page"
                   title="快捷回复"
-                  header={
-                    <DesktopNavHeader title="快捷回复" actions={newButton()} />
-                  }
-                  headerRight={newButton()}
+                  headerVisible={false}
                   headerStyle={headerStyle}
                 >
                   {listView}
@@ -440,37 +427,22 @@ export function QuickRepliesPage() {
           }
         />
       ) : compact() ? (
-        <NavStack testID="quick-replies-nav" class="flex-1" state={stack}>
+        <NavStack
+          testID="quick-replies-nav"
+          class="flex-1"
+          state={stack}
+          onChange={(event) => {
+            const top = event.routes[event.routes.length - 1];
+            librarySubpage.set(compact() && !!top && top.kind !== "list");
+          }}
+        >
           {(route) =>
             route.kind === "list" ? (
               <NavPage
                 testID="quick-replies-list-page"
                 title="快捷回复"
+                headerVisible={false}
                 headerStyle={headerStyle}
-                headerRight={
-                  nativeIOSHeader() ? undefined : (
-                    <ActionButton
-                      testID="quick-reply-new"
-                      label="新建"
-                      tone="primary"
-                      onPress={beginNewSet}
-                    />
-                  )
-                }
-                ios={
-                  nativeIOSHeader()
-                    ? {
-                        headerRightItems: [
-                          {
-                            key: "quick-reply-new",
-                            symbol: "plus",
-                            label: "新建快捷回复集",
-                            onPress: beginNewSet,
-                          },
-                        ],
-                      }
-                    : undefined
-                }
               >
                 {listView}
               </NavPage>
@@ -478,6 +450,7 @@ export function QuickRepliesPage() {
               <NavPage
                 testID="quick-replies-editor-page"
                 title="编辑快捷回复"
+                hidesBottomBarWhenPushed
                 headerStyle={headerStyle}
                 ios={
                   nativeIOSHeader()

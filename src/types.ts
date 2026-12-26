@@ -167,6 +167,10 @@ export interface ProviderConfigPatch {
   prompt_cache_ttl?: string;
 }
 
+export interface ModelSettingsPatch
+  extends ProviderConfigPatch,
+    AdvancedConfigPatch {}
+
 export interface ProviderProbeRequest {
   provider: string;
   api_format: string;

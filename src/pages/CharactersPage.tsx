@@ -1,4 +1,4 @@
-import { Clipboard, computed, List, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView, TextView } from "nsh/base";
 import {
   characters,
@@ -39,10 +39,11 @@ import {
   medium,
   MoreMenu,
   nativeSplit,
-  NoticeBar,
   SectionCard,
   TagList,
 } from "../components/ui";
+import { toastSignal } from "../toast";
+import { librarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
   return raw
@@ -158,29 +159,17 @@ function Detail(props: {
               <MoreMenu
                 testID="character-more"
                 accessibilityLabel="更多角色操作"
-              >
-                <MenuItem
-                  testID="duplicate-character"
-                  onSelect={props.onDuplicate}
-                  class={MENU_ITEM_CLASS}
-                >
-                  <Text class="text-sm text-card-foreground">复制角色</Text>
-                </MenuItem>
-                <MenuItem
-                  testID="copy-character-json"
-                  onSelect={props.onCopy}
-                  class={MENU_ITEM_CLASS}
-                >
-                  <Text class="text-sm text-card-foreground">复制 JSON</Text>
-                </MenuItem>
-                <MenuItem
-                  testID="export-character-png"
-                  onSelect={props.onExportPng}
-                  class={MENU_ITEM_CLASS}
-                >
-                  <Text class="text-sm text-card-foreground">导出 PNG</Text>
-                </MenuItem>
-              </MoreMenu>
+                items={[
+                  { id: "duplicate", label: "复制角色", testID: "duplicate-character" },
+                  { id: "copy", label: "复制 JSON", testID: "copy-character-json" },
+                  { id: "png", label: "导出 PNG", testID: "export-character-png" },
+                ]}
+                onSelect={(id) => {
+                  if (id === "duplicate") props.onDuplicate();
+                  if (id === "copy") props.onCopy();
+                  if (id === "png") props.onExportPng();
+                }}
+              />
             </View>
           </View>
 
@@ -345,6 +334,10 @@ export function CharactersPage() {
         ],
   );
   const sidebarStack = createNavStack(["list"]);
+
+  toastSignal(() => notice(), () => notice.set(""), { testID: "characters-notice" });
+
+  toastSignal(() => charactersError(), () => charactersError.set(""), { tone: "error", testID: "characters-page-error" });
 
   function showRoute(route: Route) {
     if (!compact() && route.kind === "detail") {
@@ -543,21 +536,7 @@ export function CharactersPage() {
             }
           >
             <View class={compact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
-              <View
-                class={`flex-row items-center gap-3 ${
-                  nativeSplit() || compact() ? "justify-end" : "justify-between"
-                }`}
-              >
-                {nativeSplit() || compact() ? null : (
-                  <View class="gap-0.5">
-                    <Text class="text-base font-semibold text-card-foreground">
-                      角色
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      共 {characters().length} 个角色
-                    </Text>
-                  </View>
-                )}
+              <View class="flex-row items-center justify-end gap-3">
                 <View class="flex-row items-center gap-2">
                   <ActionButton
                     testID="characters-import"
@@ -570,22 +549,15 @@ export function CharactersPage() {
                     testID="characters-more"
                     accessibilityLabel="更多角色操作"
                     disabled={importing()}
-                  >
-                    <MenuItem
-                      testID="characters-new"
-                      onSelect={beginCreate}
-                      class={MENU_ITEM_CLASS}
-                    >
-                      <Text class="text-sm text-card-foreground">新建角色</Text>
-                    </MenuItem>
-                    <MenuItem
-                      testID="characters-import-url"
-                      onSelect={importCharacterFromUrl}
-                      class={MENU_ITEM_CLASS}
-                    >
-                      <Text class="text-sm text-card-foreground">从链接导入</Text>
-                    </MenuItem>
-                  </MoreMenu>
+                    items={[
+                      { id: "new", label: "新建角色", testID: "characters-new" },
+                      { id: "url", label: "从链接导入", testID: "characters-import-url" },
+                    ]}
+                    onSelect={(id) => {
+                      if (id === "new") beginCreate();
+                      if (id === "url") void importCharacterFromUrl();
+                    }}
+                  />
                 </View>
               </View>
               <Input
@@ -929,17 +901,6 @@ export function CharactersPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      {notice() || charactersError() ? (
-        <View class="gap-2 px-4 pt-3">
-          <NoticeBar testID="characters-notice" message={notice()} />
-          <NoticeBar
-            testID="characters-page-error"
-            message={charactersError()}
-            tone="error"
-          />
-        </View>
-      ) : null}
-
       {nativeSplit() ? (
         <SplitView
           testID="characters-split"
@@ -959,7 +920,7 @@ export function CharactersPage() {
                 <NavPage
                   testID="characters-sidebar-page"
                   title="角色"
-                  header={<DesktopNavHeader title="角色" />}
+                  headerVisible={false}
                   headerStyle={headerStyle}
                 >
                   {listView}
@@ -990,11 +951,21 @@ export function CharactersPage() {
           }
         />
       ) : compact() ? (
-        <NavStack testID="characters-nav" class="flex-1" state={stack}>
+        <NavStack
+          testID="characters-nav"
+          class="flex-1"
+          state={stack}
+          onChange={(event) => {
+            const top = event.routes[event.routes.length - 1];
+            librarySubpage.set(compact() && !!top && top.kind !== "list");
+          }}
+        >
           {(route) => (
             <NavPage
               testID={`characters-page-${route.kind}`}
               title={routeTitle(route)}
+              headerVisible={route.kind !== "list"}
+              hidesBottomBarWhenPushed={route.kind !== "list"}
               headerStyle={headerStyle}
               ios={
                 nativeIOSHeader()

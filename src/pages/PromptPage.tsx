@@ -32,11 +32,11 @@ import {
   MENU_ITEM_CLASS,
   MoreMenu,
   nativeIOSHeader,
-  NoticeBar,
   PageScaffold,
   SectionCard,
   SwitchControl,
 } from "../components/ui";
+import { toastSignal } from "../toast";
 
 const LAYER_LABELS: Record<string, string> = {
   system_prompt: "系统提示词",
@@ -134,6 +134,14 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   const expandedIndex = signal(-1);
 
   void loadPromptPresets();
+
+  toastSignal(() => error(), () => error.set(""), { tone: "error", testID: "prompt-error" });
+
+  toastSignal(() => pageNotice(), () => pageNotice.set(""), { testID: "prompt-notice" });
+
+  toastSignal(() => previewError(), () => previewError.set(""), { tone: "error", testID: "prompt-preview-error" });
+
+  toastSignal(() => promptPresetsError(), () => promptPresetsError.set(""), { tone: "error", testID: "prompt-preset-library-error" });
 
   async function refreshPreview() {
     if (previewLoading()) return;
@@ -489,14 +497,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       testID="prompt-panel"
       maxWidth={920}
       hideHeader={props.embedded}
-      footer={
-        error() || pageNotice() ? (
-          <View class="gap-2">
-            <NoticeBar testID="prompt-error" message={error()} tone="error" />
-            <NoticeBar testID="prompt-notice" message={pageNotice()} />
-          </View>
-        ) : undefined
-      }
     >
       <View testID="prompt-guide" class="px-1">
         <Text class="text-xs text-muted-foreground">
@@ -519,29 +519,17 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               testID="prompt-more"
               accessibilityLabel="更多预设操作"
               disabled={presetImporting() || presetSaving()}
-            >
-              <MenuItem
-                testID="builtin-jailbreak-preset"
-                onSelect={() => void loadBuiltinJailbreak()}
-                class={MENU_ITEM_CLASS}
-              >
-                <Text class="text-sm text-card-foreground">内置破限</Text>
-              </MenuItem>
-              <MenuItem
-                testID="import-prompt-preset"
-                onSelect={() => void importPreset()}
-                class={MENU_ITEM_CLASS}
-              >
-                <Text class="text-sm text-card-foreground">导入预设文件</Text>
-              </MenuItem>
-              <MenuItem
-                testID="import-prompt-preset-url"
-                onSelect={() => void importPresetFromUrl()}
-                class={MENU_ITEM_CLASS}
-              >
-                <Text class="text-sm text-card-foreground">从链接导入</Text>
-              </MenuItem>
-            </MoreMenu>
+              items={[
+                { id: "jailbreak", label: "内置破限", testID: "builtin-jailbreak-preset" },
+                { id: "import", label: "导入预设文件", testID: "import-prompt-preset" },
+                { id: "url", label: "从链接导入", testID: "import-prompt-preset-url" },
+              ]}
+              onSelect={(id) => {
+                if (id === "jailbreak") void loadBuiltinJailbreak();
+                if (id === "import") void importPreset();
+                if (id === "url") void importPresetFromUrl();
+              }}
+            />
           </View>
         }
       >
@@ -563,12 +551,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               : ""}
           </Text>
 
-          <NoticeBar
-            testID="prompt-preset-library-error"
-            message={promptPresetsError()}
-            tone="error"
-          />
-
           <View
             testID="prompt-preset-default-row"
             class={`flex-row items-center gap-3 rounded-xl border px-3 py-2.5 ${
@@ -580,15 +562,17 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             <Text class="flex-1 text-sm font-medium text-card-foreground">
               内置默认
             </Text>
-            <ActionButton
-              testID="prompt-preset-use-default"
-              label={!activePromptPresetId() ? "使用中" : "切回默认"}
-              tone={!activePromptPresetId() ? "primary" : "outline"}
-              disabled={!activePromptPresetId() || presetSaving()}
-              onPress={() =>
-                void activateDefaultPreset("已切换到内置默认分层")
-              }
-            />
+            {activePromptPresetId() ? (
+              <ActionButton
+                testID="prompt-preset-use-default"
+                label="切回默认"
+                tone="outline"
+                disabled={presetSaving()}
+                onPress={() =>
+                  void activateDefaultPreset("已切换到内置默认分层")
+                }
+              />
+            ) : null}
           </View>
 
           {promptPresetsLoading() && promptPresets().length === 0 ? (
@@ -639,46 +623,28 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                         : ""}
                     </Text>
                   </View>
-                  <ActionButton
-                    testID={`prompt-preset-use-${preset().name}`}
-                    label={
-                      activePromptPresetId() === preset().id
-                        ? "使用中"
-                        : "启用"
-                    }
-                    tone={
-                      activePromptPresetId() === preset().id
-                        ? "primary"
-                        : "outline"
-                    }
-                    disabled={
-                      activePromptPresetId() === preset().id ||
-                      presetSaving() ||
-                      presetImporting()
-                    }
-                    onPress={() => void activatePreset(preset())}
-                  />
+                  {activePromptPresetId() !== preset().id ? (
+                    <ActionButton
+                      testID={`prompt-preset-use-${preset().name}`}
+                      label="启用"
+                      tone="outline"
+                      disabled={presetSaving() || presetImporting()}
+                      onPress={() => void activatePreset(preset())}
+                    />
+                  ) : null}
                   <MoreMenu
                     testID={`prompt-preset-more-${preset().name}`}
                     accessibilityLabel={`更多预设操作 ${preset().name}`}
                     disabled={presetSaving() || presetImporting()}
-                  >
-                    <MenuItem
-                      testID={`prompt-preset-duplicate-${preset().name}`}
-                      onSelect={() => void duplicatePreset(preset())}
-                      class={MENU_ITEM_CLASS}
-                    >
-                      <Text class="text-sm text-card-foreground">复制</Text>
-                    </MenuItem>
-                    <MenuItem
-                      testID={`prompt-preset-delete-${preset().name}`}
-                      destructive
-                      onSelect={() => confirmDeletePresetId.set(preset().id)}
-                      class={`${MENU_ITEM_CLASS} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}
-                    >
-                      <Text class="text-sm text-destructive">删除</Text>
-                    </MenuItem>
-                  </MoreMenu>
+                    items={[
+                      { id: "duplicate", label: "复制", testID: `prompt-preset-duplicate-${preset().name}` },
+                      { id: "delete", label: "删除", testID: `prompt-preset-delete-${preset().name}`, destructive: true },
+                    ]}
+                    onSelect={(id) => {
+                      if (id === "duplicate") void duplicatePreset(preset());
+                      if (id === "delete") confirmDeletePresetId.set(preset().id);
+                    }}
+                  />
                 </View>
                 {confirmDeletePresetId() === preset().id ? (
                   <View class="gap-2 rounded-xl border border-destructive bg-card p-2.5">
@@ -917,11 +883,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           ) : null}
         </View>
-        <NoticeBar
-          testID="prompt-preview-error"
-          message={previewError()}
-          tone="error"
-        />
         {preview() ? (
           <View testID="prompt-preview-panel" class="gap-3">
             <View

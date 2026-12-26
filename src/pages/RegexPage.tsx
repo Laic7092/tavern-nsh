@@ -1,4 +1,4 @@
-import { List, Scroll, signal, Text, token, View } from "nsh";
+import { effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   deleteRegexScript,
@@ -18,15 +18,15 @@ import {
   Badge,
   ChoiceGroup,
   compact,
-  DesktopNavHeader,
   EmptyState,
   Field,
   nativeIOSHeader,
   medium,
   nativeSplit,
-  NoticeBar,
   SwitchControl,
 } from "../components/ui";
+import { toastSignal } from "../toast";
+import { librarySubpage } from "../uiState";
 
 function targetLabel(target: RegexTarget): string {
   if (target === "user") return "用户输入";
@@ -60,6 +60,12 @@ export function RegexPage() {
         : [{ kind: "list" }, { kind: "editor" }],
   );
   const sidebarStack = createNavStack(["list"]);
+
+  toastSignal(() => regexNotice(), () => regexNotice.set(""), { testID: "regex-notice" });
+
+  toastSignal(() => regexError(), () => regexError.set(""), { tone: "error", testID: "regex-error" });
+
+  toastSignal(() => previewError(), () => previewError.set(""), { tone: "error", testID: "regex-preview-error" });
 
   function showRoute(route: Route) {
     if (nativeSplit()) {
@@ -201,19 +207,13 @@ export function RegexPage() {
           : { width: compact() ? "100%" : medium() ? 264 : 296 }
       }
     >
-      {nativeSplit() || compact() ? null : (
-        <View class="flex-row items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <View class="flex-1 gap-0.5">
-            <Text class="text-base font-semibold text-card-foreground">
-              正则脚本
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              共 {regexScripts().length} 条
-            </Text>
-          </View>
-          {newButton()}
-        </View>
-      )}
+      <View
+        class={`flex-row items-center justify-end border-b border-border ${
+          compact() ? "px-3 py-2" : "px-4 py-3"
+        }`}
+      >
+        {newButton()}
+      </View>
       <List
         testID="regex-list"
         each={regexScripts()}
@@ -431,13 +431,6 @@ export function RegexPage() {
                     onPress={() => void runPreview()}
                   />
                 </View>
-                {previewError() ? (
-                  <NoticeBar
-                    testID="regex-preview-error"
-                    message={previewError()}
-                    tone="error"
-                  />
-                ) : null}
                 {previewOutput() ? (
                   <View
                     testID="regex-preview-output"
@@ -458,12 +451,6 @@ export function RegexPage() {
 
   const pageBody = (
     <View class="flex-1 flex-col bg-background">
-      {regexNotice() || regexError() ? (
-        <View class="gap-2 px-4 pt-3">
-          <NoticeBar testID="regex-notice" message={regexNotice()} />
-          <NoticeBar testID="regex-error" message={regexError()} tone="error" />
-        </View>
-      ) : null}
       {nativeSplit() ? (
         <SplitView
           testID="regex-split"
@@ -483,10 +470,7 @@ export function RegexPage() {
                 <NavPage
                   testID="regex-sidebar-page"
                   title="正则脚本"
-                  header={
-                    <DesktopNavHeader title="正则脚本" actions={newButton()} />
-                  }
-                  headerRight={newButton()}
+                  headerVisible={false}
                   headerStyle={headerStyle}
                 >
                   {listView}
@@ -509,28 +493,22 @@ export function RegexPage() {
           }
         />
       ) : compact() ? (
-        <NavStack testID="regex-nav" class="flex-1" state={stack}>
+        <NavStack
+          testID="regex-nav"
+          class="flex-1"
+          state={stack}
+          onChange={(event) => {
+            const top = event.routes[event.routes.length - 1];
+            librarySubpage.set(compact() && !!top && top.kind !== "list");
+          }}
+        >
           {(route) =>
             route.kind === "list" ? (
               <NavPage
                 testID="regex-list-page"
                 title="正则脚本"
+                headerVisible={false}
                 headerStyle={headerStyle}
-                headerRight={nativeIOSHeader() ? undefined : newButton()}
-                ios={
-                  nativeIOSHeader()
-                    ? {
-                        headerRightItems: [
-                          {
-                            key: "regex-new",
-                            symbol: "plus",
-                            label: "新建正则脚本",
-                            onPress: beginNew,
-                          },
-                        ],
-                      }
-                    : undefined
-                }
               >
                 {listView}
               </NavPage>
@@ -538,6 +516,7 @@ export function RegexPage() {
               <NavPage
                 testID="regex-editor-page"
                 title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
+                hidesBottomBarWhenPushed
                 headerStyle={headerStyle}
                 ios={
                   nativeIOSHeader()

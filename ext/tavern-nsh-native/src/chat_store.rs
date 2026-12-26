@@ -204,6 +204,48 @@ pub async fn read_chat(state: &AppState, character: &str, file: &str) -> Result<
         .map_err(|error| error.to_string())
 }
 
+fn stable_chat_session_hash(character: &str, file: &str) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in character
+        .as_bytes()
+        .iter()
+        .chain(b"\0")
+        .chain(file.as_bytes())
+    {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Stable cache/session identity for one chat branch. New chats persist this in
+/// `chat_metadata.tavern_nsh.id`; legacy/imported files fall back to their hash
+/// or a deterministic character+file id so every conversation keeps its own cache.
+pub async fn chat_session_id(
+    state: &AppState,
+    character: &str,
+    file: &str,
+) -> Result<String, String> {
+    let path = chat_file_path(&state.root, character, file)?;
+    let lines = read_chat_lines(&path).await?;
+    if let Some(first) = lines.first()
+        && let Ok(header) = serde_json::from_str::<Value>(first)
+    {
+        let identity = chat_identity_from_header(&header);
+        if let Some(id) = identity.id.filter(|id| !id.trim().is_empty()) {
+            return Ok(id);
+        }
+        if let Some(hash) = header
+            .get("chat_metadata")
+            .and_then(|metadata| metadata.get("chat_id_hash"))
+            .and_then(Value::as_u64)
+        {
+            return Ok(fresh_chat_id(hash));
+        }
+    }
+    Ok(fresh_chat_id(stable_chat_session_hash(character, file)))
+}
+
 async fn unique_chat_name(state: &AppState, character: &str, base: &str) -> Result<String, String> {
     let stem = base
         .trim()
@@ -281,12 +323,30 @@ pub async fn create_chat(
     read_chat(state, &character_name, &file).await
 }
 
+pub(crate) fn set_generation_action(message: &mut Value, action: Option<&str>) {
+    let Some(action) = action.map(str::trim).filter(|value| !value.is_empty()) else {
+        return;
+    };
+    let Some(object) = message.as_object_mut() else {
+        return;
+    };
+    let extra = object.entry("extra").or_insert_with(|| json!({}));
+    if !extra.is_object() {
+        *extra = json!({});
+    }
+    extra
+        .as_object_mut()
+        .expect("extra object")
+        .insert("generation_action".to_string(), json!(action));
+}
+
 pub async fn add_message(
     state: &AppState,
     character: &str,
     file: &str,
     is_user: bool,
     content: &str,
+    generation_action: Option<&str>,
 ) -> Result<Value, String> {
     let path = chat_file_path(&state.root, character, file)?;
     let lines = read_chat_lines(&path).await?;
@@ -309,7 +369,7 @@ pub async fn add_message(
             .map(|character| character.name)
             .unwrap_or_else(|_| character.to_string())
     };
-    let message = json!({
+    let mut message = json!({
         "name": character_name,
         "is_user": is_user,
         "is_system": false,
@@ -317,6 +377,7 @@ pub async fn add_message(
         "mes": content,
         "extra": {}
     });
+    set_generation_action(&mut message, generation_action);
     let mut lines = lines;
     lines.push(serde_json::to_string(&message).map_err(|error| error.to_string())?);
     write_chat_lines(&path, &lines).await?;

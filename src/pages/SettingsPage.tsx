@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   config,
@@ -6,8 +6,7 @@ import {
   loadProviderCatalog,
   messageOf,
   notice,
-  saveOptions,
-  saveProviderConfig,
+  saveModelSettings,
   settingsError,
   settingsSection,
   testProviderConnection,
@@ -26,13 +25,13 @@ import {
   Field,
   nativeIOSHeader,
   ChoiceGroup,
-  NoticeBar,
   PageScaffold,
   SaveBar,
   SectionCard,
   SectionTabs,
 } from "../components/ui";
 import { BackupPage } from "./BackupPage";
+import { dismissToastByTestID, toastSignal } from "../toast";
 
 const EMPTY_PROVIDER: ProviderCatalogEntry = {
   id: "custom",
@@ -71,8 +70,15 @@ function numberText(value: number | null): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+function syncIfChanged<T>(
+  target: { (): T; set(value: T): void },
+  next: T,
+) {
+  if (!Object.is(target(), next)) target.set(next);
+}
+
 export function SettingsPage() {
-  const initial = config();
+  const initial = untracked(() => config());
   const provider = signal(initial.provider || "custom");
   const apiFormat = signal(initial.api_format || "openai_compat");
   const baseUrl = signal(initial.base_url || "");
@@ -111,6 +117,16 @@ export function SettingsPage() {
   const providerQuery = signal("");
   const modelPickerOpen = signal(false);
   const modelQuery = signal("");
+
+  toastSignal(() => settingsError(), () => settingsError.set(""), { tone: "error", testID: "settings-error" });
+
+  toastSignal(() => notice(), () => notice.set(""), { testID: "settings-notice" });
+
+  toastSignal(() => probeNotice(), () => probeNotice.set(""), { testID: "settings-connection-notice" });
+
+  toastSignal(() => probeError(), () => probeError.set(""), { tone: "error", testID: "settings-connection-error" });
+
+  toastSignal(() => modelsError(), () => modelsError.set(""), { tone: "error", testID: "settings-models-error" });
 
   async function initializeProviderCatalog() {
     try {
@@ -233,6 +249,9 @@ export function SettingsPage() {
 
   async function probe(mode: "test" | "fetch") {
     if (probing()) return;
+    dismissToastByTestID("settings-connection-error");
+    dismissToastByTestID("settings-connection-notice");
+    dismissToastByTestID("settings-models-error");
     try {
       probing.set(true);
       settingsError.set("");
@@ -246,6 +265,7 @@ export function SettingsPage() {
           : await listProviderModels(probeRequest());
       const found = result.models ?? [];
       models.set(found);
+      probing.set(false);
       if (mode === "test") {
         probeNotice.set(
           `连接成功：${providerMeta().name} 可用模型 ${result.count} 个`,
@@ -256,6 +276,7 @@ export function SettingsPage() {
     } catch (error) {
       const prefix = mode === "test" ? "连接测试失败" : "拉取模型失败";
       const message = `${prefix}：${messageOf(error)}`;
+      probing.set(false);
       if (mode === "test") {
         probeError.set(message);
       } else {
@@ -268,16 +289,16 @@ export function SettingsPage() {
 
   async function save() {
     if (saving()) return;
+    const submittedKey = apiKey();
     try {
       saving.set(true);
       settingsError.set("");
-      notice.set("");
-      const providerUpdated = await saveProviderConfig({
+      const updated = await saveModelSettings({
         provider: provider(),
         api_format: apiFormat(),
         base_url: baseUrl(),
         model: model(),
-        api_key: apiKey(),
+        api_key: submittedKey,
         top_k: topK().trim() === "" ? null : topK().trim(),
         reasoning_effort:
           reasoningEffort().trim() === "" ? null : reasoningEffort().trim(),
@@ -286,8 +307,6 @@ export function SettingsPage() {
         custom_headers: customHeaders(),
         extra_body: extraBody().trim() === "" ? null : extraBody(),
         prompt_cache_ttl: cacheTtl(),
-      });
-      const updated = await saveOptions({
         context_window:
           contextWindow().trim() === "" ? null : contextWindow().trim(),
         temperature: temperature(),
@@ -296,35 +315,31 @@ export function SettingsPage() {
         frequency_penalty: frequencyPenalty(),
         presence_penalty: presencePenalty(),
       });
-      apiKey.set("");
-      provider.set(providerUpdated.provider || provider());
-      apiFormat.set(providerUpdated.api_format || apiFormat());
-      baseUrl.set(providerUpdated.base_url || baseUrl());
-      model.set(providerUpdated.model || model());
-      topK.set(numberText(providerUpdated.top_k));
-      reasoningEffort.set(providerUpdated.reasoning_effort ?? "");
-      includeReasoning.set(
-        providerUpdated.include_reasoning === true
+      // Clear the key only if the user did not type a new one while saving.
+      if (apiKey() === submittedKey) apiKey.set("");
+      // Apply only canonical values that actually differ. Rebuilding the whole
+      // form (including headers/models/probe state) caused visible redraws.
+      syncIfChanged(provider, updated.provider || provider());
+      syncIfChanged(apiFormat, updated.api_format || apiFormat());
+      syncIfChanged(baseUrl, updated.base_url || baseUrl());
+      syncIfChanged(model, updated.model || model());
+      syncIfChanged(topK, numberText(updated.top_k));
+      syncIfChanged(reasoningEffort, updated.reasoning_effort ?? "");
+      syncIfChanged(
+        includeReasoning,
+        updated.include_reasoning === true
           ? "on"
-          : providerUpdated.include_reasoning === false
+          : updated.include_reasoning === false
             ? "off"
             : "default",
       );
-      cacheTtl.set(providerUpdated.prompt_cache_ttl || cacheTtl());
-      customHeaders.set(providerUpdated.custom_headers ?? []);
-      extraBody.set(
-        providerUpdated.extra_body
-          ? JSON.stringify(providerUpdated.extra_body, null, 2)
-          : "",
-      );
-      contextWindow.set(numberText(updated.context_window ?? null));
-      temperature.set(numberText(updated.temperature));
-      maxTokens.set(numberText(updated.max_tokens));
-      topP.set(numberText(updated.top_p));
-      frequencyPenalty.set(numberText(updated.frequency_penalty));
-      presencePenalty.set(numberText(updated.presence_penalty));
-      models.set([]);
-      resetProbe();
+      syncIfChanged(cacheTtl, updated.prompt_cache_ttl || cacheTtl());
+      syncIfChanged(contextWindow, numberText(updated.context_window ?? null));
+      syncIfChanged(temperature, numberText(updated.temperature));
+      syncIfChanged(maxTokens, numberText(updated.max_tokens));
+      syncIfChanged(topP, numberText(updated.top_p));
+      syncIfChanged(frequencyPenalty, numberText(updated.frequency_penalty));
+      syncIfChanged(presencePenalty, numberText(updated.presence_penalty));
       notice.set("设置已保存");
     } catch (error) {
       settingsError.set(`保存失败：${messageOf(error)}`);
@@ -347,22 +362,13 @@ export function SettingsPage() {
     <View class="flex-1">
     <PageScaffold
       title="设置"
-      description="配置模型服务与默认生成参数，以及本地数据备份。用户人设和提示词预设属于内容资产，放在「库」中管理。"
       testID="settings-panel"
       hideHeader={compact()}
       maxWidth={860}
       footer={
         settingsSection() === "model" && !nativeIOSHeader() ? (
           <SaveBar>
-            <View class="flex-1 gap-2" style={{ minWidth: 180 }}>
-              <NoticeBar
-                testID="settings-error"
-                message={settingsError()}
-                tone="error"
-              />
-              <NoticeBar testID="settings-notice" message={notice()} />
-
-            </View>
+            <View class="flex-1" />
             <ActionButton
               testID="save-settings"
               label={saving() ? "保存中…" : "保存设置"}
@@ -390,19 +396,8 @@ export function SettingsPage() {
         <BackupPage embedded />
       ) : (
         <>
-          {nativeIOSHeader() ? (
-            <View class="gap-2">
-              <NoticeBar
-                testID="settings-error"
-                message={settingsError()}
-                tone="error"
-              />
-              <NoticeBar testID="settings-notice" message={notice()} />
-            </View>
-          ) : null}
           <SectionCard
             title="模型服务"
-            description="连接模型接口：先选服务商，再填写模型与 API Key。固定服务商使用内置端点，自定义接口可指定 API 格式。"
           >
             <View class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-2.5">
               <View
@@ -459,11 +454,7 @@ export function SettingsPage() {
                   ? "https://api.deepseek.com/v1"
                   : providerMeta().base_url
               }
-              hint={
-                provider() === "custom"
-                  ? "请求地址会拼接对应 API 格式路径，请包含版本路径"
-                  : `使用内置端点 ${providerMeta().base_url}`
-              }
+              readOnly={provider() !== "custom"}
               onChange={(value) => baseUrl.set(value)}
             />
             <View class="flex-row items-end gap-2">
@@ -494,11 +485,6 @@ export function SettingsPage() {
               value={apiKey()}
               masked
               placeholder={config().has_key ? "已保存，留空保持原 Key" : "sk-…"}
-              hint={
-                config().has_key
-                  ? "已保存当前 Provider 的 API Key，留空则不修改"
-                  : "本地自定义免鉴权接口可留空"
-              }
               onChange={(value) => apiKey.set(value)}
             />
 
@@ -518,27 +504,10 @@ export function SettingsPage() {
               />
             </View>
 
-            <NoticeBar
-              testID="settings-connection-notice"
-              message={probeNotice()}
-            />
-            <NoticeBar
-              testID="settings-connection-error"
-              message={probeError()}
-              tone="error"
-            />
-            <NoticeBar
-              testID="settings-models-error"
-              message={modelsError()}
-              tone="error"
-            />
-
-
           </SectionCard>
 
           <CollapsibleCard
             title="高级：Provider 参数"
-            description="推理强度、top_k、思考输出与 Claude 显式缓存断点。留空或选择自动时使用 Provider 默认行为。"
             toggleTestID="toggle-settings-provider"
           >
             <View class={compact() ? "gap-4" : "flex-row gap-4"}>
@@ -548,7 +517,6 @@ export function SettingsPage() {
                   testID="settings-top-k"
                   value={topK()}
                   placeholder="接口默认，例如 40"
-                  hint="Claude、Gemini 与部分兼容接口支持，0 表示默认"
                   onChange={(value) => topK.set(value)}
                 />
               </View>
@@ -558,7 +526,6 @@ export function SettingsPage() {
                   testID="settings-reasoning-effort"
                   value={reasoningEffort()}
                   placeholder="auto / low / medium / high / max"
-                  hint="支持 none、minimal、low、medium、high、xhigh、max"
                   onChange={(value) => reasoningEffort.set(value)}
                 />
               </View>
@@ -643,11 +610,6 @@ export function SettingsPage() {
                   onPress={addHeader}
                 />
               </View>
-              {customHeaders().length === 0 ? (
-                <Text class="text-xs text-muted-foreground">
-                  未设置；同名请求头会覆盖内置请求头
-                </Text>
-              ) : null}
               <Each of={customHeaders()} key="index">
                 {(entry, index) => (
                   <View
@@ -709,14 +671,12 @@ export function SettingsPage() {
 
           <SectionCard
             title="生成默认"
-            description="控制每次回复的上下文窗口、随机性与最大输出；留空表示使用接口默认值。对所有角色与提示词预设生效。"
           >
             <Field
               label="上下文窗口 context_window"
               testID="generation-context-window"
               value={contextWindow()}
               placeholder="接口默认，例如 8192"
-              hint="留空使用默认 8192；超出预算时会自动截断较早历史"
               onChange={(value) => contextWindow.set(value)}
             />
             <View class={compact() ? "gap-4" : "flex-row gap-4"}>
@@ -726,7 +686,6 @@ export function SettingsPage() {
                   testID="generation-temperature"
                   value={temperature()}
                   placeholder="接口默认"
-                  hint="越高回复越随机，常见 0.8–1.0"
                   onChange={(value) => temperature.set(value)}
                 />
               </View>
@@ -736,7 +695,6 @@ export function SettingsPage() {
                   testID="generation-top-p"
                   value={topP()}
                   placeholder="接口默认"
-                  hint="核采样范围，常见 0.9–1.0"
                   onChange={(value) => topP.set(value)}
                 />
               </View>
@@ -746,7 +704,6 @@ export function SettingsPage() {
                   testID="generation-max-tokens"
                   value={maxTokens()}
                   placeholder="接口默认"
-                  hint="单次回复最大长度"
                   onChange={(value) => maxTokens.set(value)}
                 />
               </View>

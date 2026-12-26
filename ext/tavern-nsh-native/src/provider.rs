@@ -173,12 +173,34 @@ pub struct ProviderRequest {
     pub body: Value,
 }
 
+fn resolve_header_value(value: &str, session_id: Option<&str>) -> String {
+    let Some(session) = session_id.map(str::trim).filter(|value| !value.is_empty()) else {
+        return value.to_string();
+    };
+    value
+        .replace("{{session_id}}", session)
+        .replace("${session_id}", session)
+        .replace("{session_id}", session)
+}
+
 fn apply_custom_headers(
     headers: &mut Vec<(String, String)>,
     custom: &[CustomHeaderEntry],
+    session_id: Option<&str>,
+    bind_opencode_session: bool,
 ) -> Result<(), String> {
     for entry in custom {
-        let (name, value) = validate_custom_header(entry)?;
+        let (name, raw_value) = validate_custom_header(entry)?;
+        let mut value = resolve_header_value(&raw_value, session_id);
+        if bind_opencode_session
+            && name.eq_ignore_ascii_case("x-opencode-session")
+            && let Some(session) = session_id.map(str::trim).filter(|value| !value.is_empty())
+            && !raw_value.contains("session_id")
+        {
+            // A fixed value pins every chat to the same cache session; OpenCode Go's
+            // session header must identify the current chat instead.
+            value = session.to_string();
+        }
         if let Some(existing) = headers
             .iter_mut()
             .find(|(current, _)| current.eq_ignore_ascii_case(&name))
@@ -445,7 +467,17 @@ pub fn build_wire_request(
     api_key: &str,
     messages: &[Value],
 ) -> Result<ProviderRequest, String> {
+    build_wire_request_with_session(config, api_key, messages, None)
+}
+
+pub fn build_wire_request_with_session(
+    config: &LlmConfig,
+    api_key: &str,
+    messages: &[Value],
+    session_id: Option<&str>,
+) -> Result<ProviderRequest, String> {
     let format = format_for(config)?;
+    let provider = normalize_provider(&config.provider)?;
     let base = effective_base_url(config)?;
     let model = config.model.trim();
     if model.is_empty() {
@@ -455,6 +487,11 @@ pub fn build_wire_request(
         ("content-type".to_string(), "application/json".to_string()),
         ("accept".to_string(), "text/event-stream".to_string()),
     ];
+    if provider == "opencode-go"
+        && let Some(session) = session_id.map(str::trim).filter(|value| !value.is_empty())
+    {
+        headers.push(("x-opencode-session".to_string(), session.to_string()));
+    }
     let (url, include_path, endpoint_path, mut body) = match format {
         "openai_compat" => {
             if !api_key.trim().is_empty() {
@@ -517,7 +554,12 @@ pub fn build_wire_request(
         other => return Err(format!("不支持的 API 格式：{other}")),
     };
     apply_extra_body(&mut body, config.extra_body.as_ref())?;
-    apply_custom_headers(&mut headers, &config.custom_headers)?;
+    apply_custom_headers(
+        &mut headers,
+        &config.custom_headers,
+        session_id,
+        provider == "opencode-go",
+    )?;
     Ok(ProviderRequest {
         include_path,
         endpoint_path,
@@ -655,10 +697,11 @@ pub async fn stream_completion(
     config: &LlmConfig,
     api_key: &str,
     messages: &[Value],
+    session_id: Option<&str>,
     cancel: Arc<AtomicBool>,
     mut on_delta: impl FnMut(&str),
 ) -> Result<StreamOutcome, String> {
-    let request = build_wire_request(config, api_key, messages)?;
+    let request = build_wire_request_with_session(config, api_key, messages, session_id)?;
     let client = reqwest::Client::builder()
         .user_agent("TavernNSH/0.1")
         .connect_timeout(std::time::Duration::from_secs(30))
@@ -799,7 +842,7 @@ pub async fn fetch_models(
             format!("{base}/models")
         }
     };
-    apply_custom_headers(&mut headers, custom_headers)?;
+    apply_custom_headers(&mut headers, custom_headers, None, false)?;
     let mut request = client.get(url);
     for (name, value) in &headers {
         request = request.header(name, value);

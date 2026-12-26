@@ -1,4 +1,4 @@
-import { computed, List, Scroll, Text, token, View } from "nsh";
+import { computed, effect, List, Scroll, Text, token, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   openSearchResult,
@@ -11,7 +11,8 @@ import {
   searchResults,
   type SearchKind,
 } from "../search";
-import { ActionButton, compact, NoticeBar, SectionTabs } from "../components/ui";
+import { ActionButton, compact, SectionTabs } from "../components/ui";
+import { toastSignal } from "../toast";
 
 const FILTERS: { id: "all" | SearchKind; label: string }[] = [
   { id: "all", label: "全部" },
@@ -22,6 +23,8 @@ const FILTERS: { id: "all" | SearchKind; label: string }[] = [
 ];
 
 export function SearchPage(props: { onClose?: () => void } = {}) {
+  toastSignal(() => searchError(), () => searchError.set(""), { tone: "error", testID: "search-error" });
+
   const filteredResults = computed(() => {
     const filter = searchKindFilter();
     const list = searchResults();
@@ -95,9 +98,6 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
             </Text>
           ) : null}
         </View>
-        {searchError() ? (
-          <NoticeBar testID="search-error" message={searchError()} tone="error" />
-        ) : null}
       </View>
 
       <List

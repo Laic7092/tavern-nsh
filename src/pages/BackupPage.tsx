@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { effect, Text, View } from "nsh";
 import { MenuItem } from "nsh/base";
 import {
   backupBusy,
@@ -16,9 +16,9 @@ import {
   compact,
   MENU_ITEM_CLASS,
   MoreMenu,
-  NoticeBar,
   PageScaffold,
 } from "../components/ui";
+import { toastSignal } from "../toast";
 
 function formatTime(millis: number): string {
   if (!millis) return "";
@@ -36,6 +36,10 @@ function formatBytes(bytes: number): string {
 }
 
 function BackupContent() {
+  toastSignal(() => backupError(), () => backupError.set(""), { tone: "error", testID: "backup-error" });
+
+  toastSignal(() => backupNotice(), () => backupNotice.set(""), { testID: "backup-notice" });
+
   return (
     <View class="gap-3">
       <View class="overflow-hidden rounded-2xl border border-border bg-card">
@@ -103,15 +107,11 @@ function BackupContent() {
                 testID="backup-more"
                 accessibilityLabel="更多备份操作"
                 disabled={backupBusy()}
-              >
-                <MenuItem
-                  testID="backup-import-url"
-                  onSelect={() => void importBackupFromUrl()}
-                  class={MENU_ITEM_CLASS}
-                >
-                  <Text class="text-sm text-card-foreground">从链接导入</Text>
-                </MenuItem>
-              </MoreMenu>
+                items={[
+                  { id: "url", label: "从链接导入", testID: "backup-import-url" },
+                ]}
+                onSelect={() => void importBackupFromUrl()}
+              />
             </View>
           </View>
           {backupImported() ? (
@@ -145,8 +145,6 @@ function BackupContent() {
         </View>
       </View>
 
-      <NoticeBar testID="backup-error" message={backupError()} tone="error" />
-      <NoticeBar testID="backup-notice" message={backupNotice()} />
     </View>
   );
 }

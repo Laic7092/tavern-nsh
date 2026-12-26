@@ -72,6 +72,8 @@ enum GenerationTarget {
     Swipe { message_index: usize },
     /// Appends generated text to an existing message (continue).
     Continue { message_index: usize },
+    /// Returns generated user text to the input draft without saving a message.
+    Draft,
 }
 
 fn kernel_slot() -> &'static AsyncMutex<Option<Arc<AppState>>> {
@@ -221,15 +223,11 @@ async fn build_config_view(state: &AppState, config: LlmConfig) -> Result<LlmCon
     state.build_config_view(config).await
 }
 
-async fn save_provider_config_impl(
+async fn apply_provider_config_patch(
     state: &AppState,
-    config_json: &str,
-) -> Result<LlmConfigView, String> {
-    let patch: Value = serde_json::from_str(config_json).map_err(|error| error.to_string())?;
-    let source = patch
-        .as_object()
-        .ok_or_else(|| "设置数据无效".to_string())?;
-    let mut config = state.read_config().await;
+    config: &mut LlmConfig,
+    source: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
     config.provider = normalize_provider(&config.provider)
         .unwrap_or_else(|_| "custom".to_string());
     config.api_format = normalize_api_format(&config.api_format)
@@ -325,6 +323,103 @@ async fn save_provider_config_impl(
             .ok_or_else(|| "prompt_cache_ttl 需要是字符串".to_string())?;
         config.prompt_cache_ttl = normalize_cache_ttl(ttl)?.to_string();
     }
+    Ok(())
+}
+
+fn apply_options_patch(
+    config: &mut LlmConfig,
+    source: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
+    if let Some(value) = source.get("user_name") {
+        let user_name = value
+            .as_str()
+            .ok_or_else(|| "user_name 需要是字符串".to_string())?
+            .trim();
+        config.user_name = if user_name.is_empty() {
+            "User".to_string()
+        } else {
+            user_name.to_string()
+        };
+    }
+    if let Some(value) = source.get("persona") {
+        config.persona = value
+            .as_str()
+            .ok_or_else(|| "persona 需要是字符串".to_string())?
+            .trim()
+            .to_string();
+    }
+    if let Some(value) = source.get("temperature") {
+        config.temperature = parse_optional_number(value, "temperature", 0.0, 2.0)?;
+    }
+    if let Some(value) = source.get("max_tokens") {
+        config.max_tokens = parse_optional_max_tokens(value)?;
+    }
+    if let Some(value) = source.get("top_p") {
+        config.top_p = parse_optional_number(value, "top_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("frequency_penalty") {
+        config.frequency_penalty =
+            parse_optional_number(value, "frequency_penalty", -2.0, 2.0)?;
+    }
+    if let Some(value) = source.get("presence_penalty") {
+        config.presence_penalty =
+            parse_optional_number(value, "presence_penalty", -2.0, 2.0)?;
+    }
+    if let Some(value) = source.get("top_k") {
+        config.top_k = parse_optional_u32(value, "top_k", 0, 500)?;
+    }
+    if let Some(value) = source.get("reasoning_effort") {
+        config.reasoning_effort = parse_optional_reasoning_effort(value)?;
+    }
+    if let Some(value) = source.get("include_reasoning") {
+        config.include_reasoning = parse_optional_bool(value, "include_reasoning")?;
+    }
+    if let Some(value) = source.get("prompt_cache_ttl") {
+        let ttl = value
+            .as_str()
+            .ok_or_else(|| "prompt_cache_ttl 需要是字符串".to_string())?;
+        config.prompt_cache_ttl = normalize_cache_ttl(ttl)?.to_string();
+    }
+    if let Some(value) = source.get("active_world_books") {
+        config.active_world_books = parse_world_book_list(value)?;
+    }
+    if let Some(value) = source
+        .get("world_info")
+        .or_else(|| source.get("world_info_settings"))
+    {
+        config.world_info.apply_patch(value)?;
+    }
+    if let Some(value) = source.get("context_window") {
+        config.context_window = if value.is_null() {
+            None
+        } else {
+            let parsed = value
+                .as_u64()
+                .or_else(|| {
+                    value
+                        .as_str()
+                        .and_then(|text| text.trim().parse::<u64>().ok())
+                })
+                .ok_or_else(|| "context_window 需要是正整数".to_string())?;
+            if !(256..=1_000_000).contains(&parsed) {
+                return Err("context_window 超出范围".to_string());
+            }
+            Some(parsed as u32)
+        };
+    }
+    Ok(())
+}
+
+async fn save_provider_config_impl(
+    state: &AppState,
+    config_json: &str,
+) -> Result<LlmConfigView, String> {
+    let patch: Value = serde_json::from_str(config_json).map_err(|error| error.to_string())?;
+    let source = patch
+        .as_object()
+        .ok_or_else(|| "设置数据无效".to_string())?;
+    let mut config = state.read_config().await;
+    apply_provider_config_patch(state, &mut config, source).await?;
     state.write_config(&config).await?;
     build_config_view(state, config).await
 }
@@ -412,17 +507,29 @@ async fn commit_generated_reply(
     file: &str,
     target: &GenerationTarget,
     text: &str,
+    generation_action: Option<&str>,
 ) -> Result<String, String> {
     let script_target = match target {
-        GenerationTarget::Append { is_user: true } => "user",
+        GenerationTarget::Append { is_user: true } | GenerationTarget::Draft => "user",
         _ => "ai",
     };
     let text = regex_scripts::apply_for_target(&state.root, text, script_target).await;
     let text = text.as_str();
     match target {
+        GenerationTarget::Draft => {
+            let chat = chat_store::read_chat_value(state, character, file).await?;
+            serde_json::to_string(&chat).map_err(|error| error.to_string())
+        }
         GenerationTarget::Append { is_user } => {
-            let chat =
-                chat_store::add_message(state, character, file, *is_user, text).await?;
+            let chat = chat_store::add_message(
+                state,
+                character,
+                file,
+                *is_user,
+                text,
+                generation_action,
+            )
+            .await?;
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
         GenerationTarget::Swipe { message_index } => {
@@ -451,6 +558,7 @@ async fn commit_generated_reply(
             let mut message: Value =
                 serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
             append_to_message_content(&mut message, text)?;
+            chat_store::set_generation_action(&mut message, generation_action);
             lines[line_index] =
                 serde_json::to_string(&message).map_err(|error| error.to_string())?;
             write_chat_lines(&path, &lines).await?;
@@ -469,6 +577,7 @@ async fn start_generation(
     config: LlmConfig,
     target: GenerationTarget,
     tail_instruction: Option<String>,
+    generation_action: Option<String>,
 ) -> Result<String, String> {
     let assembly = assemble_for_history(&state, &config, &character_dto, &history).await;
     let api_key = state
@@ -483,7 +592,13 @@ async fn start_generation(
         // stable prefix, so cached prefixes remain untouched.
         wire_messages.push(json!({ "role": "system", "content": instruction }));
     }
-    let _request = provider::build_wire_request(&config, &api_key, &wire_messages)?;
+    let session_id = chat_store::chat_session_id(&state, &character, &file).await?;
+    let _request = provider::build_wire_request_with_session(
+        &config,
+        &api_key,
+        &wire_messages,
+        Some(&session_id),
+    )?;
     let stream_id = format!("nsh-{}", next_id());
     {
         let mut map = generation_map()
@@ -508,13 +623,19 @@ async fn start_generation(
     let spawn_stream_id = stream_id.clone();
     tokio::spawn(async move {
         let messages = wire_messages;
-        let outcome =
-            provider::stream_completion(&config, &api_key, &messages, cancel.clone(), |delta| {
+        let outcome = provider::stream_completion(
+            &config,
+            &api_key,
+            &messages,
+            Some(&session_id),
+            cancel.clone(),
+            |delta| {
                 update_generation(&driver_stream_id, |snapshot| {
                     snapshot.text.push_str(delta);
                 });
-            })
-            .await;
+            },
+        )
+        .await;
         generation_cancel_map()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -530,8 +651,15 @@ async fn start_generation(
                         None,
                     );
                 } else {
-                    match commit_generated_reply(&state, &character, &file, &target, &outcome.text)
-                        .await
+                    match commit_generated_reply(
+                        &state,
+                        &character,
+                        &file,
+                        &target,
+                        &outcome.text,
+                        generation_action.as_deref(),
+                    )
+                    .await
                     {
                         Ok(chat) => finish_generation(
                             &spawn_stream_id,
@@ -555,7 +683,14 @@ async fn start_generation(
                 None,
             ),
             Ok(outcome) => {
-                match commit_generated_reply(&state, &character, &file, &target, &outcome.text)
+                match commit_generated_reply(
+                        &state,
+                        &character,
+                        &file,
+                        &target,
+                        &outcome.text,
+                        generation_action.as_deref(),
+                    )
                     .await
                 {
                     Ok(chat) => finish_generation(&spawn_stream_id, "done", None, Some(chat)),
@@ -888,6 +1023,20 @@ impl Tavern {
         serde_json::to_string(&view).map_err(|error| error.to_string())
     }
 
+    pub async fn save_model_settings(patch_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let patch: Value = serde_json::from_str(&patch_json).map_err(|error| error.to_string())?;
+        let source = patch
+            .as_object()
+            .ok_or_else(|| "设置数据无效".to_string())?;
+        let mut config = kernel.read_config().await;
+        apply_provider_config_patch(&kernel, &mut config, source).await?;
+        apply_options_patch(&mut config, source)?;
+        kernel.write_config(&config).await?;
+        let view = build_config_view(&kernel, config).await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
     pub async fn list_provider_models(config_json: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         let models = probe_provider_models(&kernel, &config_json).await?;
@@ -916,82 +1065,7 @@ impl Tavern {
             .as_object()
             .ok_or_else(|| "设置数据无效".to_string())?;
         let mut config = kernel.read_config().await;
-        if let Some(value) = source.get("user_name") {
-            let user_name = value
-                .as_str()
-                .ok_or_else(|| "user_name 需要是字符串".to_string())?
-                .trim();
-            config.user_name = if user_name.is_empty() {
-                "User".to_string()
-            } else {
-                user_name.to_string()
-            };
-        }
-        if let Some(value) = source.get("persona") {
-            config.persona = value
-                .as_str()
-                .ok_or_else(|| "persona 需要是字符串".to_string())?
-                .trim()
-                .to_string();
-        }
-        if let Some(value) = source.get("temperature") {
-            config.temperature = parse_optional_number(value, "temperature", 0.0, 2.0)?;
-        }
-        if let Some(value) = source.get("max_tokens") {
-            config.max_tokens = parse_optional_max_tokens(value)?;
-        }
-        if let Some(value) = source.get("top_p") {
-            config.top_p = parse_optional_number(value, "top_p", 0.0, 1.0)?;
-        }
-        if let Some(value) = source.get("frequency_penalty") {
-            config.frequency_penalty =
-                parse_optional_number(value, "frequency_penalty", -2.0, 2.0)?;
-        }
-        if let Some(value) = source.get("presence_penalty") {
-            config.presence_penalty = parse_optional_number(value, "presence_penalty", -2.0, 2.0)?;
-        }
-        if let Some(value) = source.get("top_k") {
-            config.top_k = parse_optional_u32(value, "top_k", 0, 500)?;
-        }
-        if let Some(value) = source.get("reasoning_effort") {
-            config.reasoning_effort = parse_optional_reasoning_effort(value)?;
-        }
-        if let Some(value) = source.get("include_reasoning") {
-            config.include_reasoning = parse_optional_bool(value, "include_reasoning")?;
-        }
-        if let Some(value) = source.get("prompt_cache_ttl") {
-            let ttl = value
-                .as_str()
-                .ok_or_else(|| "prompt_cache_ttl 需要是字符串".to_string())?;
-            config.prompt_cache_ttl = normalize_cache_ttl(ttl)?.to_string();
-        }
-        if let Some(value) = source.get("active_world_books") {
-            config.active_world_books = parse_world_book_list(value)?;
-        }
-        if let Some(value) = source
-            .get("world_info")
-            .or_else(|| source.get("world_info_settings"))
-        {
-            config.world_info.apply_patch(value)?;
-        }
-        if let Some(value) = source.get("context_window") {
-            config.context_window = if value.is_null() {
-                None
-            } else {
-                let parsed = value
-                    .as_u64()
-                    .or_else(|| {
-                        value
-                            .as_str()
-                            .and_then(|text| text.trim().parse::<u64>().ok())
-                    })
-                    .ok_or_else(|| "context_window 需要是正整数".to_string())?;
-                if !(256..=1_000_000).contains(&parsed) {
-                    return Err("context_window 超出范围".to_string());
-                }
-                Some(parsed as u32)
-            };
-        }
+        apply_options_patch(&mut config, source)?;
         kernel.write_config(&config).await?;
         let view = build_config_view(&kernel, config).await?;
         serde_json::to_string(&view).map_err(|error| error.to_string())
@@ -1097,7 +1171,7 @@ impl Tavern {
             return Err("请先在设置中配置模型接口".to_string());
         }
         let character_dto = kernel.get_character(&character).await?;
-        let chat = chat_store::add_message(&kernel, &character, &file, true, text).await?;
+        let chat = chat_store::add_message(&kernel, &character, &file, true, text, None).await?;
         let history = chat_store::messages_from_chat_value(&chat);
         start_generation(
             kernel,
@@ -1107,6 +1181,7 @@ impl Tavern {
             history,
             config,
             GenerationTarget::Append { is_user: false },
+            None,
             None,
         )
         .await
@@ -1145,6 +1220,7 @@ impl Tavern {
             config,
             target,
             None,
+            None,
         )
         .await
     }
@@ -1178,6 +1254,7 @@ impl Tavern {
             config,
             target,
             tail,
+            Some("continue".to_string()),
         )
         .await
     }
@@ -1202,8 +1279,9 @@ impl Tavern {
             character_dto,
             messages,
             config,
-            GenerationTarget::Append { is_user: true },
+            GenerationTarget::Draft,
             tail,
+            Some("impersonate".to_string()),
         )
         .await
     }
@@ -1215,7 +1293,8 @@ impl Tavern {
             return Err("请先在设置中配置模型接口".to_string());
         }
         let character_dto = kernel.get_character(&character).await?;
-        let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
+        let chat =
+            chat_store::add_message(&kernel, &character, &file, true, "（旁白推进）", None).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
         let user_name = config.effective_user_name();
         let tail = Some(format!(
@@ -1230,6 +1309,7 @@ impl Tavern {
             config,
             GenerationTarget::Append { is_user: false },
             tail,
+            Some("nudge".to_string()),
         )
         .await
     }
@@ -2269,6 +2349,50 @@ mod tests {
     }
 
     #[test]
+    fn opencode_session_header_binds_to_chat_session_and_header_templates() {
+        let mut config = LlmConfig::default();
+        config.provider = "opencode-go".to_string();
+        config.model = "kimi-k3.1-pro".to_string();
+        config.custom_headers = vec![CustomHeaderEntry {
+            name: "X-opencode-session".to_string(),
+            value: "fixed-value-that-would-break-cache".to_string(),
+        }];
+        let request = crate::provider::build_wire_request_with_session(
+            &config,
+            "sk-go",
+            &[json!({"role":"user","content":"hi"})],
+            Some("chat-session-123"),
+        )
+        .expect("wire request");
+        assert!(request.headers.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("x-opencode-session")
+                && value == "chat-session-123"
+        }));
+        let sessions: Vec<&String> = request
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("x-opencode-session"))
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(sessions.len(), 1);
+
+        config.custom_headers = vec![CustomHeaderEntry {
+            name: "X-Dynamic-Session".to_string(),
+            value: "prefix-{{session_id}}".to_string(),
+        }];
+        let request = crate::provider::build_wire_request_with_session(
+            &config,
+            "sk-go",
+            &[json!({"role":"user","content":"hi"})],
+            Some("chat-session-123"),
+        )
+        .expect("wire request");
+        assert!(request.headers.iter().any(|(name, value)| {
+            name == "X-Dynamic-Session" && value == "prefix-chat-session-123"
+        }));
+    }
+
+    #[test]
     fn custom_headers_and_extra_body_apply_to_wire_request() {
         let mut config = LlmConfig::default();
         config.provider = "custom".to_string();
@@ -2710,6 +2834,7 @@ mod tests {
             &file,
             &GenerationTarget::Continue { message_index: 0 },
             "续写片段",
+            Some("continue"),
         )
         .await
         .expect("continue commit");
@@ -2722,6 +2847,7 @@ mod tests {
             &file,
             &GenerationTarget::Append { is_user: true },
             "用户代写",
+            Some("impersonate"),
         )
         .await
         .expect("impersonate commit");
@@ -2738,6 +2864,7 @@ mod tests {
             &file,
             &GenerationTarget::Append { is_user: false },
             "旁白推进",
+            Some("nudge"),
         )
         .await
         .expect("nudge append");
@@ -2753,6 +2880,7 @@ mod tests {
             &file,
             &GenerationTarget::Swipe { message_index: 0 },
             "候选二",
+            None,
         )
         .await
         .expect("swipe commit");

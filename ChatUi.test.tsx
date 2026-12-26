@@ -17,6 +17,8 @@ test("chat character picker and chat manager dialogs", async () => {
   });
 
   await app.press("id:chat-more");
+  await app.waitFor("id:rename-chat", { timeout: 15000 });
+  await app.press("id:rename-chat");
   await app.waitFor("id:chat-manager-dialog", { timeout: 15000 });
   await app.waitFor("id:chat-manager-panel", { timeout: 15000 });
   const panel = app.layout("id:chat-manager-panel");
@@ -24,25 +26,24 @@ test("chat character picker and chat manager dialogs", async () => {
   expect(panel!.x).toBeGreaterThan(100);
   expect(Math.abs(panel!.x + panel!.width / 2 - 600)).toBeLessThan(80);
   expect(panel!.y).toBeGreaterThan(0);
-  await app.press("id:rename-chat");
   await app.waitFor("id:rename-chat-input", { timeout: 15000 });
   await app.press("id:cancel-rename-chat");
+  await app.waitUntil(() => !app.shows("id:chat-manager-dialog"), {
+    timeout: 15000,
+  });
+
+  await app.press("id:chat-more");
   await app.waitFor("id:delete-chat", { timeout: 15000 });
   await app.press("id:delete-chat");
   await app.waitFor("id:confirm-delete-chat", { timeout: 15000 });
   await app.press("id:cancel-delete-chat");
-  await app.waitFor("id:delete-chat", { timeout: 15000 });
-  await app.press("id:close-chat-manager");
   await app.waitUntil(() => !app.shows("id:chat-manager-dialog"), {
     timeout: 15000,
   });
 
   await app.press("id:message-more-0");
-  await app.waitFor("id:message-actions-dialog", { timeout: 15000 });
+  await app.waitFor("id:copy-message-0", { timeout: 15000 });
   await app.press("id:copy-message-0");
-  await app.waitUntil(() => !app.shows("id:message-actions-dialog"), {
-    timeout: 15000,
-  });
   const copied = app.clipboard() ?? "";
   expect(copied.includes("Seraphina")).toBe(true);
 });
@@ -76,7 +77,6 @@ test("chat list rows open a right-click context menu", async () => {
   await app.waitFor("id:rename-chat-input", { timeout: 15000 });
   expect(app.value("id:rename-chat-input")).toBe("右键盘");
   await app.press("id:cancel-rename-chat");
-  await app.press("id:close-chat-manager");
   await app.waitUntil(() => !app.shows("id:chat-manager-dialog"), {
     timeout: 15000,
   });
@@ -86,5 +86,7 @@ test("chat list rows open a right-click context menu", async () => {
   await app.press("id:chat-menu-delete-右键盘.jsonl");
   await app.waitFor("id:confirm-delete-chat", { timeout: 15000 });
   await app.press("id:cancel-delete-chat");
-  await app.press("id:close-chat-manager");
+  await app.waitUntil(() => !app.shows("id:chat-manager-dialog"), {
+    timeout: 15000,
+  });
 });

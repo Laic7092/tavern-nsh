@@ -1,34 +1,7 @@
-import { Clipboard, host, signal } from "nsh";
+import { batch, Clipboard, host, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
-import type {
-  AdvancedConfigPatch,
-  CharacterFields,
-  CharacterItem,
-  ChatData,
-  ChatItem,
-  ContextStats,
-  DeletedMessageSnapshot,
-  GenerationSnapshot,
-  ImportCharacterResult,
-  LlmConfigInfo,
-  MessageVisibility,
-  PromptDefaults,
-  PromptPreviewDetail,
-  PromptPreviewMessage,
-  PromptPreset,
-  PromptPresetLibrary,
-  PromptPresetRecord,
-  ProviderCatalog,
-  ProviderConfigPatch,
-  ProviderModelList,
-  ProviderProbeRequest,
-  WorldActivation,
-  WorldBookItem,
-  WorldEntryItem,
-  WorldEntryPatch,
-  WorldInfoSettings,
-} from "./types";
+import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type Page = "chat" | "library" | "settings";
 export type LibrarySection =
@@ -54,6 +27,14 @@ export const draft = signal("");
 export const sending = signal(false);
 export const streamingText = signal("");
 export const streamId = signal("");
+export type GenerationAction =
+  | "send"
+  | "regenerate"
+  | "continue"
+  | "impersonate"
+  | "nudge";
+export const generationAction = signal<GenerationAction | "">("");
+export const generationTargetIndex = signal(-1);
 export const importing = signal(false);
 export const notice = signal("");
 export const chatError = signal("");
@@ -903,6 +884,16 @@ export async function testProviderConnection(
   return JSON.parse(raw) as ProviderModelList;
 }
 
+export async function saveModelSettings(
+  patch: ModelSettingsPatch,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.saveModelSettings(JSON.stringify(patch)),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  return updated;
+}
+
 export async function saveOptions(
   patch: AdvancedConfigPatch,
 ): Promise<LlmConfigInfo> {
@@ -931,36 +922,62 @@ export async function toggleActiveWorldBook(fileId: string) {
 }
 
 async function pollGeneration(id: string, character: CharacterItem, file: string) {
+  const action = generationAction();
   while (true) {
     const snapshot = JSON.parse(
       await Tavern.pollGeneration(id),
     ) as GenerationSnapshot;
     if (snapshot.text) {
-      streamingText.set(snapshot.text);
+      batch(() => {
+        streamingText.set(snapshot.text);
+        if (action === "impersonate") draft.set(snapshot.text);
+      });
     }
     if (snapshot.status === "running") {
       await sleep(60);
       continue;
     }
-    sending.set(false);
-    streamId.set("");
-    if (snapshot.status === "done" && snapshot.chat) {
-      currentChat.set(JSON.parse(snapshot.chat) as ChatData);
-      streamingText.set("");
-      await refreshChatList(character);
+    if (snapshot.status === "done") {
+      const nextChat = snapshot.chat
+        ? (JSON.parse(snapshot.chat) as ChatData)
+        : null;
+      batch(() => {
+        sending.set(false);
+        streamId.set("");
+        streamingText.set("");
+        if (action !== "impersonate" && nextChat) {
+          currentChat.set(nextChat);
+        }
+      });
+      if (action !== "impersonate") await refreshChatList(character);
     } else if (snapshot.status === "cancelled" && snapshot.chat) {
-      currentChat.set(JSON.parse(snapshot.chat) as ChatData);
-      streamingText.set("");
-      chatError.set("");
-      await refreshChatList(character);
-      notice.set(snapshot.error ?? "已取消生成，已保留部分回复");
-    } else {
-      streamingText.set("");
-      chatError.set(
-        snapshot.status === "cancelled"
-          ? snapshot.error ?? "已取消生成"
-          : snapshot.error ?? "生成失败",
+      const nextChat = JSON.parse(snapshot.chat) as ChatData;
+      batch(() => {
+        sending.set(false);
+        streamId.set("");
+        streamingText.set("");
+        chatError.set("");
+        if (action !== "impersonate") {
+          currentChat.set(nextChat);
+        }
+      });
+      if (action !== "impersonate") await refreshChatList(character);
+      notice.set(
+        action === "impersonate"
+          ? "已取消代写，生成内容保留在输入框"
+          : snapshot.error ?? "已取消生成，已保留部分回复",
       );
+    } else {
+      batch(() => {
+        sending.set(false);
+        streamId.set("");
+        streamingText.set("");
+        chatError.set(
+          snapshot.status === "cancelled"
+            ? snapshot.error ?? "已取消生成"
+            : snapshot.error ?? "生成失败",
+        );
+      });
       await reloadChat(character, file);
     }
     return;
@@ -971,11 +988,17 @@ async function runGeneration(
   character: CharacterItem,
   file: string,
   start: () => Promise<string>,
-  afterStart?: () => Promise<void>,
+  afterStart: (() => Promise<void>) | undefined,
+  action: GenerationAction,
+  targetIndex = -1,
 ) {
   if (sending()) return;
-  sending.set(true);
-  streamingText.set("");
+  batch(() => {
+    generationAction.set(action);
+    generationTargetIndex.set(targetIndex);
+    sending.set(true);
+    streamingText.set("");
+  });
   chatError.set("");
   notice.set("");
   try {
@@ -984,11 +1007,18 @@ async function runGeneration(
     if (afterStart) await afterStart();
     await pollGeneration(id, character, file);
   } catch (error) {
-    sending.set(false);
-    streamId.set("");
-    streamingText.set("");
-    chatError.set(messageOf(error));
+    batch(() => {
+      sending.set(false);
+      streamId.set("");
+      streamingText.set("");
+      chatError.set(messageOf(error));
+    });
     await reloadChat(character, file);
+  } finally {
+    batch(() => {
+      generationAction.set("");
+      generationTargetIndex.set(-1);
+    });
   }
 }
 
@@ -1011,6 +1041,7 @@ export async function sendMessage() {
     file,
     () => Tavern.sendMessage(characterId(character), file, text),
     () => reloadChat(character, file),
+    "send",
   );
 }
 
@@ -1026,8 +1057,14 @@ export async function regenerateReply() {
     return;
   }
   const file = chat.file_name;
-  await runGeneration(character, file, () =>
-    Tavern.regenerateReply(characterId(character), file),
+  const last = chat.messages[chat.messages.length - 1];
+  await runGeneration(
+    character,
+    file,
+    () => Tavern.regenerateReply(characterId(character), file),
+    undefined,
+    "regenerate",
+    last && !last.is_user ? chat.messages.length - 1 : -1,
   );
 }
 
@@ -1043,8 +1080,21 @@ export async function continueReply() {
     return;
   }
   const file = chat.file_name;
-  await runGeneration(character, file, () =>
-    Tavern.continueReply(characterId(character), file),
+  const messages = chat.messages;
+  let targetIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].extra?.visibility !== "hidden") {
+      if (!messages[index].is_user) targetIndex = index;
+      break;
+    }
+  }
+  await runGeneration(
+    character,
+    file,
+    () => Tavern.continueReply(characterId(character), file),
+    undefined,
+    "continue",
+    targetIndex,
   );
 }
 
@@ -1060,8 +1110,12 @@ export async function impersonateReply() {
     return;
   }
   const file = chat.file_name;
-  await runGeneration(character, file, () =>
-    Tavern.impersonateReply(characterId(character), file),
+  await runGeneration(
+    character,
+    file,
+    () => Tavern.impersonateReply(characterId(character), file),
+    undefined,
+    "impersonate",
   );
 }
 
@@ -1077,8 +1131,12 @@ export async function nudgeReply() {
     return;
   }
   const file = chat.file_name;
-  await runGeneration(character, file, () =>
-    Tavern.nudgeReply(characterId(character), file),
+  await runGeneration(
+    character,
+    file,
+    () => Tavern.nudgeReply(characterId(character), file),
+    () => reloadChat(character, file),
+    "nudge",
   );
 }
 

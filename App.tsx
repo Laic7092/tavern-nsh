@@ -15,9 +15,9 @@ import { ChatPage } from "./src/pages/ChatPage";
 import { LibraryPage } from "./src/pages/LibraryPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { SearchPage } from "./src/pages/SearchPage";
-import { AppDialog, compact, iosHeaderAction, iosSaveHeaderItems, isTestHost, nativeIOSHeader, wide } from "./src/components/ui";
+import { AppDialog, compact, iosHeaderAction, iosSaveHeaderItems, isTestHost, nativeIOSHeader, ToastHost, wide } from "./src/components/ui";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
-import { commandPaletteOpen, searchOpen } from "./src/uiState";
+import { chatMobilePane, commandPaletteOpen, librarySubpage, searchOpen } from "./src/uiState";
 
 type TabEntry = { id: Page; icon: string; label: string; detail: string };
 
@@ -66,6 +66,7 @@ const NATIVE_TAB_ITEMS = [
 
 function openTab(tab: Page) {
   page.set(tab);
+  librarySubpage.set(false);
   if (tab === "library") {
     if (librarySection() === "worldinfo") {
       void loadWorldBooks();
@@ -82,6 +83,7 @@ function openTab(tab: Page) {
 
 function openLibrary(section: LibrarySection) {
   librarySection.set(section);
+  librarySubpage.set(false);
   openTab("library");
 }
 
@@ -315,9 +317,9 @@ function App() {
         accessibilityLabel="搜索全部内容"
         hitSlop={4}
         onPress={() => searchOpen.set(true)}
-        class="h-8 px-2 items-center justify-center rounded-lg active:opacity-70"
+        class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
       >
-        {headerButtonText("搜索")}
+        <Text class="text-base">🔍</Text>
       </Button>
     </View>
   );
@@ -536,31 +538,7 @@ function App() {
           {page() === "chat" ? (
             <ChatPage />
           ) : page() === "library" ? (
-            compact() ? (
-              <NavStack
-                testID="library-nav"
-                class="flex-1"
-                state={libraryStack}
-              >
-                {(_route) => (
-                  <NavPage
-                    testID="library-page"
-                    title="库"
-                    headerStyle={appHeaderStyle}
-                    headerRight={nativeIOSHeader() ? undefined : mobileHeaderRight}
-                    ios={
-                      nativeIOSHeader()
-                        ? { headerRightItems: iosMobileHeaderItems() }
-                        : undefined
-                    }
-                  >
-                    <LibraryPage />
-                  </NavPage>
-                )}
-              </NavStack>
-            ) : (
-              <LibraryPage />
-            )
+            <LibraryPage />
           ) : compact() ? (
             <NavStack
               testID="settings-nav"
@@ -588,7 +566,10 @@ function App() {
           )}
         </View>
 
-        {compact() && !keyboardOpen() ? (
+        {compact() &&
+        !keyboardOpen() &&
+        !(page() === "library" && librarySubpage()) &&
+        !(page() === "chat" && chatMobilePane() === "chat") ? (
           useNativeTabBar() ? (
             <TabBar
               testID="native-tabbar"
@@ -643,6 +624,7 @@ function App() {
       <CommandPalette />
       <SearchOverlay />
       <FilePickerDialog />
+      <ToastHost />
     </View>
   );
 }

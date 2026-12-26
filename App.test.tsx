@@ -3,7 +3,6 @@ import { openTestApp } from "./testUtils";
 
 test("opens the kernel and shows the default character chat", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
-  await app.waitFor("text:导入角色卡");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.waitFor("id:message-input", { timeout: 30000 });
   await app.waitFor("id:send-button");

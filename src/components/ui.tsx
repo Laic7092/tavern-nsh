@@ -1,11 +1,14 @@
-import { colorScheme, computed, host, platform, safeAreaInsets, Scroll, signal, Text, token, windowSize, View } from "nsh";
+import { colorScheme, computed, host, platform, safeArea, safeAreaInsets, Scroll, signal, Text, token, windowSize, View } from "nsh";
 import type { HeaderItem, JSX, Signal } from "nsh";
+import { dismissToast, toasts } from "../toast";
 import {
   Button,
   Collapsible,
   Dialog,
   Input,
   Menu,
+  MenuButton,
+  MenuItem,
   Radio,
   RadioGroup,
   Switch,
@@ -314,6 +317,7 @@ export function Field(props: {
   masked?: boolean;
   minHeight?: number;
   hideLabel?: boolean;
+  readOnly?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -328,14 +332,16 @@ export function Field(props: {
         placeholder={props.placeholder}
         masked={props.masked ?? false}
         multiline={props.multiline ?? false}
+        readonly={props.readOnly ?? false}
         autoCapitalize="none"
         autoCorrect={false}
         ios={{ keyboardAppearance: colorScheme() }}
         onChange={(event: { value: string }) => props.onChange(event.value)}
-        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+        class={`w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground ${
+          props.readOnly ? "text-muted-foreground" : ""
+        }`}
         style={props.multiline ? { minHeight: props.minHeight ?? 92 } : undefined}
       />
-      {null}
     </View>
   );
 }
@@ -672,13 +678,52 @@ const BUTTON_TONES: Record<ButtonTone, { box: string; text: string }> = {
 export const MENU_ITEM_CLASS =
   "rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80";
 
-/** A compact overflow trigger for secondary actions. */
+export interface MenuAction {
+  id: string;
+  label: string;
+  testID?: string;
+  destructive?: boolean;
+  disabled?: boolean;
+  symbol?: string;
+}
+
+/** A compact overflow menu: the native system menu on mobile, framework Menu elsewhere. */
 export function MoreMenu(props: {
   testID?: string;
   accessibilityLabel?: string;
   disabled?: boolean;
-  children?: JSX.Element;
+  label?: string;
+  tone?: ButtonTone;
+  size?: ButtonSize;
+  class?: string;
+  items: MenuAction[];
+  onSelect: (id: string) => void;
 }) {
+  const label = props.label ?? "⋯";
+  const tone = BUTTON_TONES[props.tone ?? "outline"];
+  const size = props.size ?? "sm";
+  const sizing = size === "lg" ? "h-10 px-5" : size === "md" ? "h-9 px-4" : "h-8 px-3";
+  const textSize = size === "lg" || size === "md" ? "text-sm" : "text-xs";
+  if (nativeIOSHeader()) {
+    return (
+      <MenuButton
+        testID={props.testID}
+        accessibilityLabel={props.accessibilityLabel ?? "更多操作"}
+        disabled={props.disabled}
+        items={props.items.map((item) => ({
+          id: item.id,
+          label: item.label,
+          destructive: item.destructive,
+          disabled: item.disabled,
+          icon: item.symbol,
+        }))}
+        onSelect={(event) => props.onSelect(event.id)}
+        class={`items-center justify-center rounded-xl active:opacity-80 disabled:opacity-45 ${sizing} ${tone.box} ${props.class ?? ""}`}
+      >
+        <Text class={`${textSize} font-medium ${tone.text}`}>{label}</Text>
+      </MenuButton>
+    );
+  }
   return (
     <Menu
       placement="bottom"
@@ -687,15 +732,91 @@ export function MoreMenu(props: {
       trigger={
         <ActionButton
           testID={props.testID}
-          label="⋯"
-          tone="outline"
+          label={label}
+          tone={props.tone ?? "outline"}
+          size={props.size}
           disabled={props.disabled}
           accessibilityLabel={props.accessibilityLabel ?? "更多操作"}
+          class={props.class}
         />
       }
     >
-      {props.children}
+      <Each of={props.items} key={(item) => item.id}>
+        {(item) => (
+          <MenuItem
+            testID={item().testID}
+            disabled={item().disabled}
+            destructive={item().destructive}
+            onSelect={() => props.onSelect(item().id)}
+            class={`${MENU_ITEM_CLASS} ${
+              item().destructive
+                ? "data-destructive:text-destructive data-destructive:hover:bg-destructive/10"
+                : ""
+            }`}
+          >
+            <Text
+              class={`text-sm ${
+                item().destructive
+                  ? "text-destructive"
+                  : "text-card-foreground"
+              }`}
+            >
+              {item().label}
+            </Text>
+          </MenuItem>
+        )}
+      </Each>
     </Menu>
+  );
+}
+
+/** Global transient feedback, rendered above every tab and dialog. */
+export function ToastHost() {
+  const insets = safeArea;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: (compact() ? insets().top : 16) + 8,
+        bottom: 0,
+        zIndex: 9999,
+        flexDirection: "column",
+        alignItems: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <View
+        class="gap-2 items-center"
+        style={{ width: compact() ? "90%" : 360, pointerEvents: "none" }}
+      >
+        <Each of={toasts()} key={(item) => item.id}>
+          {(item) => (
+            <View
+              testID={item().testID}
+              role="alert"
+              accessibilityLabel={item().message}
+              class={`w-full rounded-xl border px-3.5 py-2.5 shadow-sm ${
+                item().tone === "error"
+                  ? "border-destructive bg-card"
+                  : "border-border bg-card"
+              }`}
+            >
+              <Text
+                class={`text-xs ${
+                  item().tone === "error"
+                    ? "text-destructive"
+                    : "text-card-foreground"
+                }`}
+              >
+                {item().message}
+              </Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
   );
 }
 
