@@ -49,10 +49,33 @@ export interface ChatItem {
   path?: string;
 }
 
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  data_url?: string | null;
+  path?: string | null;
+  source?: string | null;
+  prompt?: string | null;
+  model?: string | null;
+  [key: string]: unknown;
+}
+
+export interface MessageTranslation {
+  text: string;
+  target_language?: string;
+  model?: string;
+  created_at?: number;
+}
+
 export interface ChatMessageExtra {
   swipe_id?: number | null;
   swipes?: string[] | null;
   visibility?: MessageVisibility | string | null;
+  attachments?: MessageAttachment[] | null;
+  translation?: MessageTranslation | null;
+  emotion?: string | null;
   [key: string]: unknown;
 }
 
@@ -370,4 +393,102 @@ export interface DeletedMessageSnapshot {
   file: string;
   index: number;
   message: ChatMessage;
+}
+
+export interface UserPreferences {
+  locale: "zh" | "en";
+  chat_width: "standard" | "wide" | "full";
+  message_density: "comfortable" | "compact";
+  show_timestamps: boolean;
+  avatar_shape: "circle" | "rounded" | "square";
+  avatar_size: "sm" | "md" | "lg";
+  accent_preset: "default" | "ocean" | "forest" | "rose" | "amber" | "custom";
+  custom_accent?: string | null;
+  active_theme_package?: string | null;
+  translation_target_language: string;
+}
+
+export interface ImageMediaSettings {
+  base_url: string;
+  model: string;
+  size: string;
+  has_key: boolean;
+}
+
+export interface TtsMediaSettings {
+  base_url: string;
+  model: string;
+  voice: string;
+  format: string;
+  has_key: boolean;
+}
+
+export interface SttMediaSettings {
+  base_url: string;
+  model: string;
+  language: string;
+  has_key: boolean;
+}
+
+export interface MediaSettings {
+  image: ImageMediaSettings;
+  tts: TtsMediaSettings;
+  stt: SttMediaSettings;
+}
+
+export interface MediaSettingsPatch {
+  image?: Partial<ImageMediaSettings> & { api_key?: string };
+  tts?: Partial<TtsMediaSettings> & { api_key?: string };
+  stt?: Partial<SttMediaSettings> & { api_key?: string };
+}
+
+export interface GeneratedImageResult {
+  attachment: MessageAttachment;
+  model: string;
+  prompt: string;
+}
+
+export interface GeneratedSpeech {
+  path: string;
+  data_url: string;
+  mime: string;
+  size: number;
+  format: string;
+  voice: string;
+  model: string;
+  file_name?: string;
+}
+
+export interface CharacterSpriteAsset {
+  emotion: string;
+  file: string;
+  name: string;
+  mime: string;
+  size: number;
+  updated_at: number;
+  data_url?: string | null;
+}
+
+export interface CharacterSpriteLibrary {
+  character: string;
+  default: CharacterSpriteAsset | null;
+  emotions: Record<string, CharacterSpriteAsset>;
+}
+
+export interface ExtensionPackageCounts {
+  quick_replies: number;
+  regex_scripts: number;
+  prompt_presets: number;
+  world_books: number;
+  has_theme: boolean;
+}
+
+export interface ExtensionPackage {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  enabled: boolean;
+  counts: ExtensionPackageCounts;
 }

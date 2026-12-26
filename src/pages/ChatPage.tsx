@@ -1,8 +1,10 @@
 import {
+  AudioPlayer,
   Clipboard,
   colorScheme,
   computed,
   effect,
+  Image,
   keyboardFrame,
   keymap,
   List,
@@ -31,9 +33,11 @@ import {
   TextView,
 } from "nsh/base";
 import {
+  addMessageAttachment,
   allChats,
   branchChat,
   cancelGeneration,
+  clearMessageTranslation,
   characters,
   charactersError,
   chatError,
@@ -71,9 +75,13 @@ import {
   nudgeReply,
   openChat,
   page,
+  pendingAttachments,
+  pickAttachment,
   refreshContextStats,
   regenerateReply,
   renameChat,
+  removeMessageAttachment,
+  removePendingAttachment,
   restoreDeletedMessage,
   searchChatsByContent,
   selectCharacter,
@@ -85,6 +93,8 @@ import {
   streamingText,
   switchSwipe,
   toggleActiveWorldBook,
+  translateMessage,
+  translatingMessageIndex,
   worldBooks,
 } from "../store";
 import { loadQuickReplySets, quickReplySets } from "../quickReplies";
@@ -93,6 +103,7 @@ import type {
   CharacterItem,
   ChatItem,
   ChatMessage,
+  MessageAttachment,
   MessageVisibility,
   PromptPreviewDetail,
 } from "../types";
@@ -106,6 +117,7 @@ import {
   compact,
   DesktopNavHeader,
   EmptyState,
+  Field,
   medium,
   MoreMenu,
   nativeIOSHeader,
@@ -115,6 +127,28 @@ import {
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
 import { Tavern } from "tavern-nsh-native";
+import {
+  chatWidthStyle,
+  compactMessages,
+  messageAvatarSize,
+  preferences,
+} from "../preferences";
+import { t } from "../i18n";
+import {
+  characterSprites,
+  ensureCharacterSprites,
+  spriteForMessage,
+} from "../sprites";
+import {
+  formatAttachmentSize,
+  isImageAttachment,
+} from "../attachments";
+import {
+  generateImage,
+  synthesizeSpeech,
+  transcribeAudio,
+} from "../media";
+import { pickFile } from "../filePicker";
 
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
@@ -557,6 +591,19 @@ export function ChatPage() {
   let lastScrollOffset = 0;
   let scrollFrame: number | null = null;
   const modelReady = () => config().base_url !== "" && config().model !== "";
+  const imageDialogOpen = signal(false);
+  const imagePrompt = signal("");
+  const imageTargetIndex = signal(-1);
+  const imageBusy = signal(false);
+  const imageError = signal("");
+  const ttsBusy = signal(false);
+  const transcribing = signal(false);
+  let audioPlayer: AudioPlayer | null = null;
+
+  toastSignal(() => imageError(), () => imageError.set(""), {
+    tone: "error",
+    testID: "image-gen-error",
+  });
 
   toastSignal(() => notice(), () => notice.set(""), { testID: "notice-text" });
 
@@ -846,6 +893,20 @@ export function ChatPage() {
   });
 
   effect(() => {
+    const character = selected();
+    if (!character) return;
+    const timer = setTimeout(() => void ensureCharacterSprites(character), 0);
+    return () => clearTimeout(timer);
+  });
+
+  effect(() => {
+    return () => {
+      audioPlayer?.dispose();
+      audioPlayer = null;
+    };
+  });
+
+  effect(() => {
     const query = chatQuery().trim();
     const count = characters().length;
     if (!query || count === 0) return;
@@ -862,7 +923,10 @@ export function ChatPage() {
   });
 
   function submitDraft() {
-    if (!sending() && draft().trim() !== "") {
+    if (
+      !sending() &&
+      (draft().trim() !== "" || pendingAttachments().length > 0)
+    ) {
       followOutput.set(true);
       void sendMessage();
     }
@@ -1053,6 +1117,35 @@ export function ChatPage() {
         disabled: sending() || visibility === "hidden",
       },
     ];
+    items.push(
+      {
+        id: "translate",
+        label: t("chat.action.translate"),
+        testID: `translate-message-${index}`,
+        disabled:
+          sending() || translatingMessageIndex() >= 0 || !message.mes.trim(),
+      },
+      {
+        id: "generate-image",
+        label: t("chat.action.generateImage"),
+        testID: `generate-image-message-${index}`,
+        disabled: sending() || imageBusy(),
+      },
+      {
+        id: "speak",
+        label: t("chat.action.speak"),
+        testID: `speak-message-${index}`,
+        disabled: sending() || ttsBusy() || !message.mes.trim(),
+      },
+    );
+    if (message.extra?.translation?.text) {
+      items.push({
+        id: "clear-translation",
+        label: t("chat.action.clearTranslation"),
+        testID: `clear-translation-message-${index}`,
+        disabled: sending(),
+      });
+    }
     if (!message.is_user && isLast && !sending()) {
       items.push({
         id: "regenerate",
@@ -1078,6 +1171,161 @@ export function ChatPage() {
     return items;
   }
 
+  function openImageDialog(message: ChatMessage, index: number) {
+    imageTargetIndex.set(index);
+    imagePrompt.set(message.mes.trim().slice(0, 600));
+    imageError.set("");
+    imageDialogOpen.set(true);
+  }
+
+  async function confirmGenerateImage() {
+    if (imageBusy()) return;
+    const character = selected();
+    const chat = currentChat();
+    const target = imageTargetIndex();
+    if (!character || !chat || target < 0) return;
+    const prompt = imagePrompt().trim();
+    if (!prompt) {
+      imageError.set("请输入生图提示词");
+      return;
+    }
+    try {
+      imageBusy.set(true);
+      imageError.set("");
+      const result = await generateImage(prompt);
+      await addMessageAttachment(
+        character,
+        chat.file_name,
+        target,
+        result.attachment,
+      );
+      imageDialogOpen.set(false);
+      notice.set("已生成图片并附加到消息");
+    } catch (error) {
+      imageError.set(`生成图片失败：${messageOf(error)}`);
+    } finally {
+      imageBusy.set(false);
+    }
+  }
+
+  async function speakMessage(message: ChatMessage) {
+    if (ttsBusy()) return;
+    const text = message.mes.trim();
+    if (!text) return;
+    try {
+      ttsBusy.set(true);
+      chatError.set("");
+      const audio = await synthesizeSpeech(text);
+      audioPlayer?.dispose();
+      audioPlayer = null;
+      const source = audio.path ? `file://${audio.path}` : audio.data_url;
+      const player = new AudioPlayer(source);
+      audioPlayer = player;
+      player.on("end", () => {
+        player.dispose();
+        if (audioPlayer === player) audioPlayer = null;
+      });
+      player.on("error", (error) => {
+        chatError.set(`语音播放失败：${error.code}`);
+        player.dispose();
+        if (audioPlayer === player) audioPlayer = null;
+      });
+      await player.play();
+      notice.set("开始播放语音");
+    } catch (error) {
+      chatError.set(`语音合成失败：${messageOf(error)}`);
+    } finally {
+      ttsBusy.set(false);
+    }
+  }
+
+  async function transcribeAudioFile() {
+    if (transcribing()) return;
+    try {
+      transcribing.set(true);
+      chatError.set("");
+      const picked = await pickFile({
+        title: t("chat.transcribe"),
+        filters: [
+          {
+            name: "音频文件",
+            extensions: ["mp3", "wav", "m4a", "ogg", "webm", "flac"],
+          },
+        ],
+      });
+      if (!picked) return;
+      const text = await transcribeAudio(picked.name, picked.bytes);
+      if (!text) throw new Error("未识别到语音内容");
+      draft.set(draft().trim() ? `${draft().trim()} ${text}` : text);
+      notice.set("语音已转写");
+    } catch (error) {
+      chatError.set(`语音转写失败：${messageOf(error)}`);
+    } finally {
+      transcribing.set(false);
+    }
+  }
+
+  function messageAttachmentTray(message: ChatMessage, index: number) {
+    const attachments = message.extra?.attachments ?? [];
+    if (!attachments || attachments.length === 0) return null;
+    return (
+      <View
+        testID={`message-attachments-${index}`}
+        class="flex-row flex-wrap gap-2"
+      >
+        <Each of={attachments} key={(attachment) => attachment.id}>
+          {(attachment, itemIndex) => (
+            <View
+              testID={`message-attachment-${index}-${itemIndex()}`}
+              class="gap-1 rounded-xl border border-border bg-background/80 p-1.5"
+            >
+              {isImageAttachment(attachment()) && attachment().data_url ? (
+                <Image
+                  testID={`message-attachment-image-${index}-${itemIndex()}`}
+                  src={attachment().data_url!}
+                  class="overflow-hidden rounded-lg"
+                  style={{ width: 128, height: 128 }}
+                />
+              ) : null}
+              <View class="flex-row items-center gap-1.5">
+                <Text
+                  class="max-w-40 text-xs text-card-foreground"
+                  style={{ numberOfLines: 1 }}
+                >
+                  {attachment().name}
+                </Text>
+                <Text class="text-[11px] text-muted-foreground">
+                  {formatAttachmentSize(attachment().size)}
+                </Text>
+                {!sending() ? (
+                  <ActionButton
+                    testID={`message-attachment-remove-${index}-${itemIndex()}`}
+                    label="×"
+                    tone="ghost"
+                    accessibilityLabel="移除附件"
+                    hitSlop={6}
+                    class="h-6 px-1.5"
+                    onPress={() => {
+                      const character = selected();
+                      const chat = currentChat();
+                      if (!character || !chat) return;
+                      void removeMessageAttachment(
+                        character,
+                        chat.file_name,
+                        index,
+                        attachment().id,
+                      );
+                    }}
+                  />
+                ) : null}
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+    );
+  }
+
   function runMessageAction(
     index: number,
     message: ChatMessage,
@@ -1099,6 +1347,14 @@ export function ChatPage() {
     if (!character || !chat) return;
     if (action === "branch") {
       void branchChat(character, chat.file_name, index);
+    } else if (action === "translate") {
+      void translateMessage(character, chat.file_name, index);
+    } else if (action === "clear-translation") {
+      void clearMessageTranslation(character, chat.file_name, index);
+    } else if (action === "generate-image") {
+      openImageDialog(message, index);
+    } else if (action === "speak") {
+      void speakMessage(message);
     } else if (action === "visibility-visible") {
       void setMessageVisibility(character, chat.file_name, index, "visible");
     } else if (action === "visibility-prompt-only") {
@@ -1382,7 +1638,7 @@ export function ChatPage() {
           {
             key: "new-chat",
             testID: "new-chat",
-            label: "新聊天",
+            label: t("chat.newChat"),
             icon: "add" as const,
             disabled: sending(),
             onPress: startNewChat,
@@ -1404,7 +1660,7 @@ export function ChatPage() {
           {
             key: "configure-model",
             testID: "configure-model",
-            label: "配置模型",
+            label: t("chat.configureModel"),
             icon: "settings" as const,
             onPress: () => {
               openSettings("model");
@@ -1419,7 +1675,7 @@ export function ChatPage() {
             testID: "chat-context",
             label: contextOpen()
               ? "收起本次对话信息面板"
-              : "打开本次对话信息面板",
+              : t("chat.context"),
             icon: "info" as const,
             onPress: selectConversationContext,
           },
@@ -1563,7 +1819,7 @@ export function ChatPage() {
             class="text-sm font-medium text-card-foreground"
             style={{ numberOfLines: 1 }}
           >
-            {activeFilterCharacter()?.name ?? "全部"}
+            {activeFilterCharacter()?.name ?? t("chat.filterAll")}
           </Text>
           <Text class="text-xs text-muted-foreground">▾</Text>
         </View>
@@ -1596,7 +1852,7 @@ export function ChatPage() {
             <View class="flex-row items-center justify-between gap-2 px-1 pb-1">
               <View class="flex-row items-center gap-2">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  会话
+                  {t("chat.sessions")}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
                   {visibleChatCount()}
@@ -1606,7 +1862,7 @@ export function ChatPage() {
                 <View class="flex-row items-center gap-1.5">
                   <ActionButton
                     testID="import-chat-url"
-                    label="链接"
+                    label={t("chat.link")}
                     tone="outline"
                     disabled={!selected() || sending()}
                     onPress={() => {
@@ -1617,7 +1873,7 @@ export function ChatPage() {
                   />
                   <ActionButton
                     testID="import-chat"
-                    label="导入"
+                    label={t("chat.import")}
                     tone="outline"
                     disabled={!selected() || sending()}
                     onPress={() => {
@@ -1628,7 +1884,7 @@ export function ChatPage() {
                   />
                   <ActionButton
                     testID="new-chat"
-                    label="新聊天"
+                    label={t("chat.newChat")}
                     tone="primary"
                     disabled={sending()}
                     onPress={startNewChat}
@@ -1640,9 +1896,9 @@ export function ChatPage() {
             {characters().length > 0 ? (
               <Input
                 testID="chat-search"
-                accessibilityLabel="搜索聊天"
+                accessibilityLabel={t("chat.searchChats")}
                 value={chatQuery()}
-                placeholder="搜索聊天内容…"
+                placeholder={t("chat.searchPlaceholder")}
                 onChange={(event: { value: string }) =>
                   chatQuery.set(event.value)
                 }
@@ -1930,7 +2186,7 @@ export function ChatPage() {
                       {!modelReady() ? (
                         <ActionButton
                           testID="configure-model"
-                          label={compact() ? "配置" : "配置模型"}
+                          label={compact() ? t("chat.configureCompact") : t("chat.configureModel")}
                           tone="primary"
                           onPress={() => {
                             openSettings("model");
@@ -1940,7 +2196,7 @@ export function ChatPage() {
                       {selected() ? (
                         <ActionButton
                           testID="chat-context"
-                          label={compact() ? "对话" : "本次对话"}
+                          label={compact() ? t("chat.contextCompact") : t("chat.context")}
                           hitSlop={compact() ? 8 : undefined}
                           tone={
                             contextOpen() && !compact() ? "primary" : "outline"
@@ -1959,7 +2215,7 @@ export function ChatPage() {
                         <MoreMenu
                           testID="chat-more"
                           accessibilityLabel="聊天管理"
-                          label={compact() ? "⋯" : "更多"}
+                          label={compact() ? "⋯" : t("chat.more")}
                           items={[
                             { id: "rename", label: "重命名聊天", testID: "rename-chat", disabled: sending() },
                             { id: "duplicate", label: "复制为新聊天", testID: "duplicate-chat", disabled: sending() },
@@ -2023,8 +2279,20 @@ export function ChatPage() {
                   onScroll={handleMessageScroll}
                 >
                   <View
-                    class={compact() ? "gap-2.5 py-3" : "gap-4 py-5"}
+                    testID="chat-messages-inner"
+                    class={
+                      compactMessages()
+                        ? compact()
+                          ? "gap-1.5 py-2"
+                          : "gap-2.5 py-3"
+                        : compact()
+                          ? "gap-2.5 py-3"
+                          : "gap-4 py-5"
+                    }
                     style={{
+                      ...chatWidthStyle(),
+                      width: "100%",
+                      alignSelf: "center",
                       paddingLeft: compact() ? 12 : 24,
                       paddingRight: compact() ? 12 : 24,
                     }}
@@ -2053,9 +2321,13 @@ export function ChatPage() {
                         >
                           <View
                             class={
-                              compact()
-                                ? "gap-1.5 rounded-2xl border px-3 py-2"
-                                : "gap-2 rounded-2xl border px-4 py-3"
+                              compactMessages()
+                                ? compact()
+                                  ? "gap-1 rounded-2xl border px-2.5 py-1.5"
+                                  : "gap-1.5 rounded-2xl border px-3 py-2"
+                                : compact()
+                                  ? "gap-1.5 rounded-2xl border px-3 py-2"
+                                  : "gap-2 rounded-2xl border px-4 py-3"
                             }
                             style={{
                               maxWidth: "100%",
@@ -2066,11 +2338,25 @@ export function ChatPage() {
                               borderColor: token("border"),
                             }}
                           >
-                            <View class="flex-row items-center gap-2">
+                            <View class="flex-row flex-wrap items-center gap-2">
                               {!row().message.is_user ? (
                                 <CharacterAvatar
                                   character={selected()!}
-                                  size={22}
+                                  size={messageAvatarSize()}
+                                  testID={
+                                    spriteForMessage(
+                                      row().message,
+                                      characterSprites(),
+                                    )
+                                      ? `message-sprite-${row().index}`
+                                      : `message-avatar-${row().index}`
+                                  }
+                                  overrideSrc={
+                                    spriteForMessage(
+                                      row().message,
+                                      characterSprites(),
+                                    )?.data_url
+                                  }
                                 />
                               ) : null}
                               <Text
@@ -2086,6 +2372,21 @@ export function ChatPage() {
                                   ? "你"
                                   : selected()?.name ?? row().message.name}
                               </Text>
+                              {preferences().show_timestamps &&
+                              row().message.send_date ? (
+                                <Text
+                                  testID={`message-timestamp-${row().index}`}
+                                  class="text-[11px]"
+                                  style={{
+                                    color: row().message.is_user
+                                      ? token("primary-foreground")
+                                      : token("muted-foreground"),
+                                    opacity: 0.7,
+                                  }}
+                                >
+                                  {row().message.send_date}
+                                </Text>
+                              ) : null}
                               {messageVisibility(row().message) !==
                               "visible" ? (
                                 <Text
@@ -2172,6 +2473,46 @@ export function ChatPage() {
                                 }
                               />
                             )}
+                            {translatingMessageIndex() === row().index ? (
+                              <Text
+                                testID={`translation-busy-${row().index}`}
+                                class="text-xs text-muted-foreground"
+                              >
+                                {t("chat.translating")}
+                              </Text>
+                            ) : null}
+                            {row().message.extra?.translation?.text ? (
+                              <View
+                                testID={`message-translation-${row().index}`}
+                                class="gap-0.5 border-t border-border/60 pt-1.5"
+                              >
+                                <Text
+                                  class="text-[11px] font-medium"
+                                  style={{
+                                    color: row().message.is_user
+                                      ? token("primary-foreground")
+                                      : token("muted-foreground"),
+                                    opacity: 0.75,
+                                  }}
+                                >
+                                  {t("chat.translation.label")}
+                                  {row().message.extra?.translation?.target_language
+                                    ? ` · ${row().message.extra?.translation?.target_language}`
+                                    : ""}
+                                </Text>
+                                <Text
+                                  class="text-sm"
+                                  style={{
+                                    color: row().message.is_user
+                                      ? token("primary-foreground")
+                                      : token("card-foreground"),
+                                  }}
+                                >
+                                  {row().message.extra?.translation?.text}
+                                </Text>
+                              </View>
+                            ) : null}
+                            {messageAttachmentTray(row().message, row().index)}
                           </View>
 
                           {editingIndex() !== row().index ? (
@@ -2287,7 +2628,7 @@ export function ChatPage() {
                         }}
                       >
                         <View class="flex-row items-center gap-2">
-                          <CharacterAvatar character={selected()!} size={22} />
+                          <CharacterAvatar character={selected()!} size={messageAvatarSize()} />
                           <Text class="text-xs font-medium text-muted-foreground">
                             {selected()?.name}
                           </Text>
@@ -2373,10 +2714,58 @@ export function ChatPage() {
                       </View>
                     </View>
                   ) : null}
+                  {pendingAttachments().length > 0 ? (
+                    <View
+                      testID="pending-attachments"
+                      class="flex-row flex-wrap gap-2"
+                    >
+                      <Each of={pendingAttachments()} key={(attachment) => attachment.id}>
+                        {(attachment, index) => (
+                          <View
+                            testID={`pending-attachment-${index()}`}
+                            class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-2 py-1.5"
+                          >
+                            {isImageAttachment(attachment()) &&
+                            attachment().data_url ? (
+                              <Image
+                                testID={`pending-attachment-image-${index()}`}
+                                src={attachment().data_url!}
+                                class="overflow-hidden rounded-lg"
+                                style={{ width: 30, height: 30 }}
+                              />
+                            ) : null}
+                            <View class="gap-0.5">
+                              <Text
+                                class="text-xs text-card-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                {attachment().name}
+                              </Text>
+                              <Text class="text-[10px] text-muted-foreground">
+                                {formatAttachmentSize(attachment().size)}
+                              </Text>
+                            </View>
+                            <ActionButton
+                              testID={`remove-pending-attachment-${index()}`}
+                              label="×"
+                              tone="ghost"
+                              accessibilityLabel="移除待发送附件"
+                              hitSlop={6}
+                              class="h-7 px-2"
+                              disabled={sending()}
+                              onPress={() =>
+                                removePendingAttachment(attachment().id)
+                              }
+                            />
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                  ) : null}
                   <View class="flex-row items-end gap-2">
                     <MoreMenu
                       testID="chat-input-actions"
-                      accessibilityLabel="快捷操作菜单"
+                      accessibilityLabel={t("chat.quickActions")}
                       label="⋯"
                       tone="outline"
                       size="md"
@@ -2411,7 +2800,7 @@ export function ChatPage() {
                         },
                         {
                           id: "context",
-                          label: "本次对话",
+                          label: t("chat.context"),
                           testID: "input-action-context",
                         },
                         ...(nonVisibleMessageCount() > 0
@@ -2425,6 +2814,12 @@ export function ChatPage() {
                               },
                             ]
                           : []),
+                        {
+                          id: "transcribe",
+                          label: t("chat.transcribe"),
+                          testID: "input-action-transcribe",
+                          disabled: sending() || transcribing(),
+                        },
                       ]}
                       onSelect={(id) => {
                         if (id === "regenerate") void regenerateReply();
@@ -2435,13 +2830,26 @@ export function ChatPage() {
                         if (id === "hidden") {
                           showHiddenMessages.set(!showHiddenMessages());
                         }
+                        if (id === "transcribe") void transcribeAudioFile();
                       }}
+                    />
+                    <ActionButton
+                      testID="attach-button"
+                      label="📎"
+                      tone="outline"
+                      size="md"
+                      accessibilityLabel={t("chat.attach")}
+                      disabled={sending()}
+                      class={compact() ? "h-10 w-10 px-0" : "h-9 w-9 px-0"}
+                      onPress={() => void pickAttachment()}
                     />
                     <Input
                       testID="message-input"
                       accessibilityLabel="输入消息"
                       value={draft()}
-                      placeholder={`给 ${selected()?.name ?? "角色"} 发消息…`}
+                      placeholder={t("chat.inputPlaceholder", {
+                        name: selected()?.name ?? "角色",
+                      })}
                       multiline
                       submitBehavior={platform.desktop ? "submit" : "newline"}
                       returnKeyType={platform.desktop ? "send" : "default"}
@@ -2466,7 +2874,7 @@ export function ChatPage() {
                     {sending() ? (
                       <ActionButton
                         testID="cancel-button"
-                        label="停止"
+                        label={t("chat.stop")}
                         tone="destructive"
                         size="md"
                         hitSlop={compact() ? 4 : undefined}
@@ -2475,12 +2883,15 @@ export function ChatPage() {
                     ) : (
                       <ActionButton
                         testID="send-button"
-                        label="发送"
+                        label={t("chat.send")}
                         tone="primary"
                         size="md"
                         hitSlop={compact() ? 4 : undefined}
                         class={compact() ? "h-10 px-3.5" : undefined}
-                        disabled={draft().trim() === ""}
+                        disabled={
+                          draft().trim() === "" &&
+                          pendingAttachments().length === 0
+                        }
                         onPress={submitDraft}
                       />
                     )}
@@ -2495,11 +2906,11 @@ export function ChatPage() {
           ) : (
             <EmptyState
               glyph="💬"
-              title="开始你的第一场对话"
+              title={t("chat.emptyTitle")}
               class="flex-1"
             >
               <ActionButton
-                label="导入角色卡"
+                label={t("chat.importCharacter")}
                 tone="primary"
                 size="md"
                 disabled={importing()}
@@ -2507,6 +2918,48 @@ export function ChatPage() {
               />
             </EmptyState>
           )}
+          <AppDialog
+            open={imageDialogOpen()}
+            testID="image-gen-dialog"
+            accessibilityLabel={t("chat.imageDialogTitle")}
+            width={520}
+            panelClass="gap-3"
+            onCancel={() => {
+              if (!imageBusy()) imageDialogOpen.set(false);
+            }}
+          >
+            <Text class="text-sm font-semibold text-card-foreground">
+              {t("chat.imageDialogTitle")}
+            </Text>
+            <Field
+              label={t("chat.imagePrompt")}
+              testID="image-prompt-input"
+              value={imagePrompt()}
+              multiline
+              minHeight={96}
+              onChange={(value) => imagePrompt.set(value)}
+            />
+            <View class="flex-row flex-wrap items-center justify-end gap-2">
+              <ActionButton
+                testID="image-generate-cancel"
+                label="取消"
+                tone="outline"
+                disabled={imageBusy()}
+                onPress={() => imageDialogOpen.set(false)}
+              />
+              <ActionButton
+                testID="image-generate-confirm"
+                label={
+                  imageBusy()
+                    ? t("chat.generatingImage")
+                    : t("chat.imageConfirm")
+                }
+                tone="primary"
+                disabled={imageBusy()}
+                onPress={() => void confirmGenerateImage()}
+              />
+            </View>
+          </AppDialog>
         </View>
   );
 
@@ -2606,7 +3059,7 @@ export function ChatPage() {
             ) : route === "context" ? (
               <NavPage
                 testID="context-page"
-                title="本次对话"
+                title={t("chat.context")}
                 headerStyle={nativeHeaderStyle}
                 hidesBottomBarWhenPushed
               >

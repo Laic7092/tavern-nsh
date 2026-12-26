@@ -89,6 +89,10 @@ pub(crate) fn export_bundle(root: &Path) -> Result<String, String> {
         let data = std::fs::read(&config).map_err(|error| error.to_string())?;
         files.push((relative, data));
     }
+    let app_dir = root.join("tavern-nsh");
+    if app_dir.is_dir() {
+        collect_backup_dir(root, &app_dir, &mut files)?;
+    }
     files.sort_by(|left, right| left.0.cmp(&right.0));
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -127,7 +131,10 @@ pub(crate) fn validate_backup_path(raw: &str) -> Result<String, String> {
         return Err("备份文件路径无效".to_string());
     }
     let normalized = parts.join("/");
-    if normalized != CONFIG_RELATIVE_PATH && !normalized.starts_with("default-user/") {
+    if normalized != CONFIG_RELATIVE_PATH
+        && !normalized.starts_with("default-user/")
+        && !normalized.starts_with("tavern-nsh/")
+    {
         return Err("备份包含不允许的路径".to_string());
     }
     if normalized == "default-user/secrets.json" {

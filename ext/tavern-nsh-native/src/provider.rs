@@ -271,6 +271,58 @@ fn content_text(message: &Value) -> String {
     }
 }
 
+fn claude_content_value(message: &Value) -> Value {
+    let Some(parts) = message.get("content").and_then(Value::as_array) else {
+        return json!(content_text(message));
+    };
+    let mut blocks = Vec::new();
+    for part in parts {
+        match part.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                if let Some(text) = part.get("text").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    blocks.push(json!({ "type": "text", "text": text }));
+                }
+            }
+            Some("image_url") => {
+                let url = part
+                    .get("image_url")
+                    .and_then(|image| image.get("url"))
+                    .and_then(Value::as_str)
+                    .or_else(|| part.get("url").and_then(Value::as_str));
+                let Some(url) = url else {
+                    continue;
+                };
+                let Some(rest) = url.strip_prefix("data:") else {
+                    continue;
+                };
+                let Some((meta, encoded)) = rest.split_once(',') else {
+                    continue;
+                };
+                if !meta.contains(";base64") {
+                    continue;
+                }
+                let media_type = meta.split(';').next().unwrap_or("image/png").trim();
+                blocks.push(json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": media_type,
+                        "data": encoded.trim()
+                    }
+                }));
+            }
+            _ => {}
+        }
+    }
+    if blocks.is_empty() {
+        json!(content_text(message))
+    } else {
+        Value::Array(blocks)
+    }
+}
+
 fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
     let mut body = Map::new();
     body.insert("model".to_string(), json!(config.model.trim()));
@@ -359,7 +411,7 @@ fn build_claude_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
             } else {
                 "user"
             };
-            converted.push(json!({ "role": role, "content": text }));
+            converted.push(json!({ "role": role, "content": claude_content_value(message) }));
         }
     }
     let cache_ttl = normalize_cache_ttl(&config.prompt_cache_ttl).unwrap_or("off");
@@ -776,6 +828,29 @@ pub async fn stream_completion(
         text,
         cancelled: false,
     })
+}
+
+pub async fn complete_text(
+    config: &LlmConfig,
+    api_key: &str,
+    messages: &[Value],
+    session_id: Option<&str>,
+) -> Result<String, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let outcome = stream_completion(
+        config,
+        api_key,
+        messages,
+        session_id,
+        cancel,
+        |_delta| {},
+    )
+    .await?;
+    let text = outcome.text.trim().to_string();
+    if text.is_empty() {
+        return Err("模型没有返回内容".to_string());
+    }
+    Ok(text)
 }
 
 pub async fn fetch_models(

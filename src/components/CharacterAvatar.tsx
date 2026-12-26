@@ -2,6 +2,7 @@ import { resource } from "nsh";
 import { Avatar } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { characterId } from "../store";
+import { avatarShapeClass } from "../preferences";
 import type { CharacterItem } from "../types";
 
 const avatarCache = new Map<string, Promise<string>>();
@@ -19,18 +20,24 @@ export function CharacterAvatar(props: {
   size?: number;
   class?: string;
   fallbackClass?: string;
+  overrideSrc?: string | null;
+  testID?: string;
+  accessibilityLabel?: string;
 }) {
   const source = resource(
     () => characterId(props.character),
     (id) => loadAvatar(id),
   );
   const size = props.size ?? 40;
-  const shape = props.class ?? "rounded-full";
+  const shape = props.class ?? avatarShapeClass();
   const fallback = props.fallbackClass ?? "bg-secondary text-secondary-foreground text-sm font-semibold";
+  const src = props.overrideSrc && props.overrideSrc.trim() !== "" ? props.overrideSrc : source();
   return (
     <Avatar
-      src={source() || null}
+      testID={props.testID}
+      src={src || null}
       name={props.character.name}
+      accessibilityLabel={props.accessibilityLabel}
       class={`shrink-0 overflow-hidden ${shape}`}
       style={{ width: size, height: size }}
       imageClass="h-full w-full"

@@ -353,13 +353,14 @@ pub(crate) fn set_generation_action(message: &mut Value, action: Option<&str>) {
         .insert("generation_action".to_string(), json!(action));
 }
 
-pub async fn add_message(
+async fn add_message_record(
     state: &AppState,
     character: &str,
     file: &str,
     is_user: bool,
     content: &str,
     generation_action: Option<&str>,
+    attachments: Option<&Value>,
 ) -> Result<Value, String> {
     let path = chat_file_path(&state.root, character, file)?;
     let lines = read_chat_lines(&path).await?;
@@ -391,10 +392,60 @@ pub async fn add_message(
         "extra": {}
     });
     set_generation_action(&mut message, generation_action);
+    if let Some(attachments) = attachments {
+        let normalized = crate::chat_ops::normalize_message_attachments(attachments)?;
+        if normalized
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            message["extra"]["attachments"] = normalized;
+        }
+    }
     let mut lines = lines;
     lines.push(serde_json::to_string(&message).map_err(|error| error.to_string())?);
     write_chat_lines(&path, &lines).await?;
     read_chat_value(state, character, file).await
+}
+
+pub async fn add_message(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    is_user: bool,
+    content: &str,
+    generation_action: Option<&str>,
+) -> Result<Value, String> {
+    add_message_record(
+        state,
+        character,
+        file,
+        is_user,
+        content,
+        generation_action,
+        None,
+    )
+    .await
+}
+
+pub async fn add_message_with_attachments(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    is_user: bool,
+    content: &str,
+    generation_action: Option<&str>,
+    attachments: &Value,
+) -> Result<Value, String> {
+    add_message_record(
+        state,
+        character,
+        file,
+        is_user,
+        content,
+        generation_action,
+        Some(attachments),
+    )
+    .await
 }
 
 async fn chat_tree_links(state: &AppState, character: &str) -> Result<Vec<ChatTreeLink>, String> {

@@ -2,7 +2,10 @@ import { batch, Clipboard, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
-import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
+import { createAttachmentFromBytes } from "./attachments";
+import { loadMediaSettings } from "./media";
+import { loadPreferences, preferences } from "./preferences";
+import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageAttachment, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type Page = "chat" | "library" | "settings";
 export type LibrarySection =
@@ -12,7 +15,7 @@ export type LibrarySection =
   | "prompts"
   | "quickreplies"
   | "regex";
-export type SettingsSection = "home" | "model" | "data";
+export type SettingsSection = "home" | "model" | "data" | "appearance" | "media" | "extensions";
 
 export const page = signal<Page>("chat");
 export const librarySection = signal<LibrarySection>("characters");
@@ -49,6 +52,8 @@ export const importing = signal(false);
 export const notice = signal("");
 export const chatError = signal("");
 export const deletedMessage = signal<DeletedMessageSnapshot | null>(null);
+export const pendingAttachments = signal<MessageAttachment[]>([]);
+export const translatingMessageIndex = signal(-1);
 export const contextStats = signal<ContextStats | null>(null);
 export interface CharacterChatEntry {
   character: CharacterItem;
@@ -727,6 +732,8 @@ export async function boot() {
       dataRoot.set(root);
       await Tavern.open(root);
     }
+    await loadPreferences();
+    await loadMediaSettings();
     const cfg = JSON.parse(await Tavern.getConfig()) as LlmConfigInfo;
     config.set(cfg);
     activePromptPresetId.set(cfg.active_prompt_preset_id ?? null);
@@ -1114,11 +1121,174 @@ async function runGeneration(
   }
 }
 
+export async function attachPendingBytes(
+  name: string,
+  bytes: Uint8Array,
+  mime?: string,
+): Promise<boolean> {
+  if (bytes.length > 20 * 1024 * 1024) {
+    chatError.set("附件过大（最多 20 MB）");
+    return false;
+  }
+  pendingAttachments.update((list) => [
+    ...list,
+    createAttachmentFromBytes(name, bytes, mime),
+  ]);
+  return true;
+}
+
+export async function pickAttachment() {
+  try {
+    chatError.set("");
+    const picked = await pickFile({
+      title: "添加附件",
+      filters: [
+        {
+          name: "图片与文件",
+          extensions: [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp",
+            "gif",
+            "txt",
+            "md",
+            "json",
+            "csv",
+            "pdf",
+            "mp3",
+            "wav",
+            "m4a",
+            "ogg",
+          ],
+        },
+      ],
+    });
+    if (!picked) return;
+    await attachPendingBytes(picked.name, picked.bytes);
+  } catch (error) {
+    chatError.set(`添加附件失败：${messageOf(error)}`);
+  }
+}
+
+export function removePendingAttachment(id: string) {
+  pendingAttachments.update((list) =>
+    list.filter((attachment) => attachment.id !== id),
+  );
+}
+
+export async function removeMessageAttachment(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  attachmentId: string,
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.removeMessageAttachment(
+        characterId(character),
+        file,
+        index,
+        attachmentId,
+      ),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("已移除附件");
+  } catch (error) {
+    chatError.set(`移除附件失败：${messageOf(error)}`);
+  }
+}
+
+export async function addMessageAttachment(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  attachment: MessageAttachment,
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.addMessageAttachment(
+        characterId(character),
+        file,
+        index,
+        JSON.stringify(attachment),
+      ),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("已添加附件");
+  } catch (error) {
+    chatError.set(`添加附件失败：${messageOf(error)}`);
+  }
+}
+
+export async function translateMessage(
+  character: CharacterItem,
+  file: string,
+  index: number,
+) {
+  if (sending() || translatingMessageIndex() >= 0) return;
+  try {
+    translatingMessageIndex.set(index);
+    chatError.set("");
+    notice.set("");
+    const language = preferences().translation_target_language.trim() || "中文";
+    const chat = JSON.parse(
+      await Tavern.translateMessage(
+        characterId(character),
+        file,
+        index,
+        language,
+      ),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("消息已翻译");
+  } catch (error) {
+    chatError.set(`翻译失败：${messageOf(error)}`);
+  } finally {
+    translatingMessageIndex.set(-1);
+  }
+}
+
+export async function clearMessageTranslation(
+  character: CharacterItem,
+  file: string,
+  index: number,
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.clearMessageTranslation(characterId(character), file, index),
+    ) as ChatData;
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("已移除译文");
+  } catch (error) {
+    chatError.set(`移除译文失败：${messageOf(error)}`);
+  }
+}
+
 export async function sendMessage() {
   const character = selected();
   const chat = currentChat();
   const text = draft().trim();
-  if (!character || !chat || !text || sending()) return;
+  const attachments = pendingAttachments();
+  if (!character || !chat || sending()) return;
+  if (!text && attachments.length === 0) return;
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
@@ -1126,11 +1296,20 @@ export async function sendMessage() {
     return;
   }
   draft.set("");
+  pendingAttachments.set([]);
   const file = chat.file_name;
   await runGeneration(
     character,
     file,
-    () => Tavern.sendMessage(characterId(character), file, text),
+    () =>
+      attachments.length > 0
+        ? Tavern.sendMessageWithAttachments(
+            characterId(character),
+            file,
+            text,
+            JSON.stringify(attachments),
+          )
+        : Tavern.sendMessage(characterId(character), file, text),
     () => reloadChat(character, file),
     "send",
   );

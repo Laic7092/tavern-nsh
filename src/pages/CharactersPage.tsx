@@ -23,6 +23,7 @@ import {
 } from "../store";
 import type { CharacterFields, CharacterItem } from "../types";
 import { CharacterAvatar } from "../components/CharacterAvatar";
+import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
 import {
@@ -218,6 +219,8 @@ function Detail(props: {
             )}
           </View>
         </View>
+
+        <CharacterSpritesCard character={props.character} />
 
         <View class="gap-3">
           <Text class="text-sm font-semibold text-foreground">角色设定</Text>

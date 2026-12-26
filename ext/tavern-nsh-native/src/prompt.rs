@@ -436,6 +436,51 @@ fn push_prefix_message(messages: &mut Vec<Value>, role: &str, content: &str) {
     messages.push(json!({ "role": role, "content": content }));
 }
 
+fn image_attachment_urls(extra: &Value) -> Vec<String> {
+    let mut urls = Vec::new();
+    let Some(items) = extra.get("attachments").and_then(Value::as_array) else {
+        return urls;
+    };
+    for item in items {
+        let mime = item
+            .get("mime")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let Some(data_url) = item.get("data_url").and_then(Value::as_str) else {
+            continue;
+        };
+        let trimmed = data_url.trim();
+        if (mime.starts_with("image/") || trimmed.starts_with("data:image/"))
+            && trimmed.starts_with("data:image/")
+        {
+            urls.push(trimmed.to_string());
+            if urls.len() >= 8 {
+                break;
+            }
+        }
+    }
+    urls
+}
+
+fn history_message_content(text: &str, extra: &Value) -> Value {
+    let images = image_attachment_urls(extra);
+    if images.is_empty() {
+        return json!(text);
+    }
+    let mut parts = Vec::new();
+    if !text.trim().is_empty() {
+        parts.push(json!({ "type": "text", "text": text }));
+    }
+    for url in images {
+        parts.push(json!({
+            "type": "image_url",
+            "image_url": { "url": url }
+        }));
+    }
+    Value::Array(parts)
+}
+
 fn fnv_hash(bytes: &[u8]) -> String {
     let mut hash = 1469598103934665603_u64;
     for byte in bytes {
@@ -707,7 +752,8 @@ pub fn assemble_prompt(
     let mut history_len = 0usize;
     for message in history {
         let content = message.mes.as_str();
-        if content.trim().is_empty() {
+        let has_images = message.is_user && !image_attachment_urls(&message.extra).is_empty();
+        if content.trim().is_empty() && !has_images {
             continue;
         }
         let role = if message.is_system {
@@ -717,7 +763,12 @@ pub fn assemble_prompt(
         } else {
             "assistant"
         };
-        messages.push(json!({ "role": role, "content": content }));
+        let content_value = if message.is_user {
+            history_message_content(content, &message.extra)
+        } else {
+            json!(content)
+        };
+        messages.push(json!({ "role": role, "content": content_value }));
         history_len += 1;
     }
     messages.extend(tail_messages);
