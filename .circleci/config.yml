@@ -45,8 +45,11 @@ jobs:
             if ! command -v rustup >/dev/null 2>&1; then
               curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
             fi
-            echo 'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
-            export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+            mkdir -p "$HOME/bin"
+            cp scripts/ios-cc-wrapper.sh "$HOME/bin/cc"
+            chmod +x "$HOME/bin/cc"
+            echo 'export PATH="$HOME/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+            export PATH="$HOME/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
             rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
             rustup default "$RUST_TOOLCHAIN"
             rustup target add aarch64-apple-ios --toolchain "$RUST_TOOLCHAIN"
@@ -60,6 +63,7 @@ jobs:
             set -euo pipefail
             OUT="$HOME/ios"
             IPA="$CIRCLE_WORKING_DIRECTORY/tavern-nsh.ipa"
+            export IOS_LINK_ROOT="$CIRCLE_WORKING_DIRECTORY"
 
             nsh package --target ios --out "$OUT"
 

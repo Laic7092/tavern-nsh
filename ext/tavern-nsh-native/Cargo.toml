@@ -16,9 +16,3 @@ base64 = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "sync", "time", "net"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls"] }
 futures-util = "0.3"
-
-# NSH 0.10.1's iOS runner does not propagate the native link directive from
-# quickjs-jit-sys (a transitive dependency of the runtime). Keeping it as a
-# direct iOS dependency makes Cargo pass its static library to the final link.
-[target.'cfg(target_os = "ios")'.dependencies]
-quickjs-jit-sys = { version = "=0.15.1", default-features = false }
