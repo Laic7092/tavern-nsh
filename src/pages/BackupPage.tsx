@@ -153,7 +153,7 @@ export function BackupPage(props: { embedded?: boolean } = {}) {
   }
   return (
     <PageScaffold
-      title="数据备份"
+      title="数据与备份"
       testID="backup-panel"
       maxWidth={780}
     >

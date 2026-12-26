@@ -121,7 +121,6 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.clear("id:persona-user-name");
   await app.type("id:persona-user-name", "旅人");
   await app.type("id:persona-content", "旅者人设");
-  await app.press("id:save-persona");
   await app.waitFor("text:用户人设已保存", { timeout: 15000 });
   await app.press("id:library-tab-worldinfo");
   await app.press("id:library-tab-persona");
@@ -131,6 +130,8 @@ test("persona, generation defaults and prompt preview are kept in their own plac
 
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   expect(app.shows("id:settings-user-name")).toBe(false);
   expect(app.shows("id:persona-content")).toBe(false);
   await app.press("id:settings-provider-select");

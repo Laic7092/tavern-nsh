@@ -8,7 +8,6 @@ import {
   notice,
   saveModelSettings,
   settingsError,
-  settingsSection,
   testProviderConnection,
 } from "../store";
 import type {
@@ -18,6 +17,7 @@ import type {
 } from "../types";
 import {
   ActionButton,
+  Badge,
   CollapsibleCard,
   compact,
   bindIOSHeaderAction,
@@ -27,9 +27,7 @@ import {
   PageScaffold,
   SaveBar,
   SectionCard,
-  SectionTabs,
 } from "../components/ui";
-import { BackupPage } from "./BackupPage";
 import { dismissToastByTestID, toastSignal } from "../toast";
 
 const EMPTY_PROVIDER: ProviderCatalogEntry = {
@@ -76,7 +74,110 @@ function syncIfChanged<T>(
   if (!Object.is(target(), next)) target.set(next);
 }
 
-export function SettingsPage() {
+function SettingsEntry(props: {
+  testID: string;
+  glyph: string;
+  title: string;
+  detail: string;
+  badge?: string;
+  disabled?: boolean;
+  onPress?: () => void;
+}) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.title}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class="w-full flex-row items-center gap-3 bg-card px-4 py-3.5 active:opacity-80 disabled:opacity-45"
+    >
+      <View class="h-9 w-9 items-center justify-center rounded-xl bg-muted">
+        <Text class="text-base">{props.glyph}</Text>
+      </View>
+      <View class="flex-1 gap-0.5">
+        <View class="flex-row items-center gap-2">
+          <Text class="text-sm font-medium text-card-foreground">
+            {props.title}
+          </Text>
+          {props.badge ? (
+            <Badge tone="muted">
+              <Text class="text-[11px] text-muted-foreground">
+                {props.badge}
+              </Text>
+            </Badge>
+          ) : null}
+        </View>
+        <Text
+          class="text-xs text-muted-foreground"
+          style={{ numberOfLines: 2 }}
+        >
+          {props.detail}
+        </Text>
+      </View>
+      {props.disabled ? null : (
+        <Text class="text-base text-muted-foreground">›</Text>
+      )}
+    </Button>
+  );
+}
+
+export function MyPage(props: {
+  onOpenModel: () => void;
+  onOpenData: () => void;
+}) {
+  return (
+    <PageScaffold title="我的" testID="settings-panel" maxWidth={720}>
+      <View
+        testID="settings-profile-card"
+        class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
+      >
+        <View class="h-11 w-11 items-center justify-center rounded-full bg-muted">
+          <Text class="text-lg">👤</Text>
+        </View>
+        <View class="flex-1 gap-0.5">
+          <Text class="text-sm font-semibold text-card-foreground">
+            本地用户
+          </Text>
+          <Text class="text-xs text-muted-foreground">
+            个人资料与账号同步 · 后续支持
+          </Text>
+        </View>
+        <Badge tone="muted">
+          <Text class="text-[11px] text-muted-foreground">占位</Text>
+        </Badge>
+      </View>
+
+      <View class="overflow-hidden rounded-2xl border border-border bg-card">
+        <SettingsEntry
+          testID="settings-entry-model"
+          glyph="⚙️"
+          title="模型与生成"
+          detail="模型连接、生成参数与推理设置"
+          onPress={props.onOpenModel}
+        />
+        <View class="mx-4 h-px bg-border" />
+        <SettingsEntry
+          testID="settings-entry-data"
+          glyph="💾"
+          title="数据与备份"
+          detail="完整备份、恢复与数据目录"
+          onPress={props.onOpenData}
+        />
+        <View class="mx-4 h-px bg-border" />
+        <SettingsEntry
+          testID="settings-entry-sync"
+          glyph="☁️"
+          title="同步"
+          detail="多端同步与更多扩展入口"
+          badge="即将推出"
+          disabled
+        />
+      </View>
+    </PageScaffold>
+  );
+}
+
+export function ModelSettingsPage() {
   const initial = untracked(() => config());
   const provider = signal(initial.provider || "custom");
   const apiFormat = signal(initial.api_format || "openai_compat");
@@ -317,7 +418,7 @@ export function SettingsPage() {
   }
 
   effect(() => {
-    if (!nativeIOSHeader() || settingsSection() !== "model") return;
+    if (!nativeIOSHeader()) return;
     return bindIOSHeaderAction({
       key: "save-settings",
       label: saving() ? "保存中…" : "保存设置",
@@ -329,12 +430,12 @@ export function SettingsPage() {
   return (
     <View class="flex-1">
     <PageScaffold
-      title="设置"
-      testID="settings-panel"
+      title="模型与生成"
+      testID="settings-model-panel"
       hideHeader={compact()}
       maxWidth={860}
       footer={
-        settingsSection() === "model" && !nativeIOSHeader() ? (
+        !nativeIOSHeader() ? (
           <SaveBar>
             <View class="flex-1" />
             <ActionButton
@@ -349,21 +450,6 @@ export function SettingsPage() {
         ) : undefined
       }
     >
-      <SectionTabs
-        testID="settings-tabs"
-        accessibilityLabel="设置分类"
-        items={[
-          { value: "model", label: "模型与生成", testID: "settings-tab-model" },
-          { value: "data", label: "数据与备份", testID: "settings-tab-data" },
-        ]}
-        value={settingsSection()}
-        onChange={(value) => settingsSection.set(value)}
-      />
-
-      {settingsSection() === "data" ? (
-        <BackupPage embedded />
-      ) : (
-        <>
           <SectionCard
             title="模型服务"
           >
@@ -754,8 +840,6 @@ export function SettingsPage() {
             </View>
 
           </SectionCard>
-        </>
-      )}
     </PageScaffold>
     </View>
   );

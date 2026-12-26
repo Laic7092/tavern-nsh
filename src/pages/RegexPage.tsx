@@ -26,6 +26,7 @@ import {
   SwitchControl,
 } from "../components/ui";
 import { toastSignal } from "../toast";
+import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
 import { librarySubpage } from "../uiState";
 
 function targetLabel(target: RegexTarget): string {
@@ -194,6 +195,24 @@ export function RegexPage() {
       onPress={beginNew}
     />
   );
+
+  effect(() => {
+    if (!compact()) return;
+    const routes = stack.routes();
+    const top = routes[routes.length - 1];
+    if (top && top.kind !== "list") return;
+    const actions: HeaderAction[] = [
+      {
+        key: "regex-new",
+        testID: "regex-new",
+        label: "新建正则脚本",
+        icon: "add",
+        onPress: beginNew,
+      },
+    ];
+    return bindLibraryHeaderActions(actions);
+  });
+
   const listView = (
     <View
       class={
@@ -207,13 +226,11 @@ export function RegexPage() {
           : { width: compact() ? "100%" : medium() ? 264 : 296 }
       }
     >
-      <View
-        class={`flex-row items-center justify-end border-b border-border ${
-          compact() ? "px-3 py-2" : "px-4 py-3"
-        }`}
-      >
-        {newButton()}
-      </View>
+      {compact() ? null : (
+        <View class="flex-row items-center justify-end border-b border-border px-4 py-3">
+          {newButton()}
+        </View>
+      )}
       <List
         testID="regex-list"
         each={regexScripts()}

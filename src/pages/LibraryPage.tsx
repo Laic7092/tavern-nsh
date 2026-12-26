@@ -1,4 +1,4 @@
-import { safeArea, Text, View } from "nsh";
+import { View } from "nsh";
 import {
   characterDetail,
   characters,
@@ -7,8 +7,8 @@ import {
   showCharacterDetail,
   type LibrarySection,
 } from "../store";
-import { librarySubpage, searchOpen } from "../uiState";
-import { ActionButton, compact, SectionTabs } from "../components/ui";
+import { librarySubpage } from "../uiState";
+import { compact, SectionTabs } from "../components/ui";
 import { CharactersPage } from "./CharactersPage";
 import { PersonaPage } from "./PersonaPage";
 import { WorldInfoPage } from "./WorldInfoPage";
@@ -53,46 +53,17 @@ export function LibraryPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      {compact() ? (
-        librarySubpage() ? null : (
-          <View
-            class="border-b border-border bg-card"
-            style={{ paddingTop: safeArea().top }}
-          >
-            <View class="h-11 flex-row items-center justify-between px-4">
-              <Text class="text-base font-semibold text-card-foreground">
-                库
-              </Text>
-              <ActionButton
-                testID="open-search"
-                label="🔍"
-                tone="ghost"
-                accessibilityLabel="搜索全部内容"
-                onPress={() => searchOpen.set(true)}
-              />
-            </View>
-            <View
-              style={{
-                paddingLeft: 16,
-                paddingRight: 16,
-                paddingBottom: 8,
-              }}
-            >
-              {tabs}
-            </View>
-          </View>
-        )
-      ) : (
+      {compact() && librarySubpage() ? null : (
         <View class="border-b border-border bg-card">
           <View
             class="gap-2"
             style={{
               alignSelf: "center",
               width: "100%",
-              paddingLeft: 28,
-              paddingRight: 28,
-              paddingTop: 14,
-              paddingBottom: 10,
+              paddingLeft: compact() ? 16 : 28,
+              paddingRight: compact() ? 16 : 28,
+              paddingTop: compact() ? 8 : 14,
+              paddingBottom: compact() ? 8 : 10,
             }}
           >
             {tabs}

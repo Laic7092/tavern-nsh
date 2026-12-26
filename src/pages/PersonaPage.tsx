@@ -1,55 +1,90 @@
-import { effect, signal, View } from "nsh";
+import { effect, signal } from "nsh";
 import { config, messageOf, saveOptions } from "../store";
-import {
-  ActionButton,
-  bindIOSHeaderAction,
-  compact,
-  Field,
-  nativeIOSHeader,
-  PageScaffold,
-  SaveBar,
-  SectionCard,
-} from "../components/ui";
+import { Field, PageScaffold, SectionCard } from "../components/ui";
 import { notify, toastSignal } from "../toast";
 
 export function PersonaPage() {
   const initial = config();
   const userName = signal(initial.user_name || "User");
   const persona = signal(initial.persona || "");
+  const savedUserName = signal(initial.user_name || "User");
+  const savedPersona = signal(initial.persona || "");
   const saving = signal(false);
   const error = signal("");
   const pageNotice = signal("");
 
-  toastSignal(() => error(), () => error.set(""), { tone: "error", testID: "persona-error" });
+  toastSignal(() => error(), () => error.set(""), {
+    tone: "error",
+    testID: "persona-error",
+  });
 
-  toastSignal(() => pageNotice(), () => pageNotice.set(""), { testID: "persona-notice" });
+  toastSignal(() => pageNotice(), () => pageNotice.set(""), {
+    testID: "persona-notice",
+  });
 
-  async function save() {
-    if (saving()) return;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function queueSave(delay = 500) {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      void persist();
+    }, delay);
+  }
+
+  async function persist() {
+    const nextUser = userName();
+    const nextPersona = persona();
+    if (nextUser === savedUserName() && nextPersona === savedPersona()) return;
+    if (saving()) {
+      queueSave(200);
+      return;
+    }
     saving.set(true);
     error.set("");
     pageNotice.set("");
     try {
       await saveOptions({
-        user_name: userName(),
-        persona: persona(),
+        user_name: nextUser,
+        persona: nextPersona,
       });
+      savedUserName.set(nextUser);
+      savedPersona.set(nextPersona);
       notify("用户人设已保存", { testID: "persona-notice" });
     } catch (caught) {
       error.set(`保存用户人设失败：${messageOf(caught)}`);
     } finally {
       saving.set(false);
+      if (
+        userName() !== savedUserName() ||
+        persona() !== savedPersona()
+      ) {
+        queueSave(500);
+      }
     }
   }
 
   effect(() => {
-    if (!nativeIOSHeader()) return;
-    return bindIOSHeaderAction({
-      key: "save-persona",
-      label: saving() ? "保存中…" : "保存人设",
-      disabled: saving(),
-      onPress: () => void save(),
-    });
+    const nextUser = userName();
+    const nextPersona = persona();
+    if (nextUser === savedUserName() && nextPersona === savedPersona()) return;
+    queueSave(500);
+    return () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = undefined;
+      }
+    };
+  });
+
+  effect(() => {
+    return () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = undefined;
+      }
+      void persist();
+    };
   });
 
   return (
@@ -58,24 +93,7 @@ export function PersonaPage() {
       testID="persona-panel"
       maxWidth={860}
       hideHeader
-      footer={
-        nativeIOSHeader() ? undefined : (
-          <SaveBar>
-            <View class="flex-1" />
-            <ActionButton
-              testID="save-persona"
-              label={saving() ? "保存中…" : "保存人设"}
-              tone="primary"
-              size="lg"
-              disabled={saving()}
-              onPress={() => void save()}
-              class={compact() ? "w-full" : ""}
-            />
-          </SaveBar>
-        )
-      }
     >
-
       <SectionCard title="你的身份">
         <Field
           label="用户名称"

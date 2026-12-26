@@ -45,6 +45,7 @@ import {
 } from "../components/ui";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
+import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
 import { librarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
@@ -519,6 +520,45 @@ export function CharactersPage() {
     color: token("card-foreground"),
     tintColor: token("primary"),
   };
+
+  effect(() => {
+    if (!compact()) return;
+    const routes = stack.routes();
+    const top = routes[routes.length - 1];
+    if (top && top.kind !== "list") return;
+    const actions: HeaderAction[] = [
+      {
+        key: "characters-import",
+        testID: "characters-import",
+        label: importing() ? "导入中…" : "导入角色",
+        icon: "import",
+        disabled: importing(),
+        onPress: importCharacter,
+      },
+      {
+        key: "characters-more",
+        testID: "characters-more",
+        label: "更多角色操作",
+        icon: "more",
+        disabled: importing(),
+        menu: [
+          { id: "new", label: "新建角色", testID: "characters-new", icon: "add" },
+          {
+            id: "url",
+            label: "从链接导入",
+            testID: "characters-import-url",
+            icon: "link",
+          },
+        ],
+        onSelect: (id) => {
+          if (id === "new") beginCreate();
+          if (id === "url") void importCharacterFromUrl();
+        },
+      },
+    ];
+    return bindLibraryHeaderActions(actions);
+  });
+
   const listView = (
 <View
             class={
@@ -535,30 +575,32 @@ export function CharactersPage() {
             }
           >
             <View class={compact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
-              <View class="flex-row items-center justify-end gap-3">
-                <View class="flex-row items-center gap-2">
-                  <ActionButton
-                    testID="characters-import"
-                    label={importing() ? "导入中…" : "导入"}
-                    tone="primary"
-                    disabled={importing()}
-                    onPress={importCharacter}
-                  />
-                  <MoreMenu
-                    testID="characters-more"
-                    accessibilityLabel="更多角色操作"
-                    disabled={importing()}
-                    items={[
-                      { id: "new", label: "新建角色", testID: "characters-new" },
-                      { id: "url", label: "从链接导入", testID: "characters-import-url" },
-                    ]}
-                    onSelect={(id) => {
-                      if (id === "new") beginCreate();
-                      if (id === "url") void importCharacterFromUrl();
-                    }}
-                  />
+              {!compact() ? (
+                <View class="flex-row items-center justify-end gap-3">
+                  <View class="flex-row items-center gap-2">
+                    <ActionButton
+                      testID="characters-import"
+                      label={importing() ? "导入中…" : "导入"}
+                      tone="primary"
+                      disabled={importing()}
+                      onPress={importCharacter}
+                    />
+                    <MoreMenu
+                      testID="characters-more"
+                      accessibilityLabel="更多角色操作"
+                      disabled={importing()}
+                      items={[
+                        { id: "new", label: "新建角色", testID: "characters-new" },
+                        { id: "url", label: "从链接导入", testID: "characters-import-url" },
+                      ]}
+                      onSelect={(id) => {
+                        if (id === "new") beginCreate();
+                        if (id === "url") void importCharacterFromUrl();
+                      }}
+                    />
+                  </View>
                 </View>
-              </View>
+              ) : null}
               <Input
                 testID="characters-search"
                 accessibilityLabel="搜索角色"
@@ -576,7 +618,7 @@ export function CharactersPage() {
                 keyExtractor={(character) => character.avatar}
                 estimatedItemSize={78}
                 class="flex-1"
-                contentClass="gap-1.5 p-3"
+                contentClass="gap-1 p-2"
                 header={
                   !ready() ? (
                     <Text class="px-2 py-4 text-xs text-muted-foreground">
@@ -604,6 +646,7 @@ export function CharactersPage() {
                       accessibilityLabel={`查看角色 ${character().name}`}
                       accessibilityState={{
                         selected:
+                          !compact() &&
                           !editing() &&
                           characterDetail()?.avatar === character().avatar,
                       }}
@@ -615,39 +658,38 @@ export function CharactersPage() {
                         showRoute({ kind: "detail" });
                         void showCharacterDetail(character());
                       }}
-                      class={`rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
+                      class={`flex-row items-center gap-3 px-2 py-2.5 ${
+                        !compact() &&
                         !editing() &&
                         characterDetail()?.avatar === character().avatar
-                          ? "border-primary bg-muted"
-                          : "border-transparent bg-card"
+                          ? "rounded-xl bg-muted"
+                          : ""
                       }`}
                     >
-                      <View class="flex-row items-center gap-3">
-                        <CharacterAvatar character={character()} size={40} />
-                        <View class="flex-1 gap-0.5">
-                          <Text
-                            class="text-sm font-medium text-card-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {character().name}
-                          </Text>
+                      <CharacterAvatar character={character()} size={40} />
+                      <View class="flex-1 gap-0.5">
+                        <Text
+                          class="text-sm font-medium text-card-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {character().name}
+                        </Text>
+                        <Text
+                          class="text-xs text-muted-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {character().creator || character().avatar}
+                        </Text>
+                        {hasText(character().description) ? (
                           <Text
                             class="text-xs text-muted-foreground"
                             style={{ numberOfLines: 1 }}
                           >
-                            {character().creator || character().avatar}
+                            {characterMacroText(character().description, character().name)}
                           </Text>
-                          {hasText(character().description) ? (
-                            <Text
-                              class="text-xs text-muted-foreground"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {characterMacroText(character().description, character().name)}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <Text class="text-xs text-muted-foreground">›</Text>
+                        ) : null}
                       </View>
+                      <Text class="text-xs text-muted-foreground">›</Text>
                     </View>
                 )}
               </List>

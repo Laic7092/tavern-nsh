@@ -35,6 +35,8 @@ test("saves model settings", async () => {
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel");
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
   await app.clear("id:settings-model");

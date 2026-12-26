@@ -29,6 +29,7 @@ import {
   bindIOSHeaderAction,
   ChoiceGroup,
   CollapsibleCard,
+  compact,
   Field,
   MENU_ITEM_CLASS,
   MoreMenu,
@@ -37,6 +38,7 @@ import {
   SectionCard,
   SwitchControl,
 } from "../components/ui";
+import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
 import { toastSignal } from "../toast";
 
 const LAYER_LABELS: Record<string, string> = {
@@ -492,6 +494,53 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     });
   });
 
+  effect(() => {
+    if (!props.embedded || !compact()) return;
+    const actions: HeaderAction[] = [
+      {
+        key: "prompt-new-preset",
+        testID: "prompt-new-preset",
+        label: "新建预设",
+        icon: "add",
+        disabled: presetSaving() || presetImporting(),
+        onPress: beginNewPreset,
+      },
+      {
+        key: "prompt-more",
+        testID: "prompt-more",
+        label: "更多预设操作",
+        icon: "more",
+        disabled: presetImporting() || presetSaving(),
+        menu: [
+          {
+            id: "jailbreak",
+            label: "内置破限",
+            testID: "builtin-jailbreak-preset",
+            icon: "builtin",
+          },
+          {
+            id: "import",
+            label: "导入预设文件",
+            testID: "import-prompt-preset",
+            icon: "import",
+          },
+          {
+            id: "url",
+            label: "从链接导入",
+            testID: "import-prompt-preset-url",
+            icon: "link",
+          },
+        ],
+        onSelect: (id) => {
+          if (id === "jailbreak") void loadBuiltinJailbreak();
+          if (id === "import") void importPreset();
+          if (id === "url") void importPresetFromUrl();
+        },
+      },
+    ];
+    return bindLibraryHeaderActions(actions);
+  });
+
   return (
     <PageScaffold
       title="提示词预设"
@@ -503,30 +552,32 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       <SectionCard
         title="预设库"
         action={
-          <View class="flex-row flex-wrap items-center gap-2">
-            <ActionButton
-              testID="prompt-new-preset"
-              label="新建预设"
-              tone="primary"
-              disabled={presetSaving() || presetImporting()}
-              onPress={beginNewPreset}
-            />
-            <MoreMenu
-              testID="prompt-more"
-              accessibilityLabel="更多预设操作"
-              disabled={presetImporting() || presetSaving()}
-              items={[
-                { id: "jailbreak", label: "内置破限", testID: "builtin-jailbreak-preset" },
-                { id: "import", label: "导入预设文件", testID: "import-prompt-preset" },
-                { id: "url", label: "从链接导入", testID: "import-prompt-preset-url" },
-              ]}
-              onSelect={(id) => {
-                if (id === "jailbreak") void loadBuiltinJailbreak();
-                if (id === "import") void importPreset();
-                if (id === "url") void importPresetFromUrl();
-              }}
-            />
-          </View>
+          props.embedded && compact() ? undefined : (
+            <View class="flex-row flex-wrap items-center gap-2">
+              <ActionButton
+                testID="prompt-new-preset"
+                label="新建预设"
+                tone="primary"
+                disabled={presetSaving() || presetImporting()}
+                onPress={beginNewPreset}
+              />
+              <MoreMenu
+                testID="prompt-more"
+                accessibilityLabel="更多预设操作"
+                disabled={presetImporting() || presetSaving()}
+                items={[
+                  { id: "jailbreak", label: "内置破限", testID: "builtin-jailbreak-preset" },
+                  { id: "import", label: "导入预设文件", testID: "import-prompt-preset" },
+                  { id: "url", label: "从链接导入", testID: "import-prompt-preset-url" },
+                ]}
+                onSelect={(id) => {
+                  if (id === "jailbreak") void loadBuiltinJailbreak();
+                  if (id === "import") void importPreset();
+                  if (id === "url") void importPresetFromUrl();
+                }}
+              />
+            </View>
+          )
         }
       >
         <View testID="prompt-preset-panel" class="gap-2.5">

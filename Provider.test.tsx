@@ -6,6 +6,8 @@ test("provider templates and provider parameters save through settings", async (
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
   await app.press("id:settings-provider-select");
   await app.waitFor("role:option[Claude]", { timeout: 15000 });
@@ -40,6 +42,8 @@ test("provider settings validate errors and connection failures", async () => {
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
   await app.press("id:settings-provider-select");
   await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
@@ -87,6 +91,8 @@ test("provider catalog includes OpenCode Go and saves it", async () => {
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:settings-provider-select");
   await app.waitFor("id:provider-picker-search", { timeout: 15000 });
   await app.type("id:provider-picker-search", "OpenCode Go");
@@ -114,6 +120,8 @@ test("custom request headers and extra body save through settings", async () => 
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");

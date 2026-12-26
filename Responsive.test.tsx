@@ -7,6 +7,7 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   await app.press("id:character-switcher");
   await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
   await app.press("role:option[Seraphina]");
+  await app.press("id:new-chat");
   await app.waitFor("id:message-input", { timeout: 15000 });
   // Persistent chrome stays compact in a mobile conversation: no global
   // topbar, short header/input, no quick-action row, and no tab bar on the
@@ -53,6 +54,12 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   const panel = app.layout("id:settings-panel");
   expect(panel?.width ?? 0).toBeLessThanOrEqual(420);
+  expect(app.shows("id:settings-profile-card")).toBe(true);
+  expect(app.shows("id:settings-entry-sync")).toBe(true);
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-base-url", { timeout: 15000 });
+  await app.back();
+  await app.waitFor("id:settings-panel", { timeout: 15000 });
 });
 
 const LONG_CHAT = JSON.stringify({
@@ -68,7 +75,7 @@ const LONG_CHAT = JSON.stringify({
 
 test("mobile scroll-to-bottom floats over the message area without shifting input", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
-  await app.waitFor("text:Seraphina", { timeout: 30000 });
+  await app.waitFor("id:character-switcher", { timeout: 30000 });
   app.onPick(() => [
     {
       name: "长聊天.json",
@@ -107,6 +114,7 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
   await app.press("id:character-switcher");
   await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
   await app.press("role:option[Seraphina]");
+  await app.press("id:new-chat");
   await app.waitFor("id:message-input", { timeout: 15000 });
   const headerAction = app.layout("id:chat-context");
   const input = app.layout("id:message-input");
@@ -165,6 +173,7 @@ test("native iOS navigation stack goes back from a chat to the list", async () =
   await app.press("id:character-switcher");
   await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
   await app.press("role:option[Seraphina]");
+  await app.press("id:new-chat");
   await app.waitFor("id:chat-page", { timeout: 15000 });
   await app.waitFor("id:message-input", { timeout: 15000 });
   // Navigation is owned by NavStack; no hand-drawn edge strip remains.

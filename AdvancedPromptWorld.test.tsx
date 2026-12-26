@@ -108,6 +108,9 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
   );
 
   await app.press("id:world-mode-keyword");
+  await app.waitFor("text:世界书设置已保存：关键词动态模式（触发条目放尾部）", {
+    timeout: 15000,
+  });
   await app.type("id:world-scan-text", "the ruins are quiet tonight");
   await app.press("id:world-scan-button");
   await app.waitFor("id:world-scan-result", { timeout: 15000 });
@@ -123,7 +126,6 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
 
   await app.clear("id:world-settings-budget");
   await app.press("id:world-mode-static");
-  await app.press("id:save-world-settings");
   await app.waitFor("text:世界书设置已保存：静态全量模式（全部进入稳定前缀）", {
     timeout: 15000,
   });
@@ -237,6 +239,8 @@ test("prompt presets stay focused while persona and generation live elsewhere", 
 
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-model");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   expect(app.shows("id:settings-base-url")).toBe(true);
   expect(app.shows("id:generation-temperature")).toBe(true);
   expect(app.shows("id:settings-user-name")).toBe(false);

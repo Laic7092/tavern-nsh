@@ -46,6 +46,7 @@ import {
   SwitchControl,
 } from "../components/ui";
 import { toastSignal } from "../toast";
+import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
 import { librarySubpage } from "../uiState";
 
 interface EntryDraft {
@@ -219,6 +220,10 @@ function worldSettingsPatch(
     entry_format: draft.entryFormat.trim() ? draft.entryFormat : null,
     separator: draft.separator,
   };
+}
+
+function settingsSnapshot(draft: WorldSettingsDraft): string {
+  return JSON.stringify(worldSettingsPatch(draft));
 }
 
 function EntryEditor(props: {
@@ -527,6 +532,7 @@ export function WorldInfoPage() {
   const worldSettings = signal<WorldSettingsDraft>(
     draftWorldSettings(config().world_info),
   );
+  const savedSettingsSnapshot = signal(settingsSnapshot(worldSettings()));
   const savingSettings = signal(false);
   const scanText = signal("");
   const scanning = signal(false);
@@ -657,15 +663,22 @@ export function WorldInfoPage() {
   }
 
   async function saveSettings() {
-    if (savingSettings()) return;
+    const draft = worldSettings();
+    const snapshot = settingsSnapshot(draft);
+    if (snapshot === savedSettingsSnapshot()) return;
+    if (savingSettings()) {
+      queueSettingsSave(200);
+      return;
+    }
     savingSettings.set(true);
     worldError.set("");
     worldNotice.set("");
     try {
-      const updated = await saveWorldInfoSettings(
-        worldSettingsPatch(worldSettings()),
-      );
-      worldSettings.set(draftWorldSettings(updated));
+      const updated = await saveWorldInfoSettings(worldSettingsPatch(draft));
+      savedSettingsSnapshot.set(settingsSnapshot(draftWorldSettings(updated)));
+      if (settingsSnapshot(worldSettings()) === snapshot) {
+        worldSettings.set(draftWorldSettings(updated));
+      }
       worldNotice.set(
         updated.activation === "keyword"
           ? "世界书设置已保存：关键词动态模式（触发条目放尾部）"
@@ -675,8 +688,43 @@ export function WorldInfoPage() {
       worldError.set(`保存世界书设置失败：${messageOf(error)}`);
     } finally {
       savingSettings.set(false);
+      if (settingsSnapshot(worldSettings()) !== savedSettingsSnapshot()) {
+        queueSettingsSave(500);
+      }
     }
   }
+
+  let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function queueSettingsSave(delay = 500) {
+    if (settingsTimer) clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(() => {
+      settingsTimer = undefined;
+      void saveSettings();
+    }, delay);
+  }
+
+  effect(() => {
+    const snapshot = settingsSnapshot(worldSettings());
+    if (snapshot === savedSettingsSnapshot()) return;
+    queueSettingsSave(500);
+    return () => {
+      if (settingsTimer) {
+        clearTimeout(settingsTimer);
+        settingsTimer = undefined;
+      }
+    };
+  });
+
+  effect(() => {
+    return () => {
+      if (settingsTimer) {
+        clearTimeout(settingsTimer);
+        settingsTimer = undefined;
+      }
+      void saveSettings();
+    };
+  });
 
   async function testScan() {
     const book = selectedBook();
@@ -721,6 +769,39 @@ export function WorldInfoPage() {
     color: token("card-foreground"),
     tintColor: token("primary"),
   };
+
+  effect(() => {
+    if (!compact()) return;
+    const routes = stack.routes();
+    const top = routes[routes.length - 1];
+    if (top && top.kind !== "list") return;
+    const actions: HeaderAction[] = [
+      {
+        key: "world-import",
+        testID: "world-import",
+        label: "导入世界书",
+        icon: "import",
+        onPress: importWorldBook,
+      },
+      {
+        key: "world-more",
+        testID: "world-more",
+        label: "更多世界书操作",
+        icon: "more",
+        menu: [
+          {
+            id: "url",
+            label: "从链接导入",
+            testID: "world-import-url",
+            icon: "link",
+          },
+        ],
+        onSelect: () => void importWorldBookFromUrl(),
+      },
+    ];
+    return bindLibraryHeaderActions(actions);
+  });
+
   const listView = (
 <View
             class={
@@ -736,28 +817,26 @@ export function WorldInfoPage() {
                 : { width: compact() ? "100%" : medium() ? 264 : 296 }
             }
           >
-            <View
-              class={`flex-row items-center justify-end gap-3 border-b border-border ${
-                compact() ? "px-3 py-2.5" : "px-4 py-4"
-              }`}
-            >
-              <View class="flex-row items-center gap-2">
-                <ActionButton
-                  testID="world-import"
-                  label="导入"
-                  tone="primary"
-                  onPress={importWorldBook}
-                />
-                <MoreMenu
-                  testID="world-more"
-                  accessibilityLabel="更多世界书操作"
-                  items={[
-                    { id: "url", label: "从链接导入", testID: "world-import-url" },
-                  ]}
-                  onSelect={() => void importWorldBookFromUrl()}
-                />
+            {compact() ? null : (
+              <View class="flex-row items-center justify-end gap-3 border-b border-border px-4 py-4">
+                <View class="flex-row items-center gap-2">
+                  <ActionButton
+                    testID="world-import"
+                    label="导入"
+                    tone="primary"
+                    onPress={importWorldBook}
+                  />
+                  <MoreMenu
+                    testID="world-more"
+                    accessibilityLabel="更多世界书操作"
+                    items={[
+                      { id: "url", label: "从链接导入", testID: "world-import-url" },
+                    ]}
+                    onSelect={() => void importWorldBookFromUrl()}
+                  />
+                </View>
               </View>
-            </View>
+            )}
 
             <View class="flex-1">
               <List
@@ -1039,17 +1118,6 @@ export function WorldInfoPage() {
                       >
                         {budgetSummary()}
                       </Text>
-                      <View class="flex-row flex-wrap items-center gap-2">
-                        {nativeIOSHeader() ? null : (
-                          <ActionButton
-                            testID="save-world-settings"
-                            label={savingSettings() ? "保存中…" : "保存世界书设置"}
-                            tone="primary"
-                            disabled={savingSettings()}
-                            onPress={() => void saveSettings()}
-                          />
-                        )}
-                      </View>
                       <View class="gap-2 rounded-xl border border-border bg-background p-4">
                         <View class="flex-row flex-wrap items-center justify-between gap-2">
                           <Text class="text-xs font-semibold text-muted-foreground">
@@ -1370,29 +1438,17 @@ export function WorldInfoPage() {
               hidesBottomBarWhenPushed={route.kind !== "list"}
               headerStyle={headerStyle}
               ios={
-                nativeIOSHeader() && route.kind === "detail"
+                nativeIOSHeader() && route.kind === "detail" && editingId()
                   ? {
-                      headerRightItems: editingId()
-                        ? [
-                            {
-                              key: "save-world-entry",
-                              symbol: "checkmark",
-                              label: savingEntry() ? "保存中…" : "保存条目",
-                              disabled: savingEntry(),
-                              onPress: () => void saveEntry(),
-                            },
-                          ]
-                        : [
-                            {
-                              key: "save-world-settings",
-                              symbol: "checkmark",
-                              label: savingSettings()
-                                ? "保存中…"
-                                : "保存世界书设置",
-                              disabled: savingSettings(),
-                              onPress: () => void saveSettings(),
-                            },
-                          ],
+                      headerRightItems: [
+                        {
+                          key: "save-world-entry",
+                          symbol: "checkmark",
+                          label: savingEntry() ? "保存中…" : "保存条目",
+                          disabled: savingEntry(),
+                          onPress: () => void saveEntry(),
+                        },
+                      ],
                     }
                   : undefined
               }

@@ -441,6 +441,7 @@ export function DesktopNavHeader(props: {
   onBack?: () => void;
   backTestID?: string;
   backLabel?: string;
+  leading?: JSX.Element;
   actions?: JSX.Element;
   testID?: string;
 }) {
@@ -457,6 +458,7 @@ export function DesktopNavHeader(props: {
           onPress={props.onBack}
         />
       ) : null}
+      {props.leading ?? null}
       <Text
         class="flex-1 text-base font-semibold text-card-foreground"
         style={{ numberOfLines: 1 }}

@@ -15,13 +15,26 @@ import {
   type QuickReplyItem,
   type QuickReplySet,
 } from "../quickReplies";
-import { ActionButton, compact, nativeIOSHeader, nativeSplit, SwitchControl } from "../components/ui";
+import { compact, nativeSplit, SwitchControl } from "../components/ui";
 import { toastSignal } from "../toast";
+import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
 import { librarySubpage } from "../uiState";
+
+function quickReplySnapshot(name: string, items: QuickReplyItem[]): string {
+  return JSON.stringify({
+    name: name.trim(),
+    items: items.map((item) => ({
+      label: item.label,
+      message: item.message,
+      enabled: item.enabled,
+    })),
+  });
+}
 
 export function QuickRepliesPage() {
   const draftName = signal("");
   const draftItems = signal<QuickReplyItem[]>([]);
+  const savedSnapshot = signal("");
   const confirmDeleteSet = signal(false);
   const userEditing = signal(false);
   type Route = { kind: "list" } | { kind: "editor" };
@@ -57,9 +70,11 @@ export function QuickRepliesPage() {
     if (set) {
       draftName.set(set.name);
       draftItems.set(set.items.map((item) => ({ ...item })));
+      savedSnapshot.set(quickReplySnapshot(set.name, set.items));
     } else {
       draftName.set("");
       draftItems.set([]);
+      savedSnapshot.set("");
     }
     confirmDeleteSet.set(false);
   }
@@ -71,21 +86,28 @@ export function QuickRepliesPage() {
 
   void refresh();
 
-  function beginNewSet() {
+  async function beginNewSet() {
+    await flushPendingSave();
     userEditing.set(true);
     showRoute({ kind: "editor" });
     selectedQuickReplySet.set("");
     confirmDeleteSet.set(false);
+    const items: QuickReplyItem[] = [
+      { id: "1", label: "", message: "", enabled: true },
+    ];
     draftName.set("新快捷回复集");
-    draftItems.set([{ id: "1", label: "", message: "", enabled: true }]);
+    draftItems.set(items);
+    savedSnapshot.set(quickReplySnapshot("新快捷回复集", items));
   }
 
-  function selectSet(set: QuickReplySet) {
+  async function selectSet(set: QuickReplySet) {
+    await flushPendingSave();
     userEditing.set(true);
     showRoute({ kind: "editor" });
     selectedQuickReplySet.set(set.name);
     draftName.set(set.name);
     draftItems.set(set.items.map((item) => ({ ...item })));
+    savedSnapshot.set(quickReplySnapshot(set.name, set.items));
     confirmDeleteSet.set(false);
   }
 
@@ -117,6 +139,71 @@ export function QuickRepliesPage() {
     draftItems.update((items) => items.filter((_, current) => current !== index));
   }
 
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function queueSave(delay = 500) {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      void persist();
+    }, delay);
+  }
+
+  async function persist(): Promise<void> {
+    if (!userEditing()) return;
+    const name = draftName().trim();
+    if (!name) return;
+    const items = draftItems().map((item) => ({ ...item }));
+    const snapshot = quickReplySnapshot(name, items);
+    if (snapshot === savedSnapshot()) return;
+    if (quickRepliesSaving()) {
+      queueSave(200);
+      return;
+    }
+    const ok = await saveQuickReplySet(name, items);
+    if (!ok) return;
+    savedSnapshot.set(snapshot);
+    if (
+      userEditing() &&
+      quickReplySnapshot(draftName(), draftItems()) !== savedSnapshot()
+    ) {
+      queueSave(500);
+    }
+  }
+
+  async function flushPendingSave(): Promise<void> {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
+    await persist();
+  }
+
+  effect(() => {
+    if (!userEditing()) return;
+    const name = draftName().trim();
+    if (!name) return;
+    const snapshot = quickReplySnapshot(name, draftItems());
+    if (snapshot === savedSnapshot()) return;
+    queueSave(500);
+    return () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = undefined;
+      }
+    };
+  });
+
+  effect(() => {
+    return () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = undefined;
+      }
+      void persist();
+    };
+  });
+
   const headerStyle = {
     backgroundColor: token("card"),
     color: token("card-foreground"),
@@ -125,7 +212,7 @@ export function QuickRepliesPage() {
   const newButton = () => (
     <Button
       testID="quick-reply-new"
-      onPress={beginNewSet}
+      onPress={() => void beginNewSet()}
       class="h-9 items-center justify-center rounded-xl px-3 active:opacity-80"
       style={{ backgroundColor: token("primary") }}
     >
@@ -134,6 +221,24 @@ export function QuickRepliesPage() {
       </Text>
     </Button>
   );
+
+  effect(() => {
+    if (!compact()) return;
+    const routes = stack.routes();
+    const top = routes[routes.length - 1];
+    if (top && top.kind !== "list") return;
+    const actions: HeaderAction[] = [
+      {
+        key: "quick-reply-new",
+        testID: "quick-reply-new",
+        label: "新建快捷回复集",
+        icon: "add",
+        onPress: () => void beginNewSet(),
+      },
+    ];
+    return bindLibraryHeaderActions(actions);
+  });
+
   const listView = (
     <View
       class={
@@ -143,13 +248,13 @@ export function QuickRepliesPage() {
       }
       style={nativeSplit() ? undefined : { width: compact() ? "100%" : 300 }}
     >
-      <View
-        class={`flex-row items-center justify-end border-b border-border ${
-          compact() ? "px-3 py-2" : "px-4 py-3"
-        }`}
-      >
-        {newButton()}
-      </View>
+      {compact() ? null : (
+        <View
+          class={`flex-row items-center justify-end border-b border-border px-4 py-3`}
+        >
+          {newButton()}
+        </View>
+      )}
       <List
         testID="quick-reply-list"
         each={quickReplySets()}
@@ -170,7 +275,7 @@ export function QuickRepliesPage() {
         {(set) => (
           <View
             testID={`quick-reply-set-${set().name}`}
-            onPress={() => selectSet(set())}
+            onPress={() => void selectSet(set())}
             class="gap-0.5 rounded-xl px-3 py-2 active:opacity-80"
             style={{
               backgroundColor:
@@ -318,22 +423,13 @@ export function QuickRepliesPage() {
           </Each>
 
           <View class="flex-row items-center gap-2 border-t border-border pt-4">
-            {nativeIOSHeader() ? null : (
-              <Button
-                testID="quick-reply-save"
-                disabled={quickRepliesSaving()}
-                onPress={() => void saveQuickReplySet(draftName(), draftItems())}
-                class="h-10 items-center justify-center rounded-xl px-5 active:opacity-80 disabled:opacity-50"
-                style={{ backgroundColor: token("primary") }}
-              >
-                <Text class="text-sm font-medium" style={{ color: token("primary-foreground") }}>
-                  {quickRepliesSaving() ? "保存中…" : "保存快捷回复集"}
-                </Text>
-              </Button>
-            )}
             <Button
               testID="quick-reply-reload"
               onPress={() => {
+                if (saveTimer) {
+                  clearTimeout(saveTimer);
+                  saveTimer = undefined;
+                }
                 userEditing.set(false);
                 void refresh();
               }}
@@ -434,6 +530,7 @@ export function QuickRepliesPage() {
           onChange={(event) => {
             const top = event.routes[event.routes.length - 1];
             librarySubpage.set(compact() && !!top && top.kind !== "list");
+            if (top?.kind !== "editor") void flushPendingSave();
           }}
         >
           {(route) =>
@@ -452,24 +549,6 @@ export function QuickRepliesPage() {
                 title="编辑快捷回复"
                 hidesBottomBarWhenPushed
                 headerStyle={headerStyle}
-                ios={
-                  nativeIOSHeader()
-                    ? {
-                        headerRightItems: [
-                          {
-                            key: "quick-reply-save",
-                            symbol: "checkmark",
-                            label: quickRepliesSaving()
-                              ? "保存中…"
-                              : "保存快捷回复集",
-                            disabled: quickRepliesSaving(),
-                            onPress: () =>
-                              void saveQuickReplySet(draftName(), draftItems()),
-                          },
-                        ],
-                      }
-                    : undefined
-                }
               >
                 {editorView}
               </NavPage>

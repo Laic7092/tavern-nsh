@@ -1,4 +1,5 @@
 import { batch, Clipboard, host, signal } from "nsh";
+import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
 import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
@@ -11,11 +12,20 @@ export type LibrarySection =
   | "prompts"
   | "quickreplies"
   | "regex";
-export type SettingsSection = "model" | "data";
+export type SettingsSection = "home" | "model" | "data";
 
 export const page = signal<Page>("chat");
 export const librarySection = signal<LibrarySection>("characters");
-export const settingsSection = signal<SettingsSection>("model");
+export const settingsSection = signal<SettingsSection>("home");
+export const settingsStack = createNavStack<SettingsSection>(["home"]);
+
+export function openSettings(section: SettingsSection) {
+  settingsSection.set(section);
+  settingsStack.setRoutes(
+    section === "home" ? ["home"] : ["home", section],
+  );
+  page.set("settings");
+}
 export const ready = signal(false);
 export const dataRoot = signal("");
 export const characters = signal<CharacterItem[]>([]);
@@ -40,7 +50,12 @@ export const notice = signal("");
 export const chatError = signal("");
 export const deletedMessage = signal<DeletedMessageSnapshot | null>(null);
 export const contextStats = signal<ContextStats | null>(null);
-export const chatSearchResults = signal<ChatItem[]>([]);
+export interface CharacterChatEntry {
+  character: CharacterItem;
+  chat: ChatItem;
+}
+export const allChats = signal<CharacterChatEntry[]>([]);
+export const chatSearchResults = signal<CharacterChatEntry[]>([]);
 export const charactersError = signal("");
 export const settingsError = signal("");
 export const DEFAULT_WORLD_INFO_SETTINGS: WorldInfoSettings = {
@@ -118,12 +133,48 @@ async function reloadChat(character: CharacterItem, file: string) {
   currentChat.set(chat);
 }
 
+const chatListCache = new Map<string, ChatItem[]>();
+
+function publishAllChats() {
+  const entries: CharacterChatEntry[] = [];
+  for (const character of characters()) {
+    for (const chat of chatListCache.get(character.avatar) ?? []) {
+      entries.push({ character, chat });
+    }
+  }
+  allChats.set(entries);
+}
+
 async function refreshChatList(character: CharacterItem) {
   const list = JSON.parse(
     await Tavern.characterChats(characterId(character)),
   ) as ChatItem[];
-  chats.set(list);
+  chatListCache.set(character.avatar, list);
+  publishAllChats();
+  if (selected()?.avatar === character.avatar) chats.set(list);
   return list;
+}
+
+export async function loadAllChatLists() {
+  const list = characters();
+  const loaded = await Promise.all(
+    list.map(async (character) => {
+      try {
+        const raw = await Tavern.characterChats(characterId(character));
+        return [character.avatar, JSON.parse(raw) as ChatItem[]] as const;
+      } catch {
+        return [character.avatar, [] as ChatItem[]] as const;
+      }
+    }),
+  );
+  for (const [avatar, items] of loaded) {
+    chatListCache.set(avatar, items);
+  }
+  publishAllChats();
+  const current = selected();
+  if (current) {
+    chats.set(chatListCache.get(current.avatar) ?? []);
+  }
 }
 
 export async function createNewChat(character?: CharacterItem, firstMessage?: string) {
@@ -147,6 +198,26 @@ export async function createNewChat(character?: CharacterItem, firstMessage?: st
     currentChat.set(chat);
     streamingText.set("");
     await refreshChatList(target);
+  } catch (error) {
+    chatError.set(`创建聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function startNewChatFor(character: CharacterItem) {
+  try {
+    chatError.set("");
+    notice.set("");
+    streamingText.set("");
+    deletedMessage.set(null);
+    contextStats.set(null);
+    if (selected()?.avatar !== character.avatar) {
+      selected.set(character);
+      currentChat.set(null);
+      chatSearchSeq += 1;
+      chatSearchResults.set([]);
+      await refreshChatList(character);
+    }
+    await createNewChat(character);
   } catch (error) {
     chatError.set(`创建聊天失败：${messageOf(error)}`);
   }
@@ -185,8 +256,8 @@ export async function selectCharacter(character: CharacterItem) {
   }
 }
 
-export async function openChat(chat: ChatItem) {
-  const character = selected();
+export async function openChat(chat: ChatItem, target?: CharacterItem) {
+  const character = target ?? selected();
   if (!character || sending()) return;
   try {
     chatError.set("");
@@ -194,6 +265,13 @@ export async function openChat(chat: ChatItem) {
     notice.set("");
     chatSearchSeq += 1;
     chatSearchResults.set([]);
+    if (selected()?.avatar !== character.avatar) {
+      selected.set(character);
+      currentChat.set(null);
+      contextStats.set(null);
+      deletedMessage.set(null);
+      await refreshChatList(character);
+    }
     await reloadChat(character, chat.file_name);
   } catch (error) {
     chatError.set(`读取聊天失败：${messageOf(error)}`);
@@ -411,18 +489,29 @@ export async function branchChat(
 }
 
 export async function searchChatsByContent(query: string) {
-  const character = selected();
+  const list = characters();
   const trimmed = query.trim();
-  if (!character || !trimmed) {
+  if (list.length === 0 || !trimmed) {
     chatSearchResults.set([]);
     return;
   }
   const seq = ++chatSearchSeq;
   try {
-    const raw = await Tavern.searchChats(characterId(character), trimmed);
+    const groups = await Promise.all(
+      list.map(async (character) => {
+        try {
+          const raw = await Tavern.searchChats(characterId(character), trimmed);
+          return (JSON.parse(raw) as ChatItem[]).map((chat) => ({
+            character,
+            chat,
+          }));
+        } catch {
+          return [] as CharacterChatEntry[];
+        }
+      }),
+    );
     if (seq !== chatSearchSeq) return;
-    if (selected()?.avatar !== character.avatar) return;
-    chatSearchResults.set(JSON.parse(raw) as ChatItem[]);
+    chatSearchResults.set(groups.flat());
   } catch (error) {
     if (seq !== chatSearchSeq) return;
     chatSearchResults.set([]);
@@ -576,6 +665,7 @@ export async function importChatFromUrl() {
 async function refreshCharactersInternal(selectAvatar?: string) {
   const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
   characters.set(list);
+  publishAllChats();
   let target: CharacterItem | undefined;
   if (selectAvatar) {
     target = list.find((item) => item.avatar === selectAvatar);
@@ -804,7 +894,9 @@ export async function deleteCharacter(character: CharacterItem) {
     const wasSelected = selected()?.avatar === character.avatar;
     await Tavern.deleteCharacter(characterId(character));
     const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
+    chatListCache.delete(character.avatar);
     characters.set(list);
+    publishAllChats();
     if (wasSelected) {
       selected.set(null);
       chats.set([]);
@@ -1030,8 +1122,7 @@ export async function sendMessage() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    settingsSection.set("model");
-    page.set("settings");
+    openSettings("model");
     return;
   }
   draft.set("");
@@ -1052,8 +1143,7 @@ export async function regenerateReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    settingsSection.set("model");
-    page.set("settings");
+    openSettings("model");
     return;
   }
   const file = chat.file_name;
@@ -1075,8 +1165,7 @@ export async function continueReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    settingsSection.set("model");
-    page.set("settings");
+    openSettings("model");
     return;
   }
   const file = chat.file_name;
@@ -1105,8 +1194,7 @@ export async function impersonateReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    settingsSection.set("model");
-    page.set("settings");
+    openSettings("model");
     return;
   }
   const file = chat.file_name;
@@ -1126,8 +1214,7 @@ export async function nudgeReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    settingsSection.set("model");
-    page.set("settings");
+    openSettings("model");
     return;
   }
   const file = chat.file_name;

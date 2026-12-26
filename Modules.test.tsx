@@ -17,7 +17,6 @@ test("quick replies can be created, edited, used and deleted", async () => {
   await app.waitFor("id:quick-reply-item-1");
   await app.type("id:quick-reply-label-1", "告别");
   await app.type("id:quick-reply-message-1", "后会有期");
-  await app.press("id:quick-reply-save");
   await app.waitFor("id:quick-reply-set-测试快捷集", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("已保存"))).toBe(true);
   await app.press("id:quick-reply-copy-1");
@@ -52,7 +51,6 @@ test("global search finds quick replies and opens them", async () => {
   await app.type("id:quick-reply-set-name", "星河检索集");
   await app.type("id:quick-reply-label-0", "星标");
   await app.type("id:quick-reply-message-0", "星河流转的秘密藏在旧塔之下");
-  await app.press("id:quick-reply-save");
   await app.waitFor("id:quick-reply-set-星河检索集", { timeout: 15000 });
   await app.press("id:open-search");
   await app.waitFor("id:search-input", { timeout: 15000 });
@@ -85,10 +83,11 @@ test("backup export and import restores quick reply data", async () => {
   await app.type("id:quick-reply-set-name", "备份保真集");
   await app.type("id:quick-reply-label-0", "保真");
   await app.type("id:quick-reply-message-0", "这份内容需要通过备份恢复");
-  await app.press("id:quick-reply-save");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
   await app.press("id:nav-settings");
-  await app.press("id:settings-tab-data");
+  await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-data");
+  await app.waitFor("id:backup-panel", { timeout: 15000 });
   await app.waitFor("id:backup-export", { timeout: 15000 });
   await app.press("id:backup-export");
   await app.waitFor("id:backup-notice", { timeout: 15000 });
@@ -112,7 +111,9 @@ test("backup export and import restores quick reply data", async () => {
     timeout: 15000,
   });
   await app.press("id:nav-settings");
-  await app.press("id:settings-tab-data");
+  await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-entry-data");
+  await app.waitFor("id:backup-panel", { timeout: 15000 });
   await app.waitFor("id:backup-import", { timeout: 15000 });
   app.onPick(() => [
     {
