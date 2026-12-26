@@ -105,6 +105,19 @@ pub async fn list_chats(state: &AppState, character: &str) -> Result<Vec<Value>,
             continue;
         };
         let identity = chat_identity_from_lines(&lines);
+        let header = lines
+            .first()
+            .and_then(|line| serde_json::from_str::<Value>(line).ok());
+        let header_user = header
+            .as_ref()
+            .and_then(|value| value.get("user_name"))
+            .and_then(Value::as_str)
+            .unwrap_or("User");
+        let header_char = header
+            .as_ref()
+            .and_then(|value| value.get("character_name"))
+            .and_then(Value::as_str)
+            .unwrap_or(character);
         let mut count = 0usize;
         let mut last_message = String::new();
         for line in lines.iter().skip(1) {
@@ -113,7 +126,7 @@ pub async fn list_chats(state: &AppState, character: &str) -> Result<Vec<Value>,
             };
             count += 1;
             if let Some(text) = value.get("mes").and_then(Value::as_str) {
-                last_message = text.to_string();
+                last_message = crate::macros::expand_names(text, header_user, header_char);
             }
         }
         rows.push((
@@ -314,7 +327,7 @@ pub async fn create_chat(
             "is_user": false,
             "is_system": false,
             "send_date": "",
-            "mes": first_message,
+            "mes": crate::macros::expand_names(first_message, user_name, &character_dto.name),
             "extra": {}
         });
         records.push(serde_json::to_string(&message).map_err(|error| error.to_string())?);

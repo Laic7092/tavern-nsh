@@ -776,7 +776,6 @@ export function WorldInfoPage() {
                     <EmptyState
                       glyph="📖"
                       title="还没有世界书"
-                      description="可以导入 SillyTavern 格式的 JSON 世界书。"
                       class="py-10"
                     />
                   ) : undefined
@@ -1169,11 +1168,6 @@ export function WorldInfoPage() {
                               ? "这本世界书还没有条目"
                               : "没有匹配的条目"
                           }
-                          description={
-                            worldEntries().length === 0
-                              ? "点击「新增条目」开始编写世界设定。"
-                              : "换个关键词或清空搜索条件。"
-                          }
                           class="py-12"
                         />
                       </View>
@@ -1277,16 +1271,8 @@ export function WorldInfoPage() {
               <EmptyState
                 glyph="📖"
                 title="选择或导入一本世界书"
-                description="导入 SillyTavern JSON 格式的世界书后，可在这里查看和编辑条目。"
                 class="flex-1"
-              >
-                <ActionButton
-                  label="导入世界书"
-                  tone="primary"
-                  size="md"
-                  onPress={importWorldBook}
-                />
-              </EmptyState>
+              />
             )}
     </View>
   );

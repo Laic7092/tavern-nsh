@@ -312,7 +312,6 @@ export function Field(props: {
   value: string;
   placeholder?: string;
   testID?: string;
-  hint?: string;
   multiline?: boolean;
   masked?: boolean;
   minHeight?: number;
@@ -348,7 +347,6 @@ export function Field(props: {
 
 export function SectionCard(props: {
   title?: string;
-  description?: string;
   action?: JSX.Element;
   class?: string;
   children?: JSX.Element;
@@ -378,7 +376,6 @@ export function SectionCard(props: {
 
 export function CollapsibleCard(props: {
   title: string;
-  description?: string;
   testID?: string;
   toggleTestID?: string;
   action?: JSX.Element;
@@ -473,7 +470,6 @@ export function DesktopNavHeader(props: {
 
 export function PageScaffold(props: {
   title: string;
-  description?: string;
   eyebrow?: string;
   actions?: JSX.Element;
   testID?: string;
@@ -534,41 +530,6 @@ export function SaveBar(props: { children?: JSX.Element }) {
       }
     >
       {props.children}
-    </View>
-  );
-}
-
-export function PageHeader(props: {
-  title: string;
-  description?: string;
-  eyebrow?: string;
-  children?: JSX.Element;
-}) {
-  return (
-    <View class="flex-row flex-wrap items-start justify-between gap-4">
-      <View class="flex-1 gap-1.5" style={{ minWidth: 220 }}>
-        {props.eyebrow ? (
-          <Text class="text-xs font-medium text-muted-foreground">
-            {props.eyebrow}
-          </Text>
-        ) : null}
-        <Text
-          class={compact() ? "text-xl font-semibold text-foreground" : "text-2xl font-semibold text-foreground"}
-        >
-          {props.title}
-        </Text>
-        {props.description ? (
-          <Text
-            class="text-sm text-muted-foreground"
-            style={compact() ? { numberOfLines: 2 } : undefined}
-          >
-            {props.description}
-          </Text>
-        ) : null}
-      </View>
-      {props.children ? (
-        <View class="flex-row flex-wrap items-center gap-2">{props.children}</View>
-      ) : null}
     </View>
   );
 }
@@ -643,7 +604,6 @@ export function NoticeBar(props: {
 export function EmptyState(props: {
   glyph?: string;
   title: string;
-  description?: string;
   children?: JSX.Element;
   class?: string;
 }) {

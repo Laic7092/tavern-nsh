@@ -20,10 +20,6 @@ test("provider templates and provider parameters save through settings", async (
   await app.press("id:settings-cache-1h");
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已配置：Claude")),
-    { timeout: 15000 },
-  );
   await app.press("id:settings-provider-select");
   await app.waitFor("id:settings-provider-custom", { timeout: 15000 });
   await app.press("id:settings-provider-custom");
@@ -111,10 +107,6 @@ test("provider catalog includes OpenCode Go and saves it", async () => {
   await app.type("id:settings-key", "sk-go-demo");
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已配置：OpenCode Go")),
-    { timeout: 15000 },
-  );
 });
 
 test("custom request headers and extra body save through settings", async () => {

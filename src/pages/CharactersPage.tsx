@@ -3,6 +3,7 @@ import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView, TextView
 import {
   characters,
   charactersError,
+  config,
   characterDetail,
   createCharacter,
   deleteCharacter,
@@ -43,6 +44,7 @@ import {
   TagList,
 } from "../components/ui";
 import { toastSignal } from "../toast";
+import { renderMacros } from "../macros";
 import { librarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
@@ -50,6 +52,11 @@ function parseTags(raw: string): string[] {
     .split(/[,，\n]/)
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
+}
+
+
+function characterMacroText(text: string, characterName: string): string {
+  return renderMacros(text, characterName, config().user_name || "User");
 }
 
 function CharacterSection(props: { title: string; content: string }) {
@@ -215,18 +222,18 @@ function Detail(props: {
           <Text class="text-sm font-semibold text-foreground">角色设定</Text>
           <CharacterSection
             title="简介"
-            content={props.character.description}
+            content={characterMacroText(props.character.description, props.character.name)}
           />
           {hasText(props.character.personality) ? (
             <CharacterSection
               title="性格"
-              content={props.character.personality}
+              content={characterMacroText(props.character.personality, props.character.name)}
             />
           ) : null}
           {hasText(props.character.scenario) ? (
             <CharacterSection
               title="场景"
-              content={props.character.scenario}
+              content={characterMacroText(props.character.scenario, props.character.name)}
             />
           ) : null}
         </View>
@@ -236,7 +243,7 @@ function Detail(props: {
           {hasText(props.character.first_mes) ? (
             <CharacterSection
               title="开场白"
-              content={props.character.first_mes}
+              content={characterMacroText(props.character.first_mes, props.character.name)}
             />
           ) : null}
           {props.character.alternate_greetings.length > 0 ? (
@@ -262,7 +269,7 @@ function Detail(props: {
                     </Text>
                     <TextView
                       class="text-sm"
-                      markdown={greeting()}
+                      markdown={characterMacroText(greeting(), props.character.name)}
                       selectable
                     />
                     <View class="flex-row justify-end">
@@ -283,7 +290,7 @@ function Detail(props: {
           {hasText(props.character.mes_example) ? (
             <CharacterSection
               title="示例对话"
-              content={props.character.mes_example}
+              content={characterMacroText(props.character.mes_example, props.character.name)}
             />
           ) : null}
         </View>
@@ -294,15 +301,15 @@ function Detail(props: {
         >
           <CharacterSection
             title="系统提示词"
-            content={props.character.system_prompt}
+            content={characterMacroText(props.character.system_prompt, props.character.name)}
           />
           <CharacterSection
             title="历史后指令"
-            content={props.character.post_history_instructions}
+            content={characterMacroText(props.character.post_history_instructions, props.character.name)}
           />
           <CharacterSection
             title="作者备注"
-            content={props.character.creator_notes}
+            content={characterMacroText(props.character.creator_notes, props.character.name)}
           />
         </CollapsibleCard>
       </View>
@@ -587,22 +594,12 @@ export function CharactersPage() {
                     <EmptyState
                       glyph="👤"
                       title="还没有角色"
-                      description="导入 PNG 或 JSON 角色卡，或点击「新建」开始。"
                       class="py-10"
-                    >
-                      <ActionButton
-                        label="导入角色卡"
-                        tone="primary"
-                        size="md"
-                        disabled={importing()}
-                        onPress={importCharacter}
-                      />
-                    </EmptyState>
+                    />
                   ) : filteredCharacters().length === 0 ? (
                     <EmptyState
                       glyph="⌕"
                       title="没有匹配的角色"
-                      description="换个关键词试试"
                       class="py-8"
                     />
                   ) : undefined
@@ -659,7 +656,7 @@ export function CharactersPage() {
                             paddingLeft: 54,
                           }}
                         >
-                          {character().description}
+                          {characterMacroText(character().description, character().name)}
                         </Text>
                       ) : null}
                     </View>
@@ -854,7 +851,6 @@ export function CharactersPage() {
 <EmptyState
                 glyph="✦"
                 title="选择一个角色查看详情"
-                description="或导入 / 新建一个角色卡开始。"
                 class="flex-1"
               />
   );

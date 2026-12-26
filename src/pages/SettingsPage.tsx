@@ -169,17 +169,6 @@ export function SettingsPage() {
       item.toLowerCase().includes(query),
     );
   });
-  const configured = computed(
-    () =>
-      config().model !== "" &&
-      (config().provider !== "custom" || config().base_url !== ""),
-  );
-  const configuredLabel = computed(() => {
-    if (!configured()) return "尚未配置模型连接";
-    const meta = allProviders().find((item) => item.id === config().provider);
-    return `已配置：${meta?.name ?? config().provider} · ${config().model}`;
-  });
-
   function resetProbe() {
     modelsError.set("");
     probeNotice.set("");
@@ -399,17 +388,6 @@ export function SettingsPage() {
           <SectionCard
             title="模型服务"
           >
-            <View class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-2.5">
-              <View
-                class={`h-2.5 w-2.5 rounded-full ${
-                  configured() ? "bg-primary" : "bg-muted-foreground"
-                }`}
-              />
-              <Text class="flex-1 text-xs text-muted-foreground">
-                {configuredLabel()}
-              </Text>
-            </View>
-
             <View class="gap-2">
               <Text class="text-xs font-medium text-muted-foreground">
                 服务商
@@ -685,7 +663,6 @@ export function SettingsPage() {
                   label="Temperature"
                   testID="generation-temperature"
                   value={temperature()}
-                  placeholder="接口默认"
                   onChange={(value) => temperature.set(value)}
                 />
               </View>
@@ -694,7 +671,6 @@ export function SettingsPage() {
                   label="Top P"
                   testID="generation-top-p"
                   value={topP()}
-                  placeholder="接口默认"
                   onChange={(value) => topP.set(value)}
                 />
               </View>
@@ -703,7 +679,6 @@ export function SettingsPage() {
                   label="Max Tokens"
                   testID="generation-max-tokens"
                   value={maxTokens()}
-                  placeholder="接口默认"
                   onChange={(value) => maxTokens.set(value)}
                 />
               </View>
@@ -714,7 +689,6 @@ export function SettingsPage() {
                   label="Frequency Penalty"
                   testID="generation-frequency-penalty"
                   value={frequencyPenalty()}
-                  placeholder="接口默认"
                   onChange={(value) => frequencyPenalty.set(value)}
                 />
               </View>
@@ -723,7 +697,6 @@ export function SettingsPage() {
                   label="Presence Penalty"
                   testID="generation-presence-penalty"
                   value={presencePenalty()}
-                  placeholder="接口默认"
                   onChange={(value) => presencePenalty.set(value)}
                 />
               </View>

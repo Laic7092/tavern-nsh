@@ -140,6 +140,15 @@ impl MacroContext {
     }
 }
 
+
+/// Expand basic identity macros ({{user}} / {{char}}) with fixed names.
+pub fn expand_names(text: &str, user_name: &str, char_name: &str) -> String {
+    let mut ctx = MacroContext::default();
+    ctx.set("user", if user_name.trim().is_empty() { "User" } else { user_name.trim() });
+    ctx.set("char", char_name.trim());
+    ctx.render(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

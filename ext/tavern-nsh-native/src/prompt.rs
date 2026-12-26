@@ -540,14 +540,6 @@ pub fn assemble_prompt(
     world_settings: &WorldInfoSettings,
     preset: Option<&PromptPreset>,
 ) -> PromptAssembly {
-    // Hidden messages stay on disk but are excluded from prompt assembly.
-    // Prompt-only and visible messages are both included in prompt history.
-    let visible_history: Vec<ChatMessageDto> = history
-        .iter()
-        .filter(|message| message.is_prompt_visible())
-        .cloned()
-        .collect();
-    let history = visible_history.as_slice();
     let (
         mut stable_ctx,
         system_prompt,
@@ -558,6 +550,19 @@ pub fn assemble_prompt(
         mes_example,
         _creator_notes,
     ) = build_stable_context(character, persona, user_name, model);
+    // Hidden messages stay on disk but are excluded from prompt assembly.
+    // Prompt-only and visible messages are both included in prompt history.
+    // History text gets the same basic/character macro expansion as fields.
+    let history: Vec<ChatMessageDto> = history
+        .iter()
+        .filter(|message| message.is_prompt_visible())
+        .cloned()
+        .map(|mut message| {
+            message.mes = stable_ctx.render(&message.mes);
+            message
+        })
+        .collect();
+    let history = history.as_slice();
     let depth_prompt = depth_prompt_of(character);
     let activation_messages: Vec<ActivationMessage<'_>> = history
         .iter()
@@ -1007,6 +1012,27 @@ mod tests {
         assert!(joined.contains("仅提示词内容"));
         assert!(joined.contains("可见内容"));
         assert_eq!(assembly.history_len, 2);
+    }
+
+    #[test]
+    fn expands_history_and_greeting_user_char_macros() {
+        let character = character();
+        let history = vec![chat_message("Seraphina", false, "Hello {{user}}, I am {{char}}.")];
+        let assembly = assemble_prompt(
+            &character,
+            "",
+            "旅人",
+            "",
+            &history,
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+        );
+        assert!(assembly.messages.iter().any(|message| {
+            message["content"]
+                .as_str()
+                .is_some_and(|text| text == "Hello 旅人, I am Seraphina.")
+        }));
     }
 
 }

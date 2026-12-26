@@ -3,7 +3,6 @@ import {
   colorScheme,
   computed,
   effect,
-  Keyboard,
   keyboardFrame,
   keymap,
   platform,
@@ -29,7 +28,6 @@ import {
   SplitView,
   TextView,
 } from "nsh/base";
-import { InputAccessoryView } from "nsh/mobile";
 import {
   branchChat,
   cancelGeneration,
@@ -107,6 +105,7 @@ import {
   nativeSystemHeader,
 } from "../components/ui";
 import { toastSignal } from "../toast";
+import { renderMacros } from "../macros";
 
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
@@ -241,11 +240,7 @@ function ConversationContext(props: {
     }
   }
 
-  function openLibrarySection(section: LibrarySection) {
-    props.onClose();
-    librarySection.set(section);
-    page.set("library");
-  }
+
 
   return (
     <View
@@ -345,17 +340,9 @@ function ConversationContext(props: {
           </View>
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-card-foreground">
-                世界书
-              </Text>
-              <ActionButton
-                testID="context-open-worldinfo"
-                label="管理"
-                tone="outline"
-                onPress={() => openLibrarySection("worldinfo")}
-              />
-            </View>
+            <Text class="text-xs font-semibold text-card-foreground">
+              世界书
+            </Text>
             <Text class="text-xs text-muted-foreground">
               当前模式：
               {config().world_info.activation === "keyword"
@@ -406,21 +393,9 @@ function ConversationContext(props: {
           </View>
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-card-foreground">
-                生成
-              </Text>
-              <ActionButton
-                testID="context-open-generation"
-                label="设置"
-                tone="outline"
-                onPress={() => {
-                  props.onClose();
-                  settingsSection.set("model");
-                  page.set("settings");
-                }}
-              />
-            </View>
+            <Text class="text-xs font-semibold text-card-foreground">
+              生成
+            </Text>
             <View class="gap-1.5">
               <View class="flex-row justify-between gap-2">
                 <Text class="text-xs text-muted-foreground">模型</Text>
@@ -473,17 +448,9 @@ function ConversationContext(props: {
           </View>
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-card-foreground">
-                快捷回复
-              </Text>
-              <ActionButton
-                testID="context-open-quickreplies"
-                label="管理"
-                tone="outline"
-                onPress={() => openLibrarySection("quickreplies")}
-              />
-            </View>
+            <Text class="text-xs font-semibold text-card-foreground">
+              快捷回复
+            </Text>
             {quickItems().length === 0 ? (
               <Text class="text-xs text-muted-foreground">
                 还没有启用的快捷回复。
@@ -509,62 +476,6 @@ function ConversationContext(props: {
             )}
           </View>
 
-          {props.compactMode ? (
-            <View class="gap-2 rounded-xl border border-border bg-background p-3">
-              <Text class="text-xs font-semibold text-card-foreground">
-                快捷操作
-              </Text>
-              <View class="flex-row flex-wrap gap-1.5">
-                <ActionButton
-                  testID="context-continue-button"
-                  label="续写"
-                  tone="outline"
-                  disabled={
-                    sending() ||
-                    !currentChat() ||
-                    (currentChat()?.messages.length ?? 0) === 0
-                  }
-                  onPress={() => {
-                    props.onClose();
-                    void continueReply();
-                  }}
-                />
-                <ActionButton
-                  testID="context-impersonate-button"
-                  label="代写"
-                  tone="outline"
-                  disabled={sending() || !currentChat()}
-                  onPress={() => {
-                    props.onClose();
-                    void impersonateReply();
-                  }}
-                />
-                <ActionButton
-                  testID="context-nudge-button"
-                  label="旁白推进"
-                  tone="outline"
-                  disabled={sending() || !currentChat()}
-                  onPress={() => {
-                    props.onClose();
-                    void nudgeReply();
-                  }}
-                />
-              </View>
-            </View>
-          ) : null}
-
-          <View class="gap-2 rounded-xl border border-border bg-background p-3">
-            <Text class="text-xs font-semibold text-card-foreground">
-              正则规则
-            </Text>
-            <ActionButton
-              testID="context-open-regex"
-              label="管理正则"
-              tone="outline"
-              onPress={() => openLibrarySection("regex")}
-              class="w-full"
-            />
-          </View>
         </View>
       </Scroll>
     </View>
@@ -582,7 +493,6 @@ export function ChatPage() {
   const editingIndex = signal(-1);
   const editingText = signal("");
   const contextOpen = signal(false);
-  const welcomeDismissed = signal(false);
   const messageMenu = signal(-1);
   const followOutput = signal(true);
   const expandedChats = signal<string[]>([]);
@@ -779,13 +689,22 @@ export function ChatPage() {
     );
   }
 
+  function displayText(text: string): string {
+    return renderMacros(
+      text,
+      selected()?.name ?? "",
+      config().user_name || "User",
+    );
+  }
+
   function messageDisplayText(message: ChatMessage, index: number): string {
+    const base = displayText(message.mes);
     if (isStreamingTarget(index)) {
       const action = generationAction();
-      if (action === "continue") return message.mes + streamingText();
-      if (action === "regenerate") return streamingText() || message.mes;
+      if (action === "continue") return base + streamingText();
+      if (action === "regenerate") return streamingText() || base;
     }
-    return message.mes;
+    return base;
   }
 
   const actionMessage = computed(() => {
@@ -1391,93 +1310,6 @@ export function ChatPage() {
               : { width: compact() ? "100%" : medium() ? 272 : 304 }
           }
         >
-          {(!modelReady() || characters().length === 0) &&
-          !welcomeDismissed() ? (
-            <View class={compact() ? "px-3 pt-2" : "px-4 pt-3"}>
-              {compact() ? (
-                <View
-                  testID="getting-started"
-                  class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-3 py-2"
-                >
-                  <Text class="flex-1 text-xs text-foreground">
-                    {!modelReady() ? "先连接模型服务" : "导入一个角色卡开始"}
-                  </Text>
-                  <ActionButton
-                    testID="onboarding-action"
-                    label={!modelReady() ? "配置" : "导入"}
-                    tone="primary"
-                    onPress={() => {
-                      if (!modelReady()) {
-                        settingsSection.set("model");
-                        page.set("settings");
-                      } else {
-                        void importCharacter();
-                      }
-                    }}
-                  />
-                </View>
-              ) : (
-                <View
-                  testID="getting-started"
-                  class="gap-2 rounded-xl border border-border bg-background p-3"
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="text-xs font-semibold text-card-foreground">
-                      三步开始
-                    </Text>
-                    <ActionButton
-                      testID="dismiss-getting-started"
-                      label="收起"
-                      tone="ghost"
-                      onPress={() => welcomeDismissed.set(true)}
-                    />
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-xs font-semibold text-primary">
-                      {modelReady() ? "✓" : "1"}
-                    </Text>
-                    <Text class="flex-1 text-xs text-muted-foreground">
-                      {modelReady() ? "模型已连接" : "连接模型服务"}
-                    </Text>
-                    {!modelReady() ? (
-                      <ActionButton
-                        testID="onboarding-model"
-                        label="配置"
-                        tone="primary"
-                        onPress={() => {
-                          settingsSection.set("model");
-                          page.set("settings");
-                        }}
-                      />
-                    ) : null}
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-xs font-semibold text-primary">
-                      {characters().length > 0 ? "✓" : "2"}
-                    </Text>
-                    <Text class="flex-1 text-xs text-muted-foreground">
-                      {characters().length > 0 ? "已有可用角色" : "导入角色卡"}
-                    </Text>
-                    {characters().length === 0 ? (
-                      <ActionButton
-                        testID="onboarding-import"
-                        label="导入"
-                        tone="primary"
-                        onPress={importCharacter}
-                      />
-                    ) : null}
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text class="text-xs font-semibold text-primary">3</Text>
-                    <Text class="flex-1 text-xs text-muted-foreground">
-                      选择角色，输入第一句话开始聊天
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </View>
-          ) : null}
-
           <View class="px-4 py-3">
             <View
               testID="character-switcher"
@@ -1487,7 +1319,6 @@ export function ChatPage() {
                   ? `当前角色 ${selected()!.name}，点击切换`
                   : "选择角色"
               }
-              accessibilityHint="打开角色选择列表"
               onPress={openCharacterPicker}
               class="flex-row items-center gap-3 rounded-2xl border border-border bg-background px-3 py-2.5 active:opacity-80 hover:bg-muted"
             >
@@ -1501,22 +1332,13 @@ export function ChatPage() {
                     >
                       {selected()!.name}
                     </Text>
-                    <Text
-                      class="text-xs text-muted-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {characters().length} 个角色 · 点击切换
-                    </Text>
                   </View>
                   <Text class="text-sm text-muted-foreground">›</Text>
                 </>
               ) : (
-                <View class="flex-1 gap-0.5">
+                <View class="flex-1">
                   <Text class="text-sm font-medium text-card-foreground">
                     选择角色
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    从角色库中选择一位开始聊天
                   </Text>
                 </View>
               )}
@@ -1585,13 +1407,9 @@ export function ChatPage() {
                     }
                     class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
                   />
-                  {chats().length === 0 ? (
+                  {filteredChats().length === 0 ? (
                     <Text class="px-2 py-3 text-xs text-muted-foreground">
-                      还没有聊天，点击「新聊天」开始。
-                    </Text>
-                  ) : filteredChats().length === 0 ? (
-                    <Text class="px-2 py-3 text-xs text-muted-foreground">
-                      没有匹配的聊天
+                      {chats().length === 0 ? "还没有聊天" : "没有匹配的聊天"}
                     </Text>
                   ) : null}
                   {chatQuery().trim() !== "" ? (
@@ -2070,7 +1888,7 @@ export function ChatPage() {
                                 class="text-sm"
                                 style={{ color: token("primary-foreground") }}
                               >
-                                {row().message.mes}
+                                {displayText(row().message.mes)}
                               </Text>
                             ) : (
                               <TextView
@@ -2230,7 +2048,6 @@ export function ChatPage() {
                       <EmptyState
                         glyph="✦"
                         title="还没有消息"
-                        description="在下方输入第一句话开始对话"
                         class={compact() ? "py-6" : "py-12"}
                       />
                     ) : null}
@@ -2399,11 +2216,6 @@ export function ChatPage() {
                       />
                     )}
                   </View>
-                  {compact() ? null : (
-                    <Text class="text-right text-xs text-muted-foreground">
-                      Enter 发送 · Shift+Enter 换行
-                    </Text>
-                  )}
                 </View>
               </View>
 
@@ -2415,7 +2227,6 @@ export function ChatPage() {
             <EmptyState
               glyph="💬"
               title="开始你的第一场对话"
-              description="先在左侧导入 PNG 或 JSON 角色卡，选择角色后就可以开始聊天。"
               class="flex-1"
             >
               <ActionButton
@@ -2578,7 +2389,6 @@ export function ChatPage() {
                   <EmptyState
                     glyph="👤"
                     title="还没有角色"
-                    description="导入一张 PNG 或 JSON 角色卡开始。"
                     class="py-8"
                   >
                     <ActionButton
@@ -2782,55 +2592,7 @@ export function ChatPage() {
         </AppDialog>
       ) : null}
 
-      {platform.os === "ios" ? (
-        <InputAccessoryView
-          nativeID="chat-input-accessory"
-          class="flex-row items-center justify-between gap-2 border-t border-border bg-card px-3 py-2"
-        >
-          <View class="flex-row items-center gap-1.5">
-            <ActionButton
-              testID="accessory-continue"
-              label="续写"
-              tone="outline"
-              disabled={
-                sending() ||
-                !currentChat() ||
-                (currentChat()?.messages.length ?? 0) === 0
-              }
-              onPress={() => {
-                Keyboard.dismiss();
-                runQuickAction("continue");
-              }}
-            />
-            <ActionButton
-              testID="accessory-impersonate"
-              label="代写"
-              tone="outline"
-              disabled={sending() || !currentChat()}
-              onPress={() => {
-                Keyboard.dismiss();
-                runQuickAction("impersonate");
-              }}
-            />
-            <ActionButton
-              testID="accessory-nudge"
-              label="旁白"
-              tone="outline"
-              disabled={sending() || !currentChat()}
-              onPress={() => {
-                Keyboard.dismiss();
-                runQuickAction("nudge");
-              }}
-            />
-          </View>
-          <ActionButton
-            testID="accessory-dismiss-keyboard"
-            label="收起"
-            tone="ghost"
-            onPress={() => Keyboard.dismiss()}
-          />
-        </InputAccessoryView>
-      ) : null}
+
     </View>
   );
 }

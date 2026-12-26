@@ -230,7 +230,6 @@ export function RegexPage() {
             <EmptyState
               glyph="🪄"
               title="还没有正则脚本"
-              description="新建脚本，在消息发送或模型回复时做查找替换。"
               class="py-10"
             />
           )
@@ -364,7 +363,6 @@ export function RegexPage() {
                       testID="regex-flags"
                       value={draftFlags()}
                       placeholder="g/i/m/s/x"
-                      hint="g 全部替换，i 忽略大小写，m 多行，s 点匹配换行，x 忽略空白"
                       onChange={(value) => draftFlags.set(value)}
                     />
                   </View>

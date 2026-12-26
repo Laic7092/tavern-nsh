@@ -495,11 +495,6 @@ export function CharacterBookEditor() {
                           ? "角色世界书还没有条目"
                           : "没有匹配的条目"
                       }
-                      description={
-                        (bookDraft()?.entries.length ?? 0) === 0
-                          ? "点击「新增条目」编写角色专属世界设定。"
-                          : "换个关键词或清空搜索条件。"
-                      }
                       class="py-12"
                     />
                   </View>
@@ -575,7 +570,6 @@ export function CharacterBookEditor() {
             <EmptyState
               glyph="📖"
               title="还没有读取到世界书"
-              description="可以点击「新增条目」开始编写，或返回角色详情。"
               class="py-12"
             />
           )}

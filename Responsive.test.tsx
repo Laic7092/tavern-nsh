@@ -28,7 +28,6 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   await app.waitFor("id:input-action-context", { timeout: 5000 });
   await app.press("id:input-action-context");
   await app.waitFor("id:context-dialog", { timeout: 15000 });
-  await app.waitFor("id:context-continue-button", { timeout: 15000 });
   await app.press("id:close-context");
   await app.waitUntil(() => !app.shows("id:context-dialog"), {
     timeout: 15000,

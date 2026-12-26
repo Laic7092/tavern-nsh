@@ -50,18 +50,6 @@ const LAYER_LABELS: Record<string, string> = {
   post_history: "历史后指令",
 };
 
-const LAYER_HINTS: Record<string, string> = {
-  system_prompt: "角色卡里的系统提示词（system prompt）。留空时使用角色卡内容。",
-  persona: "来自「库 → 人设」的用户人设，包含用户名字与身份。",
-  description: "角色卡里的角色简介。",
-  personality: "角色卡里的性格描述。",
-  scenario: "角色卡里的场景设定。",
-  mes_example: "角色卡里的对话示例。",
-  world_info: "静态世界书内容，条目在「库 → 世界书」中管理。",
-  dynamic_world_info: "关键词触发的动态世界书，追加在对话尾部。",
-  post_history: "最后追加的强制指令，也用于越狱或历史后指令覆盖。",
-};
-
 const LAYER_ROLES = ["system", "user", "assistant"];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -498,11 +486,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       maxWidth={920}
       hideHeader={props.embedded}
     >
-      <View testID="prompt-guide" class="px-1">
-        <Text class="text-xs text-muted-foreground">
-          预设决定提示词拼接顺序；切换预设不会修改角色卡、聊天记录或人设。
-        </Text>
-      </View>
 
       <SectionCard
         title="预设库"
@@ -1005,13 +988,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               )}
             </Each>
           </View>
-        ) : (
-          <View class="rounded-xl border border-dashed border-border bg-background px-4 py-6">
-            <Text class="text-center text-xs text-muted-foreground">
-              点击「生成预览」查看实际发送内容
-            </Text>
-          </View>
-        )}
+        ) : null}
       </CollapsibleCard>
     </PageScaffold>
   );

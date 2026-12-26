@@ -51,9 +51,6 @@ function BackupContent() {
               <Text class="text-sm font-semibold text-card-foreground">
                 完整备份
               </Text>
-              <Text class="text-xs text-muted-foreground">
-                导出全部数据为 JSON，并复制到剪贴板
-              </Text>
             </View>
             <ActionButton
               testID="backup-export"
@@ -89,9 +86,6 @@ function BackupContent() {
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
               <Text class="text-sm font-semibold text-card-foreground">
                 恢复备份
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                从备份文件或链接恢复；同名文件会被覆盖
               </Text>
             </View>
             <View class="flex-row items-center gap-2">
@@ -160,7 +154,6 @@ export function BackupPage(props: { embedded?: boolean } = {}) {
   return (
     <PageScaffold
       title="数据备份"
-      description="导出当前数据目录中的角色卡、聊天记录、世界书、快捷回复与设置，或从 JSON 备份恢复。"
       testID="backup-panel"
       maxWidth={780}
     >

@@ -226,7 +226,6 @@ test("prompt presets stay focused while persona and generation live elsewhere", 
   await app.press("id:nav-library");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
-  await app.waitFor("id:prompt-guide", { timeout: 15000 });
   expect(app.shows("id:prompt-layer-0")).toBe(false);
   expect(app.shows("id:prompt-temperature")).toBe(false);
   expect(app.shows("id:prompt-world-mode-static")).toBe(false);

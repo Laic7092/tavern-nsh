@@ -162,7 +162,7 @@ export function QuickRepliesPage() {
             <Text class="px-2 py-2 text-xs text-muted-foreground">读取中…</Text>
           ) : (
             <Text class="px-2 py-3 text-xs text-muted-foreground">
-              还没有快捷回复集。点击「新建」创建第一组。
+              还没有快捷回复集
             </Text>
           )
         }
