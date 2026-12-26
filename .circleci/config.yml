@@ -61,7 +61,11 @@ jobs:
             OUT="$HOME/ios"
             IPA="$CIRCLE_WORKING_DIRECTORY/tavern-nsh.ipa"
 
-            nsh package --target ios --out "$OUT"
+            if ! nsh package -v --target ios --out "$OUT"; then
+              echo "--- quickjs-jit-sys build script output ---"
+              find target -path '*quickjs-jit-sys*/output' -print -exec cat {} \; || true
+              exit 1
+            fi
 
             APP=$(find "$OUT" -maxdepth 2 -type d -name '*.app' -print -quit)
             if [ -z "$APP" ]; then
