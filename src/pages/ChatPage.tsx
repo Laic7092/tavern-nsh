@@ -106,6 +106,7 @@ import {
 } from "../components/ui";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
+import { Tavern } from "tavern-nsh-native";
 
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
@@ -689,22 +690,54 @@ export function ChatPage() {
     );
   }
 
-  function displayText(text: string): string {
-    return renderMacros(
+  function applyDisplayRegex(
+    text: string,
+    placement: number,
+    depth: number,
+  ): string {
+    const scripts = config().prompt_preset?.regex_scripts ?? [];
+    if (scripts.length === 0) return text;
+    try {
+      return Tavern.applyRegexDisplay(
+        JSON.stringify(scripts),
+        text,
+        placement,
+        depth,
+      );
+    } catch {
+      return text;
+    }
+  }
+
+  function displayText(
+    text: string,
+    placement = 0,
+    depth = -1,
+  ): string {
+    const rendered = renderMacros(
       text,
       selected()?.name ?? "",
       config().user_name || "User",
     );
+    if (placement <= 0) return rendered;
+    return applyDisplayRegex(rendered, placement, depth);
+  }
+
+  function rawMessageText(message: ChatMessage, index: number): string {
+    if (isStreamingTarget(index)) {
+      const action = generationAction();
+      if (action === "continue") return message.mes + streamingText();
+      if (action === "regenerate") return streamingText() || message.mes;
+    }
+    return message.mes;
   }
 
   function messageDisplayText(message: ChatMessage, index: number): string {
-    const base = displayText(message.mes);
-    if (isStreamingTarget(index)) {
-      const action = generationAction();
-      if (action === "continue") return base + streamingText();
-      if (action === "regenerate") return streamingText() || base;
-    }
-    return base;
+    const raw = rawMessageText(message, index);
+    const placement = message.is_user ? 1 : 2;
+    const total = currentChat()?.messages.length ?? 1;
+    const depth = Math.max(0, total - 1 - index);
+    return displayText(raw, placement, depth);
   }
 
   const actionMessage = computed(() => {
@@ -1888,7 +1921,7 @@ export function ChatPage() {
                                 class="text-sm"
                                 style={{ color: token("primary-foreground") }}
                               >
-                                {displayText(row().message.mes)}
+                                {messageDisplayText(row().message, row().index)}
                               </Text>
                             ) : (
                               <TextView
@@ -2026,7 +2059,7 @@ export function ChatPage() {
                         {streamingText() ? (
                           <TextView
                             class="text-sm"
-                            markdown={streamingText()}
+                            markdown={displayText(streamingText(), 2, 0)}
                             options={{ streaming: true }}
                             streamingCaret={
                               <Text class="text-sm text-muted-foreground">

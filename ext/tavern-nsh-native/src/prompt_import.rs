@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value};
 
 use crate::prompt::{PromptLayer, PromptPreset};
+use crate::regex_scripts::RegexScript;
 
 type JsonObject = Map<String, Value>;
 
@@ -234,6 +235,62 @@ fn normalize_layers(value: Option<&Value>) -> Option<Vec<PromptLayer>> {
     )
 }
 
+
+fn script_items(value: &Value) -> Vec<&Value> {
+    match value {
+        Value::Array(items) => items.iter().filter(|item| item.is_object()).collect(),
+        Value::Object(object) => object
+            .get("scripts")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter(|item| item.is_object()).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+fn read_regex_scripts(root: &JsonObject, source: &JsonObject) -> Vec<RegexScript> {
+    let mut candidate_values: Vec<&Value> = Vec::new();
+    if let Some(value) = root.get("regex_scripts") {
+        candidate_values.push(value);
+    }
+    if let Some(value) = root
+        .get("extensions")
+        .and_then(Value::as_object)
+        .and_then(|extensions| extensions.get("regex_scripts"))
+    {
+        candidate_values.push(value);
+    }
+    if let Some(value) = source.get("regex_scripts") {
+        candidate_values.push(value);
+    }
+    if let Some(value) = source
+        .get("extensions")
+        .and_then(Value::as_object)
+        .and_then(|extensions| extensions.get("regex_scripts"))
+    {
+        candidate_values.push(value);
+    }
+    let mut scripts: Vec<RegexScript> = Vec::new();
+    for value in candidate_values {
+        for item in script_items(value) {
+            let script = match RegexScript::from_value(item.clone()) {
+                Ok(script) => script,
+                Err(_) => continue,
+            };
+            let duplicate = scripts.iter().any(|existing| {
+                existing.id == script.id
+                    && existing.find == script.find
+                    && existing.replace == script.replace
+                    && existing.placement == script.placement
+            });
+            if !duplicate {
+                scripts.push(script);
+            }
+        }
+    }
+    scripts
+}
+
 /// Converts a SillyTavern OpenAI preset export or native PromptPreset JSON
 /// into a Tavern NSH prompt preset.
 pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<PromptPreset, String> {
@@ -247,6 +304,7 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
         .and_then(Value::as_object)
         .or_else(|| root.get("settings").and_then(Value::as_object))
         .unwrap_or(root);
+    let regex_scripts = read_regex_scripts(root, source);
 
     if let Some(layers) = normalize_layers(root.get("layers")) {
         let name = {
@@ -272,6 +330,7 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
             layers: Some(layers),
             disabled_layers,
             post_history_instructions: content_of(root.get("post_history_instructions")),
+            regex_scripts,
         });
     }
 
@@ -388,6 +447,7 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
         layers: Some(layers),
         disabled_layers,
         post_history_instructions,
+        regex_scripts,
     })
 }
 
@@ -467,4 +527,80 @@ mod tests {
         assert!(import_prompt_preset_json("not json", "x").is_err());
         assert!(import_prompt_preset_json("[]", "x").is_err());
     }
+
+    #[test]
+    fn imports_preset_regex_scripts_from_extensions_and_root_and_preserves_extra() {
+        let preset = import_prompt_preset_json(
+            r#"{
+                "name": "带脚本预设",
+                "prompts": [
+                    { "identifier": "main", "content": "main" },
+                    { "identifier": "chatHistory", "marker": true }
+                ],
+                "extensions": {
+                    "regex_scripts": [
+                        {
+                            "id": "ext-1",
+                            "scriptName": "显示替换",
+                            "findRegex": "/cat/gi",
+                            "replaceString": "dog",
+                            "placement": [2],
+                            "disabled": false,
+                            "markdownOnly": true,
+                            "promptOnly": false,
+                            "runOnEdit": false,
+                            "trimStrings": ["[", "]"],
+                            "minDepth": 0,
+                            "maxDepth": 4,
+                            "substituteRegex": 1,
+                            "customExtra": { "keep": true }
+                        }
+                    ]
+                }
+            }"#,
+            "fallback",
+        )
+        .expect("imported");
+        assert_eq!(preset.regex_scripts.len(), 1);
+        let script = &preset.regex_scripts[0];
+        assert_eq!(script.id, "ext-1");
+        assert_eq!(script.name, "显示替换");
+        assert_eq!(script.find, "/cat/gi");
+        assert_eq!(script.replace, "dog");
+        assert_eq!(script.placement, vec![2]);
+        assert!(script.markdown_only);
+        assert_eq!(script.trim_strings, vec!["[", "]"]);
+        assert_eq!(script.min_depth, Some(0));
+        assert_eq!(script.max_depth, Some(4));
+        assert_eq!(script.extra.get("customExtra"), Some(&serde_json::json!({"keep": true})));
+
+        let roundtrip: PromptPreset =
+            serde_json::from_value(serde_json::to_value(&preset).expect("json")).expect("roundtrip");
+        assert_eq!(roundtrip.regex_scripts.len(), 1);
+        assert_eq!(roundtrip.regex_scripts[0].extra.get("substituteRegex"), Some(&serde_json::json!(1)));
+
+        let root_scripts = import_prompt_preset_json(
+            r#"{
+                "name": "根脚本预设",
+                "prompts": [{ "identifier": "main", "content": "main" }],
+                "regex_scripts": [
+                    {
+                        "id": "root-1",
+                        "scriptName": "根替换",
+                        "findRegex": "/foo/g",
+                        "replaceString": "bar",
+                        "placement": [1, 5],
+                        "disabled": true
+                    }
+                ]
+            }"#,
+            "fallback",
+        )
+        .expect("root scripts imported");
+        assert_eq!(root_scripts.regex_scripts.len(), 1);
+        assert_eq!(root_scripts.regex_scripts[0].id, "root-1");
+        assert!(!root_scripts.regex_scripts[0].enabled);
+        assert_eq!(root_scripts.regex_scripts[0].placement, vec![1, 5]);
+    }
+
 }

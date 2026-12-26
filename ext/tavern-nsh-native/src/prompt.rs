@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::macros::MacroContext;
+use crate::regex_scripts::{
+    self, PLACEMENT_AI_OUTPUT, PLACEMENT_USER_INPUT, PLACEMENT_WORLD_INFO, RegexScript,
+};
 use crate::world_info::{
     ActivatedEntry, ActivationContext, ActivationMessage, LoadedBook, WorldActivation,
     WorldInfoSettings, activate, format_entry,
@@ -46,6 +49,8 @@ pub struct PromptPreset {
     pub disabled_layers: Vec<String>,
     #[serde(default)]
     pub post_history_instructions: Option<String>,
+    #[serde(default, alias = "regexScripts")]
+    pub regex_scripts: Vec<RegexScript>,
 }
 
 fn default_layer(id: &str, section: &str) -> PromptLayer {
@@ -80,6 +85,7 @@ pub fn builtin_jailbreak_preset() -> PromptPreset {
         layers: Some(default_layers()),
         disabled_layers: Vec::new(),
         post_history_instructions: Some(BUILTIN_JAILBREAK_TEXT.to_string()),
+        regex_scripts: Vec::new(),
     }
 }
 
@@ -354,10 +360,20 @@ fn render_entries(
     entries: &[ActivatedEntry],
     ctx: &MacroContext,
     settings: &WorldInfoSettings,
+    scripts: &[RegexScript],
 ) -> Vec<(String, String)> {
     let mut output = Vec::new();
     for entry in entries {
         let expanded = ctx.render(&entry.content);
+        if expanded.trim().is_empty() {
+            continue;
+        }
+        let expanded = regex_scripts::apply_prompt_scripts(
+            scripts,
+            &expanded,
+            PLACEMENT_WORLD_INFO,
+            None,
+        );
         if expanded.trim().is_empty() {
             continue;
         }
@@ -553,12 +569,28 @@ pub fn assemble_prompt(
     // Hidden messages stay on disk but are excluded from prompt assembly.
     // Prompt-only and visible messages are both included in prompt history.
     // History text gets the same basic/character macro expansion as fields.
-    let history: Vec<ChatMessageDto> = history
+    let scripts: &[RegexScript] = preset
+        .map(|preset| preset.regex_scripts.as_slice())
+        .unwrap_or(&[]);
+    let visible_history: Vec<ChatMessageDto> = history
         .iter()
         .filter(|message| message.is_prompt_visible())
         .cloned()
-        .map(|mut message| {
+        .collect();
+    let history_len_total = visible_history.len();
+    let history: Vec<ChatMessageDto> = visible_history
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut message)| {
             message.mes = stable_ctx.render(&message.mes);
+            let placement = if message.is_user {
+                PLACEMENT_USER_INPUT
+            } else {
+                PLACEMENT_AI_OUTPUT
+            };
+            let depth = Some((history_len_total.saturating_sub(index + 1)) as i64);
+            message.mes =
+                regex_scripts::apply_prompt_scripts(scripts, &message.mes, placement, depth);
             message
         })
         .collect();
@@ -583,7 +615,8 @@ pub fn assemble_prompt(
         character_depth_prompt: depth_prompt.as_str(),
     };
     let activation = activate(books, &activation_context, world_settings);
-    let static_rendered = render_entries(&activation.static_entries, &stable_ctx, world_settings);
+    let static_rendered =
+        render_entries(&activation.static_entries, &stable_ctx, world_settings, scripts);
     let static_world = join_entries(&static_rendered, &world_settings.separator);
     stable_ctx.set("world", static_world.clone());
     stable_ctx.set("worldinfo", static_world.clone());
@@ -593,7 +626,8 @@ pub fn assemble_prompt(
     for (name, value) in runtime_context(history, &character.name) {
         full_ctx.set_runtime(name, value);
     }
-    let dynamic_rendered = render_entries(&activation.dynamic_entries, &full_ctx, world_settings);
+    let dynamic_rendered =
+        render_entries(&activation.dynamic_entries, &full_ctx, world_settings, scripts);
     let dynamic_blocks = group_dynamic_blocks(&dynamic_rendered, &world_settings.separator);
     let dynamic_world = dynamic_blocks
         .iter()
@@ -646,9 +680,21 @@ pub fn assemble_prompt(
             &dynamic_world,
             is_tail,
         );
-        let Some((role, content)) = resolved else {
+        let Some((role, mut content)) = resolved else {
             continue;
         };
+        let placement = match role.as_str() {
+            "user" => Some(PLACEMENT_USER_INPUT),
+            "assistant" => Some(PLACEMENT_AI_OUTPUT),
+            _ => None,
+        };
+        if let Some(placement) = placement {
+            content =
+                regex_scripts::apply_prompt_scripts(scripts, &content, placement, None);
+        }
+        if content.trim().is_empty() {
+            continue;
+        }
         if is_tail {
             tail_messages.push(json!({ "role": role, "content": content }));
         } else {
@@ -976,6 +1022,7 @@ mod tests {
             ]),
             disabled_layers: Vec::new(),
             post_history_instructions: Some("Post: {{user}}".to_string()),
+            regex_scripts: Vec::new(),
         };
         let history = vec![chat_message("User", true, "latest line")];
         let assembly = assemble_prompt(
@@ -1033,6 +1080,140 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| text == "Hello 旅人, I am Seraphina.")
         }));
+    }
+
+    #[test]
+    fn preset_regex_scripts_apply_only_in_matching_prompt_stages_and_display() {
+        let character = character();
+        let settings = WorldInfoSettings::default();
+        let world_books = books(json!({
+            "0": {
+                "uid": 0,
+                "comment": "lore",
+                "key": [],
+                "constant": true,
+                "content": "LORE for {{char}}"
+            }
+        }));
+        let script = |value: serde_json::Value| -> RegexScript {
+            serde_json::from_value(value).expect("script fixture")
+        };
+        let preset = PromptPreset {
+            name: "regex preset".to_string(),
+            layers: Some(vec![
+                PromptLayer {
+                    id: "main".to_string(),
+                    enabled: true,
+                    role: "system".to_string(),
+                    content: Some("Main prompt".to_string()),
+                    section: "prefix".to_string(),
+                },
+                PromptLayer {
+                    id: "world_info".to_string(),
+                    enabled: true,
+                    role: "system".to_string(),
+                    content: None,
+                    section: "prefix".to_string(),
+                },
+                PromptLayer {
+                    id: "note".to_string(),
+                    enabled: true,
+                    role: "user".to_string(),
+                    content: Some("TAILWORD".to_string()),
+                    section: "tail".to_string(),
+                },
+            ]),
+            disabled_layers: Vec::new(),
+            post_history_instructions: None,
+            regex_scripts: vec![
+                script(json!({
+                    "id": "u1",
+                    "scriptName": "user prompt",
+                    "findRegex": "/USERWORD/g",
+                    "replaceString": "USERPROMPT",
+                    "placement": [1],
+                    "promptOnly": true
+                })),
+                script(json!({
+                    "id": "u2",
+                    "scriptName": "tail prompt",
+                    "findRegex": "/TAILWORD/g",
+                    "replaceString": "TAILPROMPT",
+                    "placement": [1],
+                    "promptOnly": true
+                })),
+                script(json!({
+                    "id": "a1",
+                    "scriptName": "ai display",
+                    "findRegex": "/AIWORD/g",
+                    "replaceString": "AIDISPLAY",
+                    "placement": [2],
+                    "markdownOnly": true
+                })),
+                script(json!({
+                    "id": "w1",
+                    "scriptName": "world prompt",
+                    "findRegex": "/LORE/g",
+                    "replaceString": "WORLDREGEX",
+                    "placement": [5]
+                })),
+                script(json!({
+                    "id": "disabled",
+                    "scriptName": "disabled",
+                    "findRegex": "/Main/g",
+                    "replaceString": "BROKEN",
+                    "placement": [1, 2, 5],
+                    "disabled": true
+                })),
+            ],
+        };
+        let history = vec![
+            chat_message("User", true, "USERWORD from {{user}}"),
+            chat_message("Seraphina", false, "AIWORD for {{user}}"),
+        ];
+        let assembly = assemble_prompt(
+            &character,
+            "",
+            "User",
+            "",
+            &history,
+            &world_books,
+            &settings,
+            Some(&preset),
+        );
+        let joined = serde_json::to_string(&assembly.messages).unwrap_or_default();
+        assert!(joined.contains("USERPROMPT from User"));
+        assert!(!joined.contains("USERWORD"));
+        assert!(joined.contains("WORLDREGEX for Seraphina"));
+        assert!(!joined.contains("LORE"));
+        assert!(joined.contains("Main prompt"));
+        assert!(!joined.contains("BROKEN"));
+        assert!(joined.contains("TAILPROMPT"));
+        assert!(joined.contains("AIWORD for User"));
+        assert!(!joined.contains("AIDISPLAY"));
+
+        let scripts = preset.regex_scripts.as_slice();
+        let display_ai = regex_scripts::apply_display_scripts(
+            scripts,
+            "AIWORD",
+            PLACEMENT_AI_OUTPUT,
+            Some(0),
+        );
+        assert_eq!(display_ai, "AIDISPLAY");
+        let display_user = regex_scripts::apply_display_scripts(
+            scripts,
+            "USERWORD",
+            PLACEMENT_USER_INPUT,
+            Some(1),
+        );
+        assert_eq!(display_user, "USERWORD");
+        let prompt_ai = regex_scripts::apply_prompt_scripts(
+            scripts,
+            "AIWORD",
+            PLACEMENT_AI_OUTPUT,
+            Some(0),
+        );
+        assert_eq!(prompt_ai, "AIWORD");
     }
 
 }

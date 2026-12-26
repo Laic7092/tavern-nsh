@@ -21,6 +21,7 @@ import type {
   PromptPreset,
   PromptPresetRecord,
   PromptPreviewDetail,
+  RegexScript,
 } from "../types";
 import {
   ActionButton,
@@ -111,6 +112,9 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   const presetLayers = signal<PromptLayer[]>(
     layersFromPreset(initial.prompt_preset),
   );
+  const presetRegexScripts = signal<RegexScript[]>(
+    (initial.prompt_preset?.regex_scripts ?? []).map((script) => ({ ...script })),
+  );
   const postHistory = signal(
     initial.prompt_preset?.post_history_instructions ?? "",
   );
@@ -194,6 +198,9 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     presetName.set(preset?.name || "自定义预设");
     presetLayers.set(layersFromPreset(preset));
     postHistory.set(preset?.post_history_instructions ?? "");
+    presetRegexScripts.set(
+      (preset?.regex_scripts ?? []).map((script) => ({ ...script })),
+    );
   }
 
   function applyPresetRecord(preset: PromptPresetRecord | null) {
@@ -219,6 +226,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     presetName.set("新预设");
     presetLayers.set(defaultLayers());
     postHistory.set("");
+    presetRegexScripts.set([]);
     expandedIndex.set(-1);
     layersOpen.set(true);
     error.set("");
@@ -283,6 +291,9 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         layers: preset.layers ? cloneLayers(preset.layers) : null,
         disabled_layers: [...(preset.disabled_layers ?? [])],
         post_history_instructions: preset.post_history_instructions ?? null,
+        regex_scripts: (preset.regex_scripts ?? []).map((script) => ({
+          ...script,
+        })),
       };
       const saved = await savePromptPreset(copy);
       if (saved) {
@@ -342,6 +353,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         post_history_instructions: postHistory().trim()
           ? postHistory()
           : null,
+        regex_scripts: presetRegexScripts().map((script) => ({ ...script })),
       };
       const saved = await savePromptPreset(payload);
       if (saved) {
@@ -448,6 +460,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     presetName.set("默认预设");
     presetLayers.set(defaultLayers());
     postHistory.set("");
+    presetRegexScripts.set([]);
     error.set("");
     pageNotice.set("已填入默认分层，保存预设后生效");
   }
