@@ -36,10 +36,14 @@ jobs:
           command: |
             set -euo pipefail
             curl -fsSL https://nsh.dev/install.sh | sh
-            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
-            export PATH="$HOME/.local/bin:$PATH"
+            if ! command -v rustup >/dev/null 2>&1; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            fi
+            echo 'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+            export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
             rustup target add aarch64-apple-ios
             nsh --version
+            rustc --version
             xcrun --sdk iphoneos --show-sdk-version
 
       - run:
