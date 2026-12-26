@@ -1,0 +1,1207 @@
+import { Clipboard, host, Picker, signal } from "nsh";
+import { Tavern } from "tavern-nsh-native";
+import type {
+  AdvancedConfigPatch,
+  CharacterFields,
+  CharacterItem,
+  ChatData,
+  ChatItem,
+  ContextStats,
+  DeletedMessageSnapshot,
+  GenerationSnapshot,
+  ImportCharacterResult,
+  LlmConfigInfo,
+  PromptDefaults,
+  PromptPreviewDetail,
+  PromptPreviewMessage,
+  PromptPreset,
+  PromptPresetLibrary,
+  PromptPresetRecord,
+  ProviderConfigPatch,
+  ProviderModelList,
+  ProviderProbeRequest,
+  WorldActivation,
+  WorldBookItem,
+  WorldEntryItem,
+  WorldEntryPatch,
+  WorldInfoSettings,
+} from "./types";
+
+export type Page = "chat" | "library" | "settings";
+export type LibrarySection =
+  | "characters"
+  | "persona"
+  | "worldinfo"
+  | "prompts"
+  | "quickreplies"
+  | "regex";
+export type SettingsSection = "model" | "data";
+
+export const page = signal<Page>("chat");
+export const librarySection = signal<LibrarySection>("characters");
+export const settingsSection = signal<SettingsSection>("model");
+export const ready = signal(false);
+export const dataRoot = signal("");
+export const characters = signal<CharacterItem[]>([]);
+export const characterDetail = signal<CharacterItem | null>(null);
+export const selected = signal<CharacterItem | null>(null);
+export const chats = signal<ChatItem[]>([]);
+export const currentChat = signal<ChatData | null>(null);
+export const draft = signal("");
+export const sending = signal(false);
+export const streamingText = signal("");
+export const streamId = signal("");
+export const importing = signal(false);
+export const notice = signal("");
+export const chatError = signal("");
+export const deletedMessage = signal<DeletedMessageSnapshot | null>(null);
+export const contextStats = signal<ContextStats | null>(null);
+export const chatSearchResults = signal<ChatItem[]>([]);
+export const charactersError = signal("");
+export const settingsError = signal("");
+export const DEFAULT_WORLD_INFO_SETTINGS: WorldInfoSettings = {
+  activation: "static",
+  scan_depth: 4,
+  include_names: true,
+  recursive: true,
+  max_recursion: 10,
+  case_sensitive: false,
+  match_whole_words: false,
+  budget_chars: null,
+  seed: null,
+  entry_format: null,
+  separator: "\n\n",
+};
+
+export const config = signal<LlmConfigInfo>({
+  provider: "custom",
+  api_format: "openai_compat",
+  base_url: "",
+  model: "",
+  has_key: false,
+  user_name: "User",
+  persona: "",
+  temperature: null,
+  max_tokens: null,
+  top_p: null,
+  frequency_penalty: null,
+  presence_penalty: null,
+  top_k: null,
+  reasoning_effort: null,
+  include_reasoning: null,
+  prompt_cache_ttl: "5m",
+  active_world_books: [],
+  world_info: { ...DEFAULT_WORLD_INFO_SETTINGS },
+  prompt_preset: null,
+  active_prompt_preset_id: null,
+});
+export const promptPresets = signal<PromptPresetRecord[]>([]);
+export const activePromptPresetId = signal<string | null>(null);
+export const promptPresetsLoading = signal(false);
+export const promptPresetsError = signal("");
+export const promptDefaults = signal<PromptDefaults | null>(null);
+export const worldBooks = signal<WorldBookItem[]>([]);
+export const selectedBookName = signal("");
+export const worldEntries = signal<WorldEntryItem[]>([]);
+export const worldError = signal("");
+export const worldNotice = signal("");
+export const worldLoading = signal(false);
+
+export function characterId(character: CharacterItem): string {
+  return character.avatar.replace(/\.png$/i, "");
+}
+
+export function messageOf(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return String(error).replace(/^Error:\s*/, "");
+}
+
+export function initials(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? trimmed.slice(0, 1).toUpperCase() : "?";
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function reloadChat(character: CharacterItem, file: string) {
+  const chat = JSON.parse(await Tavern.readChat(characterId(character), file)) as ChatData;
+  deletedMessage.set(null);
+  contextStats.set(null);
+  currentChat.set(chat);
+}
+
+async function refreshChatList(character: CharacterItem) {
+  const list = JSON.parse(
+    await Tavern.characterChats(characterId(character)),
+  ) as ChatItem[];
+  chats.set(list);
+  return list;
+}
+
+export async function createNewChat(character?: CharacterItem, firstMessage?: string) {
+  const target = character ?? selected();
+  if (!target) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const full = JSON.parse(
+      await Tavern.getCharacter(characterId(target)),
+    ) as CharacterItem;
+    const chat = JSON.parse(
+      await Tavern.createChat(
+        characterId(target),
+        config().user_name || "User",
+        firstMessage !== undefined ? firstMessage : (full.first_mes ?? ""),
+      ),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(chat);
+    streamingText.set("");
+    await refreshChatList(target);
+  } catch (error) {
+    chatError.set(`创建聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function selectCharacter(character: CharacterItem) {
+  try {
+    chatError.set("");
+    streamingText.set("");
+    selected.set(character);
+    currentChat.set(null);
+    contextStats.set(null);
+    deletedMessage.set(null);
+    chatSearchSeq += 1;
+    chatSearchResults.set([]);
+    let list = await refreshChatList(character);
+    if (list.length === 0) {
+      await createNewChat(character);
+      list = chats();
+    }
+    let loaded = false;
+    for (const chat of list) {
+      try {
+        await reloadChat(character, chat.file_name);
+        loaded = true;
+        break;
+      } catch {
+        continue;
+      }
+    }
+    if (!loaded) {
+      await createNewChat(character);
+    }
+  } catch (error) {
+    chatError.set(`打开角色失败：${messageOf(error)}`);
+  }
+}
+
+export async function openChat(chat: ChatItem) {
+  const character = selected();
+  if (!character || sending()) return;
+  try {
+    chatError.set("");
+    streamingText.set("");
+    notice.set("");
+    chatSearchSeq += 1;
+    chatSearchResults.set([]);
+    await reloadChat(character, chat.file_name);
+  } catch (error) {
+    chatError.set(`读取聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function deleteChat(character: CharacterItem, file: string) {
+  try {
+    chatError.set("");
+    await Tavern.deleteChat(characterId(character), file);
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(null);
+    streamingText.set("");
+    const list = await refreshChatList(character);
+    if (list.length === 0) {
+      await createNewChat(character);
+      return;
+    }
+    const next = chats()[0];
+    if (next) await reloadChat(character, next.file_name);
+    notice.set("聊天已删除");
+  } catch (error) {
+    chatError.set(`删除聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function renameChat(
+  character: CharacterItem,
+  file: string,
+  newName: string,
+): Promise<boolean> {
+  try {
+    chatError.set("");
+    notice.set("");
+    const renamed = await Tavern.renameChat(
+      characterId(character),
+      file,
+      newName,
+    );
+    await refreshChatList(character);
+    const list = chats();
+    const match =
+      list.find(
+        (chat) =>
+          chat.file_name === renamed ||
+          chat.file_name === `${renamed}.jsonl` ||
+          chat.file_name.includes(newName.trim()),
+      ) ?? list[0];
+    if (match) {
+      await reloadChat(character, match.file_name);
+    } else {
+      currentChat.set(null);
+    }
+    notice.set("聊天已重命名");
+    return true;
+  } catch (error) {
+    chatError.set(`重命名失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function editMessage(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  content: string,
+) {
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.editMessage(characterId(character), file, index, content),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("消息已修改");
+  } catch (error) {
+    chatError.set(`修改消息失败：${messageOf(error)}`);
+  }
+}
+
+export async function deleteMessage(
+  character: CharacterItem,
+  file: string,
+  index: number,
+) {
+  const snapshot = currentChat()?.messages[index];
+  const pending: DeletedMessageSnapshot | null = snapshot
+    ? { character, file, index, message: snapshot }
+    : null;
+  try {
+    chatError.set("");
+    notice.set("");
+    deletedMessage.set(null);
+    const chat = JSON.parse(
+      await Tavern.deleteMessage(characterId(character), file, index),
+    ) as ChatData;
+    deletedMessage.set(pending);
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("消息已删除");
+  } catch (error) {
+    chatError.set(`删除消息失败：${messageOf(error)}`);
+  }
+}
+
+export async function restoreDeletedMessage() {
+  const pending = deletedMessage();
+  const character = selected();
+  if (!pending || !character || character.avatar !== pending.character.avatar) {
+    return;
+  }
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.restoreMessage(
+        characterId(character),
+        pending.file,
+        pending.index,
+        JSON.stringify(pending.message),
+      ),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("已恢复消息");
+  } catch (error) {
+    chatError.set(`恢复消息失败：${messageOf(error)}`);
+  }
+}
+
+export function dismissDeletedMessage() {
+  deletedMessage.set(null);
+}
+
+export async function branchChat(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  newName = "",
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    deletedMessage.set(null);
+    const created = await Tavern.branchChat(
+      characterId(character),
+      file,
+      index,
+      newName,
+    );
+    await refreshChatList(character);
+    await reloadChat(character, created);
+    notice.set(`已创建分支：${created}`);
+  } catch (error) {
+    chatError.set(`创建分支失败：${messageOf(error)}`);
+  }
+}
+
+export async function searchChatsByContent(query: string) {
+  const character = selected();
+  const trimmed = query.trim();
+  if (!character || !trimmed) {
+    chatSearchResults.set([]);
+    return;
+  }
+  const seq = ++chatSearchSeq;
+  try {
+    const raw = await Tavern.searchChats(characterId(character), trimmed);
+    if (seq !== chatSearchSeq) return;
+    if (selected()?.avatar !== character.avatar) return;
+    chatSearchResults.set(JSON.parse(raw) as ChatItem[]);
+  } catch (error) {
+    if (seq !== chatSearchSeq) return;
+    chatSearchResults.set([]);
+    chatError.set(`搜索聊天失败：${messageOf(error)}`);
+  }
+}
+
+let chatSearchSeq = 0;
+let contextStatsSeq = 0;
+
+export async function refreshContextStats(
+  character: CharacterItem | null = selected(),
+  file: string = currentChat()?.file_name ?? "",
+) {
+  const seq = ++contextStatsSeq;
+  if (!character || !file) {
+    contextStats.set(null);
+    return;
+  }
+  try {
+    const raw = await Tavern.contextStats(characterId(character), file);
+    if (seq !== contextStatsSeq) return;
+    if (
+      selected()?.avatar !== character.avatar ||
+      currentChat()?.file_name !== file
+    ) {
+      return;
+    }
+    contextStats.set(JSON.parse(raw) as ContextStats);
+  } catch {
+    if (seq === contextStatsSeq) contextStats.set(null);
+  }
+}
+
+export async function switchSwipe(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  swipeId: number,
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    const chat = JSON.parse(
+      await Tavern.switchSwipe(characterId(character), file, index, swipeId),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+  } catch (error) {
+    chatError.set(`切换候选回复失败：${messageOf(error)}`);
+  }
+}
+
+export async function deleteSwipe(
+  character: CharacterItem,
+  file: string,
+  index: number,
+  swipeId: number,
+) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const chat = JSON.parse(
+      await Tavern.deleteSwipe(characterId(character), file, index, swipeId),
+    ) as ChatData;
+    deletedMessage.set(null);
+    contextStats.set(null);
+    currentChat.set(chat);
+    await refreshChatList(character);
+    notice.set("候选回复已删除");
+  } catch (error) {
+    chatError.set(`删除候选回复失败：${messageOf(error)}`);
+  }
+}
+
+export async function duplicateChat(character: CharacterItem, file: string) {
+  if (sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const created = await Tavern.duplicateChat(characterId(character), file, "");
+    await refreshChatList(character);
+    await reloadChat(character, created);
+    notice.set(`已复制聊天：${created}`);
+  } catch (error) {
+    chatError.set(`复制聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function exportChat(character: CharacterItem, file: string) {
+  try {
+    chatError.set("");
+    notice.set("");
+    const content = await Tavern.exportChat(characterId(character), file);
+    await Clipboard.writeText(content);
+    notice.set("聊天已导出到剪贴板");
+  } catch (error) {
+    chatError.set(`导出聊天失败：${messageOf(error)}`);
+  }
+}
+
+export async function importChat() {
+  const character = selected();
+  if (!character || sending()) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const picked = await Picker.pickFiles({
+      multiple: false,
+      limit: 1,
+      filters: [{ name: "聊天记录", extensions: ["jsonl", "json"] }],
+    });
+    if (picked.length === 0) return;
+    const item = picked[0];
+    if (item.status !== "read" || !item.file) {
+      throw new Error("文件太大，无法读取");
+    }
+    const bytes = await item.file.bytes();
+    const content = new TextDecoder().decode(bytes);
+    const created = await Tavern.importChat(characterId(character), item.name, content);
+    await refreshChatList(character);
+    await reloadChat(character, created);
+    notice.set(`已导入聊天：${created}`);
+  } catch (error) {
+    chatError.set(`导入聊天失败：${messageOf(error)}`);
+  }
+}
+
+async function refreshCharactersInternal(selectAvatar?: string) {
+  const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
+  characters.set(list);
+  let target: CharacterItem | undefined;
+  if (selectAvatar) {
+    target = list.find((item) => item.avatar === selectAvatar);
+  }
+  if (!target) {
+    const current = selected();
+    if (current) {
+      target = list.find((item) => item.avatar === current.avatar);
+    }
+  }
+  if (!target) target = list[0];
+  if (target) {
+    if (!selected() || selected()!.avatar !== target.avatar) {
+      await selectCharacter(target);
+    }
+  } else {
+    selected.set(null);
+    chats.set([]);
+    currentChat.set(null);
+    characterDetail.set(null);
+  }
+  return list;
+}
+
+export async function refreshCharacters(selectAvatar?: string) {
+  try {
+    charactersError.set("");
+    return await refreshCharactersInternal(selectAvatar);
+  } catch (error) {
+    charactersError.set(`读取角色列表失败：${messageOf(error)}`);
+    return [];
+  }
+}
+
+export async function importPromptPreset(
+  text: string,
+  fallbackName: string,
+): Promise<PromptPreset> {
+  return JSON.parse(
+    await Tavern.importPromptPreset(text, fallbackName),
+  ) as PromptPreset;
+}
+
+export async function boot() {
+  try {
+    const params = host.params as Record<string, unknown>;
+    if (params?.isolatedTestData === true) {
+      const existing = dataRoot();
+      if (existing) {
+        await Tavern.open(existing);
+      } else {
+        const root = await Tavern.openTestData();
+        dataRoot.set(root);
+      }
+    } else {
+      const launchRoot =
+        typeof params?.dataRoot === "string" ? params.dataRoot.trim() : "";
+      const root = launchRoot || Tavern.dataRoot();
+      dataRoot.set(root);
+      await Tavern.open(root);
+    }
+    const cfg = JSON.parse(await Tavern.getConfig()) as LlmConfigInfo;
+    config.set(cfg);
+    activePromptPresetId.set(cfg.active_prompt_preset_id ?? null);
+    const defaults = JSON.parse(
+      await Tavern.promptDefaults(),
+    ) as PromptDefaults;
+    promptDefaults.set(defaults);
+    const list = await refreshCharactersInternal();
+    ready.set(true);
+    if (list[0] && page() === "library" && librarySection() === "characters") {
+      await showCharacterDetail(list[0]);
+    }
+  } catch (error) {
+    ready.set(true);
+    chatError.set(`打开数据目录失败：${messageOf(error)}`);
+  }
+}
+
+export async function importCharacter() {
+  if (importing()) return;
+  try {
+    importing.set(true);
+    notice.set("");
+    charactersError.set("");
+    chatError.set("");
+    const picked = await Picker.pickFiles({
+      multiple: false,
+      limit: 1,
+      filters: [{ name: "角色卡", extensions: ["png", "json"] }],
+    });
+    if (picked.length === 0) return;
+    const item = picked[0];
+    if (item.status !== "read" || !item.file) {
+      throw new Error("文件太大，无法读取");
+    }
+    const bytes = await item.file.bytes();
+    const result = JSON.parse(
+      await Tavern.importCharacter(item.name, bytes),
+    ) as ImportCharacterResult;
+    await refreshCharactersInternal(result.character.avatar);
+    await showCharacterDetail(result.character);
+    notice.set(`已导入：${result.character.name}`);
+  } catch (error) {
+    charactersError.set(`导入失败：${messageOf(error)}`);
+  } finally {
+    importing.set(false);
+  }
+}
+
+export async function showCharacterDetail(character: CharacterItem) {
+  try {
+    charactersError.set("");
+    characterDetail.set(character);
+    const full = JSON.parse(
+      await Tavern.getCharacter(characterId(character)),
+    ) as CharacterItem;
+    if (characters().some((item) => item.avatar === full.avatar)) {
+      characterDetail.set(full);
+    }
+  } catch (error) {
+    charactersError.set(`读取角色详情失败：${messageOf(error)}`);
+  }
+}
+
+export async function createCharacter(fields: CharacterFields): Promise<boolean> {
+  try {
+    charactersError.set("");
+    notice.set("");
+    const cardJson = await Tavern.buildCharacterCard(
+      JSON.stringify(fields),
+      "",
+    );
+    const created = JSON.parse(
+      await Tavern.createCharacter(cardJson),
+    ) as CharacterItem;
+    await refreshCharactersInternal(created.avatar);
+    await showCharacterDetail(created);
+    notice.set(`已创建角色：${created.name}`);
+    return true;
+  } catch (error) {
+    charactersError.set(`创建失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function updateCharacter(
+  character: CharacterItem,
+  fields: CharacterFields,
+): Promise<boolean> {
+  try {
+    charactersError.set("");
+    notice.set("");
+    const cardJson = await Tavern.buildCharacterCard(
+      JSON.stringify(fields),
+      JSON.stringify(character),
+    );
+    const updated = JSON.parse(
+      await Tavern.updateCharacter(characterId(character), cardJson),
+    ) as CharacterItem;
+    await refreshCharactersInternal(updated.avatar);
+    characterDetail.set(updated);
+    if (selected()?.avatar === updated.avatar) {
+      selected.set(updated);
+    }
+    notice.set(`已保存角色：${updated.name}`);
+    return true;
+  } catch (error) {
+    charactersError.set(`保存失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function duplicateCharacter(character: CharacterItem) {
+  try {
+    charactersError.set("");
+    notice.set("");
+    const duplicated = JSON.parse(
+      await Tavern.duplicateCharacter(characterId(character)),
+    ) as CharacterItem;
+    await refreshCharactersInternal(duplicated.avatar);
+    await showCharacterDetail(duplicated);
+    notice.set(`已复制角色：${duplicated.name}`);
+  } catch (error) {
+    charactersError.set(`复制失败：${messageOf(error)}`);
+  }
+}
+
+export async function exportCharacterJson(character: CharacterItem): Promise<string> {
+  return Tavern.exportCharacterJson(characterId(character));
+}
+
+export interface CharacterPngExport {
+  file_name: string;
+  path: string;
+  bytes: number;
+}
+
+export async function exportCharacterPng(
+  character: CharacterItem,
+): Promise<CharacterPngExport | null> {
+  try {
+    charactersError.set("");
+    notice.set("");
+    const raw = await Tavern.saveCharacterPng(
+      characterId(character),
+      `${character.name}.png`,
+    );
+    const result = JSON.parse(raw) as CharacterPngExport;
+    notice.set(`已导出 PNG：${result.path}`);
+    return result;
+  } catch (error) {
+    charactersError.set(`导出 PNG 失败：${messageOf(error)}`);
+    return null;
+  }
+}
+
+export async function deleteCharacter(character: CharacterItem) {
+  try {
+    charactersError.set("");
+    notice.set("");
+    const wasSelected = selected()?.avatar === character.avatar;
+    await Tavern.deleteCharacter(characterId(character));
+    const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
+    characters.set(list);
+    if (wasSelected) {
+      selected.set(null);
+      chats.set([]);
+      currentChat.set(null);
+    }
+    if (list[0]) {
+      if (!characterDetail() || characterDetail()!.avatar === character.avatar) {
+        await showCharacterDetail(list[0]);
+      }
+      if (wasSelected) {
+        await selectCharacter(list[0]);
+      }
+    } else {
+      characterDetail.set(null);
+    }
+    notice.set(`已删除：${character.name}`);
+  } catch (error) {
+    charactersError.set(`删除失败：${messageOf(error)}`);
+  }
+}
+
+export async function startChatWith(character: CharacterItem) {
+  page.set("chat");
+  if (selected()?.avatar !== character.avatar) {
+    await selectCharacter(character);
+  }
+}
+
+export async function startChatWithGreeting(
+  character: CharacterItem,
+  greeting: string,
+) {
+  page.set("chat");
+  if (selected()?.avatar !== character.avatar) {
+    await selectCharacter(character);
+  }
+  await createNewChat(character, greeting);
+}
+
+export async function saveConfig(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+  userName: string,
+) {
+  await Tavern.saveConfig(baseUrl, model, apiKey, userName);
+  const cfg = JSON.parse(await Tavern.getConfig()) as LlmConfigInfo;
+  config.set(cfg);
+}
+
+export async function saveProviderConfig(
+  patch: ProviderConfigPatch,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.saveProviderConfig(JSON.stringify(patch)),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  return updated;
+}
+
+export async function listProviderModels(
+  probe: ProviderProbeRequest,
+): Promise<ProviderModelList> {
+  const raw = await Tavern.listProviderModels(JSON.stringify(probe));
+  return JSON.parse(raw) as ProviderModelList;
+}
+
+export async function testProviderConnection(
+  probe: ProviderProbeRequest,
+): Promise<ProviderModelList> {
+  const raw = await Tavern.testProviderConnection(JSON.stringify(probe));
+  return JSON.parse(raw) as ProviderModelList;
+}
+
+export async function saveOptions(
+  patch: AdvancedConfigPatch,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.saveOptions(JSON.stringify(patch)),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  return updated;
+}
+
+export async function toggleActiveWorldBook(fileId: string) {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    const current = config().active_world_books;
+    const next = current.includes(fileId)
+      ? current.filter((name) => name !== fileId)
+      : [...current, fileId];
+    await saveOptions({ active_world_books: next });
+    worldNotice.set(
+      next.includes(fileId) ? `已启用到提示词：${fileId}` : `已停用：${fileId}`,
+    );
+  } catch (error) {
+    worldError.set(`切换启用失败：${messageOf(error)}`);
+  }
+}
+
+async function pollGeneration(id: string, character: CharacterItem, file: string) {
+  while (true) {
+    const snapshot = JSON.parse(
+      await Tavern.pollGeneration(id),
+    ) as GenerationSnapshot;
+    if (snapshot.text) {
+      streamingText.set(snapshot.text);
+    }
+    if (snapshot.status === "running") {
+      await sleep(60);
+      continue;
+    }
+    sending.set(false);
+    streamId.set("");
+    if (snapshot.status === "done" && snapshot.chat) {
+      currentChat.set(JSON.parse(snapshot.chat) as ChatData);
+      streamingText.set("");
+      await refreshChatList(character);
+    } else if (snapshot.status === "cancelled" && snapshot.chat) {
+      currentChat.set(JSON.parse(snapshot.chat) as ChatData);
+      streamingText.set("");
+      chatError.set("");
+      await refreshChatList(character);
+      notice.set(snapshot.error ?? "已取消生成，已保留部分回复");
+    } else {
+      streamingText.set("");
+      chatError.set(
+        snapshot.status === "cancelled"
+          ? snapshot.error ?? "已取消生成"
+          : snapshot.error ?? "生成失败",
+      );
+      await reloadChat(character, file);
+    }
+    return;
+  }
+}
+
+async function runGeneration(
+  character: CharacterItem,
+  file: string,
+  start: () => Promise<string>,
+  afterStart?: () => Promise<void>,
+) {
+  if (sending()) return;
+  sending.set(true);
+  streamingText.set("");
+  chatError.set("");
+  notice.set("");
+  try {
+    const id = await start();
+    streamId.set(id);
+    if (afterStart) await afterStart();
+    await pollGeneration(id, character, file);
+  } catch (error) {
+    sending.set(false);
+    streamId.set("");
+    streamingText.set("");
+    chatError.set(messageOf(error));
+    await reloadChat(character, file);
+  }
+}
+
+export async function sendMessage() {
+  const character = selected();
+  const chat = currentChat();
+  const text = draft().trim();
+  if (!character || !chat || !text || sending()) return;
+  const cfg = config();
+  if (!cfg.base_url || !cfg.model) {
+    chatError.set("请先在设置中配置模型接口");
+    settingsSection.set("model");
+    page.set("settings");
+    return;
+  }
+  draft.set("");
+  const file = chat.file_name;
+  await runGeneration(
+    character,
+    file,
+    () => Tavern.sendMessage(characterId(character), file, text),
+    () => reloadChat(character, file),
+  );
+}
+
+export async function regenerateReply() {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat || sending()) return;
+  const cfg = config();
+  if (!cfg.base_url || !cfg.model) {
+    chatError.set("请先在设置中配置模型接口");
+    settingsSection.set("model");
+    page.set("settings");
+    return;
+  }
+  const file = chat.file_name;
+  await runGeneration(character, file, () =>
+    Tavern.regenerateReply(characterId(character), file),
+  );
+}
+
+export async function cancelGeneration() {
+  const id = streamId();
+  if (!id) return;
+  try {
+    await Tavern.cancelGeneration(id);
+  } catch (error) {
+    chatError.set(`停止失败：${messageOf(error)}`);
+  }
+}
+
+export async function loadPromptPreview(): Promise<PromptPreviewMessage[] | null> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return null;
+  const raw = await Tavern.previewPrompt(characterId(character), chat.file_name);
+  return JSON.parse(raw) as PromptPreviewMessage[];
+}
+
+export async function loadPromptPreviewDetail(): Promise<PromptPreviewDetail | null> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return null;
+  const raw = await Tavern.previewPromptDetail(
+    characterId(character),
+    chat.file_name,
+  );
+  return JSON.parse(raw) as PromptPreviewDetail;
+}
+
+export async function loadPromptPresets(): Promise<PromptPresetLibrary> {
+  try {
+    promptPresetsLoading.set(true);
+    promptPresetsError.set("");
+    const library = JSON.parse(
+      await Tavern.listPromptPresets(),
+    ) as PromptPresetLibrary;
+    const presets = library.presets ?? [];
+    const activeId = library.active_id ?? null;
+    promptPresets.set(presets);
+    activePromptPresetId.set(activeId);
+    const active = presets.find((preset) => preset.id === activeId) ?? null;
+    config.set({
+      ...config(),
+      prompt_preset: active,
+      active_prompt_preset_id: activeId,
+    });
+    return { active_id: activeId, presets };
+  } catch (error) {
+    promptPresetsError.set(`读取提示词预设失败：${messageOf(error)}`);
+    return { active_id: null, presets: [] };
+  } finally {
+    promptPresetsLoading.set(false);
+  }
+}
+
+export async function savePromptPreset(
+  preset: PromptPreset | null,
+): Promise<PromptPresetRecord | null> {
+  const payload = preset === null ? "null" : JSON.stringify(preset);
+  const raw = await Tavern.savePromptPreset(payload);
+  const saved = raw === "null" ? null : (JSON.parse(raw) as PromptPresetRecord);
+  config.set({
+    ...config(),
+    prompt_preset: saved,
+    active_prompt_preset_id: saved?.id ?? null,
+  });
+  await loadPromptPresets();
+  return saved;
+}
+
+export async function setActivePromptPreset(
+  presetId: string,
+): Promise<PromptPresetRecord | null> {
+  const raw = await Tavern.setActivePromptPreset(presetId);
+  const record =
+    raw === "null" ? null : (JSON.parse(raw) as PromptPresetRecord);
+  config.set({
+    ...config(),
+    prompt_preset: record,
+    active_prompt_preset_id: record?.id ?? null,
+  });
+  await loadPromptPresets();
+  return record;
+}
+
+export async function deletePromptPreset(
+  presetId: string,
+): Promise<PromptPresetLibrary> {
+  const raw = await Tavern.deletePromptPreset(presetId);
+  const library = JSON.parse(raw) as PromptPresetLibrary;
+  const presets = library.presets ?? [];
+  const activeId = library.active_id ?? null;
+  promptPresets.set(presets);
+  activePromptPresetId.set(activeId);
+  const active = presets.find((preset) => preset.id === activeId) ?? null;
+  config.set({
+    ...config(),
+    prompt_preset: active,
+    active_prompt_preset_id: activeId,
+  });
+  return { active_id: activeId, presets };
+}
+
+export async function saveWorldInfoSettings(
+  patch: Partial<WorldInfoSettings>,
+): Promise<WorldInfoSettings> {
+  const raw = await Tavern.saveWorldInfoSettings(JSON.stringify(patch));
+  const saved = JSON.parse(raw) as WorldInfoSettings;
+  config.set({ ...config(), world_info: saved });
+  return saved;
+}
+
+export async function runWorldScan(
+  fileId: string,
+  scanText: string,
+  settings?: Partial<WorldInfoSettings>,
+): Promise<WorldActivation> {
+  const raw = settings
+    ? await Tavern.scanWorldInfoWithSettings(
+        fileId,
+        scanText,
+        JSON.stringify(settings),
+      )
+    : await Tavern.scanWorldInfo(fileId, scanText);
+  return JSON.parse(raw) as WorldActivation;
+}
+
+export async function loadWorldBooks(selectName?: string) {
+  try {
+    worldError.set("");
+    worldLoading.set(true);
+    const list = JSON.parse(await Tavern.listWorldBooks()) as WorldBookItem[];
+    worldBooks.set(list);
+    const wanted = selectName
+      ? list.find(
+          (book) => book.file_id === selectName || book.name === selectName,
+        )
+      : undefined;
+    const current = list.find((book) => book.file_id === selectedBookName());
+    const target = wanted ?? current ?? list[0];
+    if (target) {
+      await openWorldBook(target);
+    } else {
+      selectedBookName.set("");
+      worldEntries.set([]);
+    }
+  } catch (error) {
+    worldError.set(`读取世界书列表失败：${messageOf(error)}`);
+  } finally {
+    worldLoading.set(false);
+  }
+}
+
+async function reloadWorldEntries(fileId: string) {
+  const raw = await Tavern.readWorldBook(fileId);
+  worldEntries.set(
+    JSON.parse(await Tavern.parseWorldEntries(raw)) as WorldEntryItem[],
+  );
+}
+
+export async function openWorldBook(book: WorldBookItem) {
+  try {
+    worldError.set("");
+    selectedBookName.set(book.file_id);
+    await reloadWorldEntries(book.file_id);
+  } catch (error) {
+    worldError.set(`读取世界书失败：${messageOf(error)}`);
+    worldEntries.set([]);
+  }
+}
+
+export async function importWorldBook() {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    const picked = await Picker.pickFiles({
+      multiple: false,
+      limit: 1,
+      filters: [{ name: "世界书", extensions: ["json"] }],
+    });
+    if (picked.length === 0) return;
+    const item = picked[0];
+    if (item.status !== "read" || !item.file) {
+      throw new Error("文件太大，无法读取");
+    }
+    const bytes = await item.file.bytes();
+    const result = JSON.parse(
+      await Tavern.importWorldBook(item.name, bytes),
+    ) as { name: string };
+    await loadWorldBooks(result.name);
+    worldNotice.set(`已导入世界书：${result.name}`);
+  } catch (error) {
+    worldError.set(`导入世界书失败：${messageOf(error)}`);
+  }
+}
+
+export async function deleteWorldBook(book: WorldBookItem) {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    await Tavern.deleteWorldBook(book.file_id);
+    if (selectedBookName() === book.file_id) {
+      selectedBookName.set("");
+      worldEntries.set([]);
+    }
+    if (config().active_world_books.includes(book.file_id)) {
+      const remaining = config().active_world_books.filter(
+        (name) => name !== book.file_id,
+      );
+      await saveOptions({ active_world_books: remaining });
+    }
+    await loadWorldBooks();
+    worldNotice.set(`已删除世界书：${book.name}`);
+  } catch (error) {
+    worldError.set(`删除世界书失败：${messageOf(error)}`);
+  }
+}
+
+export async function saveWorldEntry(
+  fileId: string,
+  entryId: string,
+  patch: WorldEntryPatch,
+) {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    await Tavern.saveWorldEntry(fileId, entryId, JSON.stringify(patch));
+    await reloadWorldEntries(fileId);
+    worldNotice.set("条目已保存");
+  } catch (error) {
+    worldError.set(`保存条目失败：${messageOf(error)}`);
+  }
+}
+
+export async function addWorldEntry(fileId: string, patch: WorldEntryPatch) {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    await Tavern.addWorldEntry(fileId, JSON.stringify(patch));
+    await reloadWorldEntries(fileId);
+    worldNotice.set("条目已添加");
+  } catch (error) {
+    worldError.set(`添加条目失败：${messageOf(error)}`);
+  }
+}
+
+export async function deleteWorldEntry(fileId: string, entryId: string) {
+  try {
+    worldError.set("");
+    worldNotice.set("");
+    await Tavern.deleteWorldEntry(fileId, entryId);
+    await reloadWorldEntries(fileId);
+    worldNotice.set("条目已删除");
+  } catch (error) {
+    worldError.set(`删除条目失败：${messageOf(error)}`);
+  }
+}

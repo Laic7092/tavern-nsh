@@ -1,0 +1,21 @@
+{
+  "name": "Tavern NSH",
+  "id": "com.example.tavernnsh",
+  "version": "1.0.0",
+  "build": 1,
+  "window": {
+    "defaultSize": {
+      "width": 1120,
+      "height": 760
+    }
+  },
+  "capabilities": {
+    "picker": true,
+    "clipboard": true
+  },
+  "dependencies": {
+    "tavern-nsh-native": {
+      "path": "ext/tavern-nsh-native"
+    }
+  }
+}

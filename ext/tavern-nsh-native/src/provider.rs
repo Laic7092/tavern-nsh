@@ -1,0 +1,778 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use futures_util::StreamExt;
+use serde_json::{Map, Value, json};
+
+use crate::config::{
+    LlmConfig, ProviderSource, default_provider_base_url, normalize_api_format,
+    normalize_cache_ttl, normalize_provider, provider_source, provider_status_base_url,
+};
+
+pub(crate) fn validate_endpoint_url(base_url: &str) -> Result<(), String> {
+    let url = base_url.trim();
+    if url.is_empty() {
+        return Ok(());
+    }
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("Base URL 必须以 http:// 或 https:// 开头".to_string());
+    }
+    Ok(())
+}
+
+pub(crate) fn extract_model_ids(body: &Value) -> Vec<String> {
+    let items: Vec<&Value> = if let Some(array) = body.as_array() {
+        array.iter().collect()
+    } else if let Some(array) = body.get("data").and_then(Value::as_array) {
+        array.iter().collect()
+    } else if let Some(array) = body.get("models").and_then(Value::as_array) {
+        array.iter().collect()
+    } else {
+        Vec::new()
+    };
+    let mut result: Vec<String> = Vec::new();
+    for item in items {
+        let id = match item {
+            Value::String(text) => Some(text.trim().to_string()),
+            Value::Object(object) => object
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| object.get("name").and_then(Value::as_str))
+                .map(|text| {
+                    let trimmed = text.trim();
+                    trimmed
+                        .strip_prefix("models/")
+                        .unwrap_or(trimmed)
+                        .to_string()
+                }),
+            _ => None,
+        };
+        if let Some(id) = id
+            && !id.is_empty()
+            && !result.contains(&id)
+        {
+            result.push(id);
+        }
+    }
+    result.sort();
+    result.truncate(500);
+    result
+}
+
+fn content_of(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(parts) => {
+            let mut output = String::new();
+            for part in parts {
+                if let Some(text) = part.get("text").and_then(Value::as_str) {
+                    output.push_str(text);
+                }
+            }
+            Some(output)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn extract_delta(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let raw = raw.strip_prefix("data:").map(str::trim).unwrap_or(raw);
+    if raw.is_empty() || raw == "[DONE]" {
+        return None;
+    }
+    let value: Value = serde_json::from_str(raw).ok()?;
+    if let Some(choices) = value.get("choices").and_then(Value::as_array)
+        && let Some(choice) = choices.first()
+    {
+        if let Some(content) = choice
+            .get("delta")
+            .and_then(|delta| delta.get("content"))
+            .and_then(content_of)
+            && !content.is_empty()
+        {
+            return Some(content);
+        }
+        if let Some(content) = choice
+            .get("message")
+            .and_then(|message| message.get("content"))
+            .and_then(content_of)
+            && !content.is_empty()
+        {
+            return Some(content);
+        }
+        if let Some(text) = choice.get("text").and_then(Value::as_str)
+            && !text.is_empty()
+        {
+            return Some(text.to_string());
+        }
+    }
+    if let Some(kind) = value.get("type").and_then(Value::as_str) {
+        match kind {
+            "content_block_delta" => {
+                if let Some(delta) = value.get("delta")
+                    && delta.get("type").and_then(Value::as_str) == Some("text_delta")
+                    && let Some(text) = delta.get("text").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    return Some(text.to_string());
+                }
+            }
+            "content_block_start" => {
+                if let Some(block) = value.get("content_block")
+                    && block.get("type").and_then(Value::as_str) == Some("text")
+                    && let Some(text) = block.get("text").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    return Some(text.to_string());
+                }
+            }
+            "response.output_text.delta" | "response.text.delta" | "response.refusal.delta" => {
+                if let Some(text) = value.get("delta").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    return Some(text.to_string());
+                }
+            }
+            "candidates" => {}
+            _ => {}
+        }
+    }
+    if let Some(candidates) = value.get("candidates").and_then(Value::as_array) {
+        let mut output = String::new();
+        if let Some(candidate) = candidates.first()
+            && let Some(parts) = candidate
+                .get("content")
+                .and_then(|content| content.get("parts"))
+                .and_then(Value::as_array)
+        {
+            for part in parts {
+                if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                    continue;
+                }
+                if let Some(text) = part.get("text").and_then(Value::as_str) {
+                    output.push_str(text);
+                }
+            }
+        }
+        if !output.is_empty() {
+            return Some(output);
+        }
+    }
+    None
+}
+
+pub struct ProviderRequest {
+    #[allow(dead_code)]
+    pub include_path: bool,
+    #[allow(dead_code)]
+    pub endpoint_path: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Value,
+}
+
+fn format_for(config: &LlmConfig) -> Result<&'static str, String> {
+    let provider = normalize_provider(&config.provider)?;
+    let format = match provider {
+        "custom" => normalize_api_format(&config.api_format)?,
+        "claude" => "claude_messages",
+        "gemini" => "gemini_generate_content",
+        _ => "openai_compat",
+    };
+    Ok(format)
+}
+
+fn effective_base_url(config: &LlmConfig) -> Result<String, String> {
+    let provider = normalize_provider(&config.provider)?;
+    let base = config.base_url.trim();
+    let base = if base.is_empty() && provider != "custom" {
+        default_provider_base_url(provider)
+    } else {
+        base
+    };
+    if base.is_empty() {
+        return Err("Base URL 不能为空".to_string());
+    }
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return Err("Base URL 必须以 http:// 或 https:// 开头".to_string());
+    }
+    Ok(base.trim_end_matches('/').to_string())
+}
+
+fn content_text(message: &Value) -> String {
+    match message.get("content") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|part| {
+                part.get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| part.as_str().map(str::to_string))
+            })
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    }
+}
+
+fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
+    let mut body = Map::new();
+    body.insert("model".to_string(), json!(config.model.trim()));
+    body.insert("messages".to_string(), Value::Array(messages.to_vec()));
+    body.insert("stream".to_string(), json!(stream));
+    if let Some(value) = config.temperature {
+        body.insert("temperature".to_string(), json!(value));
+    }
+    if let Some(value) = config.max_tokens
+        && value > 0
+    {
+        body.insert("max_tokens".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_p {
+        body.insert("top_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.frequency_penalty {
+        body.insert("frequency_penalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.presence_penalty {
+        body.insert("presence_penalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_k
+        && value > 0
+    {
+        body.insert("top_k".to_string(), json!(value));
+    }
+    if let Some(value) = config
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        body.insert("reasoning_effort".to_string(), json!(value));
+    }
+    if let Some(value) = config.include_reasoning {
+        body.insert("include_reasoning".to_string(), json!(value));
+    }
+    Value::Object(body)
+}
+
+fn build_responses_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
+    let input: Vec<Value> = messages
+        .iter()
+        .map(|message| {
+            json!({
+                "role": message.get("role").and_then(Value::as_str).unwrap_or("user"),
+                "content": content_text(message)
+            })
+        })
+        .collect();
+    let mut body = Map::new();
+    body.insert("model".to_string(), json!(config.model.trim()));
+    body.insert("input".to_string(), Value::Array(input));
+    body.insert("stream".to_string(), json!(stream));
+    if let Some(value) = config.temperature {
+        body.insert("temperature".to_string(), json!(value));
+    }
+    if let Some(value) = config.max_tokens
+        && value > 0
+    {
+        body.insert("max_output_tokens".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_p {
+        body.insert("top_p".to_string(), json!(value));
+    }
+    Value::Object(body)
+}
+
+fn build_claude_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
+    let mut system_blocks: Vec<Value> = Vec::new();
+    let mut converted: Vec<Value> = Vec::new();
+    for message in messages {
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("user");
+        let text = content_text(message);
+        if role == "system" {
+            if !text.trim().is_empty() {
+                system_blocks.push(json!({ "type": "text", "text": text }));
+            }
+        } else {
+            let role = if role == "assistant" {
+                "assistant"
+            } else {
+                "user"
+            };
+            converted.push(json!({ "role": role, "content": text }));
+        }
+    }
+    let cache_ttl = normalize_cache_ttl(&config.prompt_cache_ttl).unwrap_or("off");
+    let custom_caching = normalize_provider(&config.provider)
+        .map(|provider| provider == "custom")
+        .unwrap_or(false)
+        && cache_ttl != "off";
+    let provider_caching = normalize_provider(&config.provider)
+        .map(|provider| provider == "claude")
+        .unwrap_or(false)
+        && cache_ttl != "off";
+    if (custom_caching || provider_caching)
+        && let Some(last) = system_blocks.last_mut()
+    {
+        let mut control = Map::new();
+        control.insert("type".to_string(), json!("ephemeral"));
+        if cache_ttl == "1h" {
+            control.insert("ttl".to_string(), json!("1h"));
+        }
+        last["cache_control"] = Value::Object(control);
+    }
+    let mut body = Map::new();
+    body.insert("model".to_string(), json!(config.model.trim()));
+    body.insert(
+        "max_tokens".to_string(),
+        json!(config.max_tokens.filter(|value| *value > 0).unwrap_or(4096)),
+    );
+    body.insert("stream".to_string(), json!(stream));
+    body.insert("messages".to_string(), Value::Array(converted));
+    if !system_blocks.is_empty() {
+        body.insert("system".to_string(), Value::Array(system_blocks));
+    }
+    if let Some(value) = config.temperature {
+        body.insert("temperature".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_p {
+        body.insert("top_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_k
+        && value > 0
+    {
+        body.insert("top_k".to_string(), json!(value));
+    }
+    Value::Object(body)
+}
+
+fn build_gemini_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
+    let mut system_text = String::new();
+    let mut contents: Vec<Value> = Vec::new();
+    for message in messages {
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("user");
+        let text = content_text(message);
+        if role == "system" {
+            if !system_text.is_empty() {
+                system_text.push('\n');
+            }
+            system_text.push_str(&text);
+        } else {
+            let gemini_role = if role == "assistant" { "model" } else { "user" };
+            contents.push(json!({
+                "role": gemini_role,
+                "parts": [{ "text": text }]
+            }));
+        }
+    }
+    let mut body = Map::new();
+    body.insert("contents".to_string(), Value::Array(contents));
+    if !system_text.trim().is_empty() {
+        body.insert(
+            "systemInstruction".to_string(),
+            json!({ "parts": [{ "text": system_text }] }),
+        );
+    }
+    let mut generation = Map::new();
+    if let Some(value) = config.temperature {
+        generation.insert("temperature".to_string(), json!(value));
+    }
+    if let Some(value) = config.max_tokens
+        && value > 0
+    {
+        generation.insert("maxOutputTokens".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_p {
+        generation.insert("topP".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_k
+        && value > 0
+    {
+        generation.insert("topK".to_string(), json!(value));
+    }
+    if !generation.is_empty() {
+        body.insert("generationConfig".to_string(), Value::Object(generation));
+    }
+    if stream {
+        // streamGenerateContent is selected by URL; no extra field is required.
+    }
+    Value::Object(body)
+}
+
+pub fn build_wire_request(
+    config: &LlmConfig,
+    api_key: &str,
+    messages: &[Value],
+) -> Result<ProviderRequest, String> {
+    let provider = normalize_provider(&config.provider)?;
+    let source = provider_source(provider)?;
+    let format = format_for(config)?;
+    let base = effective_base_url(config)?;
+    let model = config.model.trim();
+    if model.is_empty() {
+        return Err("模型名称不能为空".to_string());
+    }
+    let mut headers = vec![
+        ("content-type".to_string(), "application/json".to_string()),
+        ("accept".to_string(), "text/event-stream".to_string()),
+    ];
+    let (url, include_path, endpoint_path, body) = match format {
+        "openai_compat" => {
+            if !api_key.trim().is_empty() {
+                headers.push((
+                    "authorization".to_string(),
+                    format!("Bearer {}", api_key.trim()),
+                ));
+            }
+            (
+                format!("{base}/chat/completions"),
+                true,
+                "/chat/completions".to_string(),
+                build_openai_body(config, messages, true),
+            )
+        }
+        "openai_responses" => {
+            if !api_key.trim().is_empty() {
+                headers.push((
+                    "authorization".to_string(),
+                    format!("Bearer {}", api_key.trim()),
+                ));
+            }
+            (
+                format!("{base}/responses"),
+                true,
+                "/responses".to_string(),
+                build_responses_body(config, messages, true),
+            )
+        }
+        "claude_messages" => {
+            if !api_key.trim().is_empty() {
+                headers.push(("x-api-key".to_string(), api_key.trim().to_string()));
+            }
+            headers.push(("anthropic-version".to_string(), "2023-06-01".to_string()));
+            (
+                format!("{base}/messages"),
+                true,
+                "/messages".to_string(),
+                build_claude_body(config, messages, true),
+            )
+        }
+        "gemini_generate_content" | "gemini_interactions" => {
+            let mut url_base = base.clone();
+            if !url_base.contains("/v1beta") {
+                url_base.push_str("/v1beta");
+            }
+            let mut url = format!("{url_base}/models/{}:streamGenerateContent?alt=sse", model);
+            if !api_key.trim().is_empty() {
+                url.push_str("&key=");
+                url.push_str(&urlencoding(api_key.trim()));
+            }
+            let include_path = false;
+            (
+                url,
+                include_path,
+                format!("/v1beta/models/{model}:streamGenerateContent"),
+                build_gemini_body(config, messages, true),
+            )
+        }
+        other => return Err(format!("不支持的 API 格式：{other}")),
+    };
+    let _ = source;
+    Ok(ProviderRequest {
+        include_path,
+        endpoint_path,
+        url,
+        headers,
+        body,
+    })
+}
+
+fn urlencoding(value: &str) -> String {
+    let mut output = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            output.push(byte as char);
+        } else {
+            output.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    output
+}
+
+fn extract_full_text(value: &Value) -> String {
+    if let Some(choices) = value.get("choices").and_then(Value::as_array)
+        && let Some(choice) = choices.first()
+    {
+        for pointer in ["/message/content", "/delta/content", "/text"] {
+            if let Some(item) = choice.pointer(pointer) {
+                return content_of_value(item);
+            }
+        }
+    }
+    if let Some(content) = value.get("content").and_then(Value::as_array) {
+        let text: String = content
+            .iter()
+            .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .collect();
+        if !text.is_empty() {
+            return text;
+        }
+    }
+    if let Some(candidates) = value.get("candidates").and_then(Value::as_array)
+        && let Some(candidate) = candidates.first()
+    {
+        if let Some(parts) = candidate
+            .pointer("/content/parts")
+            .and_then(Value::as_array)
+        {
+            let mut output = String::new();
+            for part in parts {
+                if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                    continue;
+                }
+                if let Some(text) = part.get("text").and_then(Value::as_str) {
+                    output.push_str(text);
+                }
+            }
+            if !output.is_empty() {
+                return output;
+            }
+        }
+        if let Some(parts) = candidate.get("output").and_then(Value::as_array) {
+            let mut output = String::new();
+            for part in parts {
+                if let Some(text) = part.get("text").and_then(Value::as_str) {
+                    output.push_str(text);
+                }
+            }
+            if !output.is_empty() {
+                return output;
+            }
+        }
+    }
+    if let Some(output) = value.get("output").and_then(Value::as_array) {
+        let mut text = String::new();
+        for item in output {
+            if let Some(content) = item.get("content").and_then(Value::as_array) {
+                for part in content {
+                    if part.get("type").and_then(Value::as_str) == Some("output_text")
+                        && let Some(value) = part.get("text").and_then(Value::as_str)
+                    {
+                        text.push_str(value);
+                    }
+                }
+            }
+        }
+        if !text.is_empty() {
+            return text;
+        }
+    }
+    String::new()
+}
+
+fn content_of_value(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .map(|part| {
+                part.as_str()
+                    .map(str::to_string)
+                    .or_else(|| part.get("text").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default()
+            })
+            .collect(),
+        _ => String::new(),
+    }
+}
+
+fn delta_from_line(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let data = trimmed
+        .strip_prefix("data:")
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if data.is_empty() || data == "[DONE]" {
+        return None;
+    }
+    let value: Value = serde_json::from_str(data).ok()?;
+    if let Some(delta) = extract_delta(data) {
+        if !delta.is_empty() {
+            return Some(delta);
+        }
+    }
+    let full = extract_full_text(&value);
+    if !full.is_empty() { Some(full) } else { None }
+}
+
+pub struct StreamOutcome {
+    pub text: String,
+    pub cancelled: bool,
+}
+
+pub async fn stream_completion(
+    config: &LlmConfig,
+    api_key: &str,
+    messages: &[Value],
+    cancel: Arc<AtomicBool>,
+    mut on_delta: impl FnMut(&str),
+) -> Result<StreamOutcome, String> {
+    let request = build_wire_request(config, api_key, messages)?;
+    let client = reqwest::Client::builder()
+        .user_agent("TavernNSH/0.1")
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut builder = client.post(&request.url);
+    for (name, value) in &request.headers {
+        builder = builder.header(name, value);
+    }
+    let response = builder
+        .json(&request.body)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        let excerpt: String = text.chars().take(400).collect();
+        return Err(format!("请求失败（{status}）：{excerpt}"));
+    }
+    let mut stream = response.bytes_stream();
+    let mut buffer = String::new();
+    let mut raw_body = String::new();
+    let mut text = String::new();
+    let process_line = |line: &str, text: &mut String, on_delta: &mut dyn FnMut(&str)| {
+        if let Some(delta) = delta_from_line(line) {
+            text.push_str(&delta);
+            on_delta(&delta);
+        }
+    };
+    while let Some(chunk) = stream.next().await {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(StreamOutcome {
+                text,
+                cancelled: true,
+            });
+        }
+        let bytes = chunk.map_err(|error| error.to_string())?;
+        let piece = String::from_utf8_lossy(&bytes);
+        raw_body.push_str(&piece);
+        buffer.push_str(&piece);
+        while let Some(index) = buffer.find('\n') {
+            let line = buffer[..index].trim_end_matches('\r').to_string();
+            buffer.drain(..=index);
+            process_line(&line, &mut text, &mut on_delta);
+        }
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(StreamOutcome {
+            text,
+            cancelled: true,
+        });
+    }
+    if !buffer.trim().is_empty() {
+        process_line(&buffer, &mut text, &mut on_delta);
+    }
+    if text.is_empty() {
+        for line in raw_body.lines() {
+            process_line(line, &mut text, &mut on_delta);
+        }
+        if text.is_empty()
+            && let Ok(value) = serde_json::from_str::<Value>(&raw_body)
+        {
+            let full = extract_full_text(&value);
+            if !full.is_empty() {
+                text.push_str(&full);
+                on_delta(&full);
+            }
+        }
+    }
+    Ok(StreamOutcome {
+        text,
+        cancelled: false,
+    })
+}
+
+pub async fn fetch_models(
+    provider: &str,
+    api_format: &str,
+    base_url: &str,
+    api_key: &str,
+) -> Result<Value, String> {
+    let provider = normalize_provider(provider)?;
+    let source: ProviderSource = if provider == "custom" {
+        crate::config::api_format_model_list_source(api_format)?
+    } else {
+        provider_source(provider)?
+    };
+    let base = {
+        let trimmed = base_url.trim().trim_end_matches('/');
+        if trimmed.is_empty() {
+            if provider == "custom" {
+                return Err("Base URL 不能为空".to_string());
+            }
+            provider_status_base_url(provider)
+        } else {
+            trimmed
+        }
+    };
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return Err("Base URL 必须以 http:// 或 https:// 开头".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("TavernNSH/0.1")
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut request = match source {
+        ProviderSource::Makersuite => {
+            let mut url_base = base.to_string();
+            if !url_base.contains("/v1beta") {
+                url_base.push_str("/v1beta");
+            }
+            let mut url = format!("{url_base}/models");
+            if !api_key.trim().is_empty() {
+                url.push_str("?key=");
+                url.push_str(&urlencoding(api_key.trim()));
+            }
+            client.get(url)
+        }
+        ProviderSource::Claude => {
+            let mut builder = client
+                .get(format!("{base}/models"))
+                .header("anthropic-version", "2023-06-01");
+            if !api_key.trim().is_empty() {
+                builder = builder.header("x-api-key", api_key.trim());
+            }
+            builder
+        }
+        _ => {
+            let mut builder = client.get(format!("{base}/models"));
+            if !api_key.trim().is_empty() {
+                builder = builder.header("authorization", format!("Bearer {}", api_key.trim()));
+            }
+            builder
+        }
+    };
+    request = request.header("accept", "application/json");
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    let status = response.status();
+    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        let excerpt: String = String::from_utf8_lossy(&bytes).chars().take(400).collect();
+        return Err(format!("请求模型列表失败（{status}）：{excerpt}"));
+    }
+    serde_json::from_slice::<Value>(&bytes).map_err(|error| format!("模型列表响应无效：{error}"))
+}

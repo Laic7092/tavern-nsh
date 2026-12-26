@@ -1,0 +1,69 @@
+import { Clipboard, Picker, signal } from "nsh";
+import { Tavern } from "tavern-nsh-native";
+import { boot, messageOf } from "./store";
+
+export interface BackupSummary {
+  files: number;
+  bytes: number;
+  created_at: number;
+}
+
+export const backupBusy = signal(false);
+export const backupSummary = signal<BackupSummary | null>(null);
+export const backupImported = signal<{ files: number; bytes: number } | null>(null);
+export const backupError = signal("");
+export const backupNotice = signal("");
+
+export async function exportBackup() {
+  if (backupBusy()) return;
+  try {
+    backupBusy.set(true);
+    backupError.set("");
+    backupNotice.set("");
+    const raw = await Tavern.exportBackup();
+    const summary = JSON.parse(
+      await Tavern.summarizeBackup(raw),
+    ) as BackupSummary;
+    await Clipboard.writeText(raw);
+    backupSummary.set(summary);
+    backupNotice.set(
+      `已导出备份：${summary.files} 个文件，共 ${summary.bytes} 字节，JSON 已复制到剪贴板`,
+    );
+  } catch (error) {
+    backupError.set(`导出备份失败：${messageOf(error)}`);
+  } finally {
+    backupBusy.set(false);
+  }
+}
+
+export async function importBackupFromPicker() {
+  if (backupBusy()) return;
+  try {
+    backupBusy.set(true);
+    backupError.set("");
+    backupNotice.set("");
+    const picked = await Picker.pickFiles({
+      multiple: false,
+      limit: 1,
+      filters: [{ name: "Tavern NSH 备份", extensions: ["json"] }],
+    });
+    if (picked.length === 0) return;
+    const item = picked[0];
+    if (item.status !== "read" || !item.file) {
+      throw new Error("文件太大，无法读取");
+    }
+    const bytes = await item.file.bytes();
+    const result = JSON.parse(
+      await Tavern.importBackupBytes(bytes),
+    ) as { files: number; bytes: number };
+    await boot();
+    backupImported.set(result);
+    backupNotice.set(
+      `已导入备份：${result.files} 个文件，共 ${result.bytes} 字节`,
+    );
+  } catch (error) {
+    backupError.set(`导入备份失败：${messageOf(error)}`);
+  } finally {
+    backupBusy.set(false);
+  }
+}

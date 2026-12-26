@@ -1,0 +1,313 @@
+export interface CharacterItem {
+  shallow: boolean;
+  name: string;
+  avatar: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  first_mes: string;
+  mes_example: string;
+  creator: string;
+  creator_notes: string;
+  character_version: string;
+  tags: string[];
+  system_prompt: string;
+  post_history_instructions: string;
+  alternate_greetings: string[];
+  character_book: unknown | null;
+  extensions?: unknown;
+  fav?: boolean;
+  talkativeness?: number;
+  create_date?: string;
+}
+
+export interface CharacterFields {
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  first_mes: string;
+  mes_example: string;
+  system_prompt: string;
+  post_history_instructions: string;
+  creator_notes: string;
+  tags: string[];
+}
+
+export interface ChatItem {
+  file_name: string;
+  chat_items: number;
+  last_message: string;
+  last_message_date: number;
+  snippet?: string;
+}
+
+export interface ChatMessageExtra {
+  swipe_id?: number | null;
+  swipes?: string[] | null;
+  [key: string]: unknown;
+}
+
+export interface ChatMessage {
+  name: string;
+  is_user: boolean;
+  is_system: boolean;
+  mes: string;
+  send_date?: string;
+  extra?: ChatMessageExtra;
+}
+
+export interface ChatData {
+  character_name: string;
+  user_name: string;
+  file_name: string;
+  messages: ChatMessage[];
+  create_date?: string;
+}
+
+export interface WorldInfoSettings {
+  activation: "static" | "keyword";
+  scan_depth: number;
+  include_names: boolean;
+  recursive: boolean;
+  max_recursion: number;
+  case_sensitive: boolean;
+  match_whole_words: boolean;
+  budget_chars: number | null;
+  seed: number | null;
+  entry_format: string | null;
+  separator: string;
+}
+
+export interface PromptLayer {
+  id: string;
+  enabled: boolean;
+  role: string;
+  content: string | null;
+  section: string;
+}
+
+export interface PromptPreset {
+  id?: string | null;
+  name: string;
+  layers: PromptLayer[] | null;
+  disabled_layers: string[];
+  post_history_instructions: string | null;
+}
+
+export interface PromptPresetRecord extends PromptPreset {
+  id: string;
+}
+
+export interface PromptPresetLibrary {
+  active_id: string | null;
+  presets: PromptPresetRecord[];
+}
+
+export interface PromptDefaults {
+  layers: PromptLayer[];
+  jailbreak: PromptPreset;
+}
+
+export interface LlmConfigInfo {
+  provider: string;
+  api_format: string;
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  user_name: string;
+  persona: string;
+  temperature: number | null;
+  max_tokens: number | null;
+  top_p: number | null;
+  frequency_penalty: number | null;
+  presence_penalty: number | null;
+  top_k: number | null;
+  reasoning_effort: string | null;
+  include_reasoning: boolean | null;
+  prompt_cache_ttl: string;
+  active_world_books: string[];
+  world_info: WorldInfoSettings;
+  prompt_preset: PromptPreset | null;
+  active_prompt_preset_id?: string | null;
+  context_window?: number;
+}
+
+export interface ProviderConfigPatch {
+  provider?: string;
+  api_format?: string;
+  base_url?: string;
+  model?: string;
+  api_key?: string;
+  user_name?: string;
+  top_k?: number | string | null;
+  reasoning_effort?: string | null;
+  include_reasoning?: boolean | null;
+  prompt_cache_ttl?: string;
+}
+
+export interface ProviderProbeRequest {
+  provider: string;
+  api_format: string;
+  base_url: string;
+  api_key: string;
+}
+
+export interface ProviderModelList {
+  models: string[];
+  count: number;
+  ok?: boolean;
+}
+
+export interface AdvancedConfigPatch {
+  user_name?: string;
+  persona?: string;
+  context_window?: number | string | null;
+  temperature?: number | string | null;
+  max_tokens?: number | string | null;
+  top_p?: number | string | null;
+  frequency_penalty?: number | string | null;
+  presence_penalty?: number | string | null;
+  top_k?: number | string | null;
+  reasoning_effort?: string | null;
+  include_reasoning?: boolean | null;
+  prompt_cache_ttl?: string;
+  active_world_books?: string[];
+}
+
+export interface GenerationSnapshot {
+  text: string;
+  status: string;
+  error: string | null;
+  chat: string | null;
+}
+
+export interface ImportCharacterResult {
+  character: CharacterItem;
+}
+
+export interface WorldBookItem {
+  file_id: string;
+  name: string;
+  extensions: unknown;
+}
+
+export interface WorldEntryItem {
+  id: string;
+  comment: string;
+  keys: string[];
+  content: string;
+  disabled: boolean;
+  constant: boolean;
+  order: number;
+  position: number;
+  depth: number;
+  probability: number;
+  secondary_keys: string[];
+  selective: boolean;
+  selective_logic: number;
+  case_sensitive: boolean | null;
+  match_whole_words: boolean | null;
+  use_regex: boolean;
+  exclude_recursion: boolean;
+  prevent_recursion: boolean;
+  delay_until_recursion: boolean;
+  scan_depth: number | null;
+  group: string;
+  group_override: boolean;
+  group_weight: number;
+  role: string;
+  ignore_budget: boolean;
+  use_probability: boolean;
+}
+
+export interface WorldEntryPatch {
+  comment: string;
+  keys: string[];
+  content: string;
+  disabled: boolean;
+  constant: boolean;
+  order: number;
+  probability: number;
+  depth: number;
+  position: number;
+  secondary_keys?: string[];
+  selective?: boolean;
+  selective_logic?: number;
+  case_sensitive?: boolean | null;
+  match_whole_words?: boolean | null;
+  use_regex?: boolean;
+  exclude_recursion?: boolean;
+  prevent_recursion?: boolean;
+  delay_until_recursion?: boolean;
+  scan_depth?: number | null;
+  group?: string;
+  group_override?: boolean;
+  group_weight?: number;
+  role?: string;
+  ignore_budget?: boolean;
+  use_probability?: boolean;
+}
+
+export interface PromptPreviewMessage {
+  role: string;
+  content: string;
+}
+
+export interface PromptActivatedEntry {
+  book: string;
+  uid: string;
+  comment: string;
+  content: string;
+  keys: string[];
+  order: number;
+  role: string;
+  reason: string;
+  recursion_depth: number;
+  probability: number;
+}
+
+export interface PromptInactiveEntry {
+  book: string;
+  uid: string;
+  comment: string;
+  reason: string;
+}
+
+export interface WorldActivation {
+  mode: string;
+  static_entries: PromptActivatedEntry[];
+  dynamic_entries: PromptActivatedEntry[];
+  inactive_entries: PromptInactiveEntry[];
+}
+
+export interface PromptPreviewDetail {
+  messages: PromptPreviewMessage[];
+  prefix_len: number;
+  prefix_hash: string;
+  world_info: WorldActivation;
+  world_info_settings: WorldInfoSettings;
+  preset_name: string | null;
+}
+
+export interface ContextStats {
+  token_estimate: number;
+  prefix_tokens: number;
+  history_tokens: number;
+  tail_tokens: number;
+  context_window: number;
+  reserve_tokens: number;
+  budget_tokens: number;
+  context_ratio: number;
+  over_budget: boolean;
+  trimmed_messages: number;
+  aligned_tokens: number;
+  message_count: number;
+}
+
+export interface DeletedMessageSnapshot {
+  character: CharacterItem;
+  file: string;
+  index: number;
+  message: ChatMessage;
+}

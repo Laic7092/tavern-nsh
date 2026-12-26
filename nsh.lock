@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "tavern-nsh-native",
+      "version": "0.1.0",
+      "path": "ext/tavern-nsh-native",
+      "module": "tavern-nsh-native"
+    }
+  ]
+}
