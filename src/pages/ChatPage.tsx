@@ -25,6 +25,7 @@ import {
   MenuSeparator,
   NavPage,
   NavStack,
+  Select,
   SplitView,
   TextView,
 } from "nsh/base";
@@ -252,26 +253,28 @@ function ConversationContext(props: {
       }
       style={props.compactMode ? undefined : { width: 320 }}
     >
-      <View class="flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <View class="flex-1 gap-0.5">
-          <Text class="text-sm font-semibold text-card-foreground">
-            本次对话
-          </Text>
-          <Text
-            class="text-xs text-muted-foreground"
-            style={{ numberOfLines: 1 }}
-          >
-            {selected()?.name ?? "未选择角色"}
-            {currentChat() ? ` · ${currentChat()!.file_name}` : ""}
-          </Text>
+      {props.compactMode ? null : (
+        <View class="flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <View class="flex-1 gap-0.5">
+            <Text class="text-sm font-semibold text-card-foreground">
+              本次对话
+            </Text>
+            <Text
+              class="text-xs text-muted-foreground"
+              style={{ numberOfLines: 1 }}
+            >
+              {selected()?.name ?? "未选择角色"}
+              {currentChat() ? ` · ${currentChat()!.file_name}` : ""}
+            </Text>
+          </View>
+          <ActionButton
+            testID="close-context"
+            label="关闭"
+            tone="ghost"
+            onPress={props.onClose}
+          />
         </View>
-        <ActionButton
-          testID="close-context"
-          label="关闭"
-          tone="ghost"
-          onPress={props.onClose}
-        />
-      </View>
+      )}
       <Scroll class="flex-1">
         <View class="gap-3 p-4">
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
@@ -483,9 +486,7 @@ function ConversationContext(props: {
 }
 
 export function ChatPage() {
-  const characterQuery = signal("");
   const chatQuery = signal("");
-  const characterPickerOpen = signal(false);
   const chatManagerOpen = signal(false);
   const renamingChat = signal(false);
   const renameDraft = signal("");
@@ -502,7 +503,7 @@ export function ChatPage() {
   });
   const showHiddenMessages = signal(false);
   const keyboard = keyboardFrame;
-  const mobileStack = createNavStack<"list" | "chat">(
+  const mobileStack = createNavStack<"list" | "chat" | "context">(
     chatMobilePane() === "chat" && selected() ? ["list", "chat"] : ["list"],
   );
   const sidebarStack = createNavStack(["list"]);
@@ -518,19 +519,6 @@ export function ChatPage() {
   toastSignal(() => chatError(), () => chatError.set(""), { tone: "error", testID: "chat-error" });
 
   toastSignal(() => charactersError(), () => charactersError.set(""), { tone: "error", testID: "characters-error" });
-
-  const filteredCharacters = computed(() => {
-    const query = characterQuery().trim().toLowerCase();
-    const list = characters();
-    if (!query) return list;
-    return list.filter((character) => {
-      if (character.name.toLowerCase().includes(query)) return true;
-      if ((character.creator ?? "").toLowerCase().includes(query)) return true;
-      return (character.tags ?? []).some((tag) =>
-        tag.toLowerCase().includes(query),
-      );
-    });
-  });
 
   const filteredChats = computed(() => {
     const query = chatQuery().trim();
@@ -793,14 +781,30 @@ export function ChatPage() {
   }
 
   function openConversationContext() {
-    contextOpen.set(true);
     void loadWorldBooks();
     void loadQuickReplySets();
+    if (compact()) {
+      const routes = mobileStack.routes();
+      if (routes[routes.length - 1] !== "context") mobileStack.push("context");
+    } else {
+      contextOpen.set(true);
+    }
   }
 
-  function openCharacterPicker() {
-    characterQuery.set("");
-    characterPickerOpen.set(true);
+  function closeConversationContext() {
+    if (compact()) {
+      if (mobileStack.routes()[mobileStack.routes().length - 1] === "context") {
+        mobileStack.pop();
+      }
+    } else {
+      contextOpen.set(false);
+    }
+  }
+
+  function pickCharacterByAvatar(avatar: string | null) {
+    if (!avatar) return;
+    const character = characters().find((item) => item.avatar === avatar);
+    if (character) pickCharacter(character);
   }
 
   function pickCharacter(character: CharacterItem) {
@@ -808,7 +812,6 @@ export function ChatPage() {
     editingIndex.set(-1);
     messageMenu.set(-1);
     contextOpen.set(false);
-    characterPickerOpen.set(false);
     followOutput.set(true);
     openMobileChat();
     void selectCharacter(character);
@@ -1188,7 +1191,16 @@ export function ChatPage() {
   }
 
   function selectConversationContext() {
-    if (contextOpen() && !compact()) {
+    if (compact()) {
+      const routes = mobileStack.routes();
+      if (routes[routes.length - 1] === "context") {
+        mobileStack.pop();
+      } else {
+        openConversationContext();
+      }
+      return;
+    }
+    if (contextOpen()) {
       contextOpen.set(false);
     } else {
       openConversationContext();
@@ -1311,38 +1323,101 @@ export function ChatPage() {
           }
         >
           <View class="px-4 py-3">
-            <View
-              testID="character-switcher"
-              role="button"
+            <Select
+              testID="character-select"
+              items={characters().map((character) => ({
+                value: character.avatar,
+                title: character.name,
+              }))}
+              value={null}
+              searchable
+              searchTestID="character-search"
+              searchAccessibilityLabel="搜索角色"
+              searchPlaceholder="搜索角色"
               accessibilityLabel={
                 selected()
                   ? `当前角色 ${selected()!.name}，点击切换`
                   : "选择角色"
               }
-              onPress={openCharacterPicker}
-              class="flex-row items-center gap-3 rounded-2xl border border-border bg-background px-3 py-2.5 active:opacity-80 hover:bg-muted"
-            >
-              {selected() ? (
-                <>
-                  <CharacterAvatar character={selected()!} size={40} />
-                  <View class="flex-1 gap-0.5">
-                    <Text
-                      class="text-sm font-medium text-card-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {selected()!.name}
-                    </Text>
+              popupClass="min-w-72 rounded-xl border border-border bg-card p-1.5"
+              searchClass="mx-1 mt-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+              itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+              empty={
+                <Text class="px-3 py-4 text-center text-xs text-muted-foreground">
+                  没有匹配的角色
+                </Text>
+              }
+              renderItem={(entry) => {
+                const character = characters().find(
+                  (item) => item.avatar === entry.value,
+                );
+                return (
+                  <View
+                    testID={`character-row-${entry.title}`}
+                    class="flex-row items-center gap-3 px-3 py-2.5"
+                  >
+                    {character ? (
+                      <CharacterAvatar character={character} size={32} />
+                    ) : null}
+                    <View class="flex-1 gap-0.5">
+                      <Text
+                        class="text-sm font-medium text-card-foreground"
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {entry.title}
+                      </Text>
+                      {character?.creator ? (
+                        <Text
+                          class="text-xs text-muted-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {character.creator}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {selected()?.avatar === entry.value ? (
+                      <Text class="text-xs text-primary">当前</Text>
+                    ) : null}
                   </View>
-                  <Text class="text-sm text-muted-foreground">›</Text>
-                </>
-              ) : (
-                <View class="flex-1">
-                  <Text class="text-sm font-medium text-card-foreground">
-                    选择角色
-                  </Text>
+                );
+              }}
+              trigger={
+                <View
+                  testID="character-switcher"
+                  accessibilityLabel={
+                    selected()
+                      ? `当前角色 ${selected()!.name}，点击切换`
+                      : "选择角色"
+                  }
+                  class="flex-row items-center gap-3 rounded-2xl border border-border bg-background px-3 py-2.5 active:opacity-80 hover:bg-muted"
+                >
+                  {selected() ? (
+                    <>
+                      <CharacterAvatar character={selected()!} size={40} />
+                      <View class="flex-1 gap-0.5">
+                        <Text
+                          class="text-sm font-medium text-card-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {selected()!.name}
+                        </Text>
+                      </View>
+                      <Text class="text-sm text-muted-foreground">▾</Text>
+                    </>
+                  ) : (
+                    <>
+                      <View class="flex-1">
+                        <Text class="text-sm font-medium text-card-foreground">
+                          选择角色
+                        </Text>
+                      </View>
+                      <Text class="text-sm text-muted-foreground">▾</Text>
+                    </>
+                  )}
                 </View>
-              )}
-            </View>
+              }
+              onChange={(event) => pickCharacterByAvatar(event.value)}
+            />
           </View>
 
           <Scroll
@@ -1426,44 +1501,47 @@ export function ChatPage() {
                                 currentChat()?.file_name === chat().file_name,
                             }}
                             onPress={() => pickChat(chat())}
-                            class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
+                            class={`flex-row items-start gap-3 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
                               currentChat()?.file_name === chat().file_name
                                 ? "border-border bg-muted"
                                 : "border-transparent bg-card"
                             }`}
                           >
-                          <Text
-                            class="text-xs font-medium text-card-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {chat().file_name}
-                          </Text>
-                          {chatPathLabel(chat().file_name, chats()).includes(
-                            " / ",
-                          ) ? (
-                            <Text
-                              testID={`chat-path-${chat().file_name}`}
-                              class="text-xs text-muted-foreground"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {chatPathLabel(chat().file_name, chats())}
-                            </Text>
-                          ) : null}
-                          <Text
-                            class="text-xs text-muted-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {chat().chat_items} 条 · {chat().last_message}
-                          </Text>
-                          {chat().snippet ? (
-                            <Text
-                              testID={`chat-snippet-${chat().file_name}`}
-                              class="text-xs text-muted-foreground"
-                              style={{ numberOfLines: 2 }}
-                            >
-                              {chat().snippet}
-                            </Text>
-                          ) : null}
+                            <CharacterAvatar character={selected()!} size={36} />
+                            <View class="flex-1 gap-1">
+                              <Text
+                                class="text-xs font-medium text-card-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                {chat().file_name}
+                              </Text>
+                              {chatPathLabel(chat().file_name, chats()).includes(
+                                " / ",
+                              ) ? (
+                                <Text
+                                  testID={`chat-path-${chat().file_name}`}
+                                  class="text-xs text-muted-foreground"
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  {chatPathLabel(chat().file_name, chats())}
+                                </Text>
+                              ) : null}
+                              <Text
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                {chat().chat_items} 条 · {chat().last_message}
+                              </Text>
+                              {chat().snippet ? (
+                                <Text
+                                  testID={`chat-snippet-${chat().file_name}`}
+                                  class="text-xs text-muted-foreground"
+                                  style={{ numberOfLines: 2 }}
+                                >
+                                  {chat().snippet}
+                                </Text>
+                              ) : null}
+                            </View>
                           </View>,
                         )
                       }
@@ -1510,52 +1588,55 @@ export function ChatPage() {
                                 row().chat.file_name,
                             }}
                             onPress={() => pickChat(row().chat)}
-                            class="flex-1 gap-1 py-1 active:opacity-80 hover:bg-muted"
+                            class="flex-1 flex-row items-start gap-3 py-1 active:opacity-80 hover:bg-muted"
                           >
-                            <Text
-                              class="text-xs font-medium text-card-foreground"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {row().chat.file_name}
-                            </Text>
-                            <Text
-                              class="text-xs text-muted-foreground"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {row().chat.chat_items} 条 ·{" "}
-                              {row().chat.last_message}
-                            </Text>
-                            {row().chat.parent_id ? (
+                            <CharacterAvatar character={selected()!} size={36} />
+                            <View class="flex-1 gap-1">
+                              <Text
+                                class="text-xs font-medium text-card-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                {row().chat.file_name}
+                              </Text>
                               <Text
                                 class="text-xs text-muted-foreground"
                                 style={{ numberOfLines: 1 }}
                               >
-                                分支 · 从第{" "}
-                                {(row().chat.branch_index ?? 0) + 1} 条
-                                {row().chat.branch_label
-                                  ? ` · ${row().chat.branch_label}`
-                                  : ""}
+                                {row().chat.chat_items} 条 ·{" "}
+                                {row().chat.last_message}
                               </Text>
-                            ) : null}
-                            {row().childCount > 0 ? (
-                              <Text
-                                testID={`chat-child-count-${row().chat.file_name}`}
-                                class="text-xs text-muted-foreground"
-                              >
-                                {row().expanded
-                                  ? `子分支 ${row().childCount}`
-                                  : `子分支 ${row().childCount}（已折叠）`}
-                              </Text>
-                            ) : null}
-                            {row().chat.snippet ? (
-                              <Text
-                                testID={`chat-snippet-${row().chat.file_name}`}
-                                class="text-xs text-muted-foreground"
-                                style={{ numberOfLines: 2 }}
-                              >
-                                {row().chat.snippet}
-                              </Text>
-                            ) : null}
+                              {row().chat.parent_id ? (
+                                <Text
+                                  class="text-xs text-muted-foreground"
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  分支 · 从第{" "}
+                                  {(row().chat.branch_index ?? 0) + 1} 条
+                                  {row().chat.branch_label
+                                    ? ` · ${row().chat.branch_label}`
+                                    : ""}
+                                </Text>
+                              ) : null}
+                              {row().childCount > 0 ? (
+                                <Text
+                                  testID={`chat-child-count-${row().chat.file_name}`}
+                                  class="text-xs text-muted-foreground"
+                                >
+                                  {row().expanded
+                                    ? `子分支 ${row().childCount}`
+                                    : `子分支 ${row().childCount}（已折叠）`}
+                                </Text>
+                              ) : null}
+                              {row().chat.snippet ? (
+                                <Text
+                                  testID={`chat-snippet-${row().chat.file_name}`}
+                                  class="text-xs text-muted-foreground"
+                                  style={{ numberOfLines: 2 }}
+                                >
+                                  {row().chat.snippet}
+                                </Text>
+                              ) : null}
+                            </View>
                           </View>
                           </View>,
                         )
@@ -2302,7 +2383,7 @@ export function ChatPage() {
           state={mobileStack}
           onChange={(event) => {
             const top = event.routes[event.routes.length - 1];
-            if (top === "chat") {
+            if (top === "chat" || top === "context") {
               chatMobilePane.set("chat");
             } else {
               chatMobilePane.set("list");
@@ -2321,6 +2402,18 @@ export function ChatPage() {
                 headerRight={chatListHeaderRight}
               >
                 {sidebarView}
+              </NavPage>
+            ) : route === "context" ? (
+              <NavPage
+                testID="context-page"
+                title="本次对话"
+                headerStyle={nativeHeaderStyle}
+                hidesBottomBarWhenPushed
+              >
+                <ConversationContext
+                  compactMode
+                  onClose={closeConversationContext}
+                />
               </NavPage>
             ) : (
               <NavPage
@@ -2341,118 +2434,6 @@ export function ChatPage() {
           {showChatPane() ? chatView : null}
         </>
       )}
-
-      {characterPickerOpen() ? (
-        <AppDialog
-          open={characterPickerOpen()}
-          animation="fade"
-          testID="character-picker-dialog"
-          accessibilityLabel="选择角色"
-          width={compact() ? "100%" : 420}
-          top={48}
-          panelTestID="character-picker-panel"
-          panelClass="gap-3"
-          onCancel={() => characterPickerOpen.set(false)}
-
-        >
-
-            <View class="flex-row items-center justify-between gap-2">
-              <View class="flex-1 gap-0.5">
-                <Text class="text-base font-semibold text-card-foreground">
-                  选择角色
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {characters().length} 个角色
-                </Text>
-              </View>
-              <ActionButton
-                testID="close-character-picker"
-                label="关闭"
-                tone="ghost"
-                onPress={() => characterPickerOpen.set(false)}
-              />
-            </View>
-            <Input
-              testID="character-search"
-              accessibilityLabel="搜索角色"
-              value={characterQuery()}
-              placeholder="搜索角色名、作者或标签…"
-              autoFocus={!compact()}
-              onChange={(event: { value: string }) =>
-                characterQuery.set(event.value)
-              }
-              class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-            />
-            <Scroll style={{ maxHeight: compact() ? 420 : 360 }}>
-              <View class="gap-1.5 pb-1">
-                {characters().length === 0 ? (
-                  <EmptyState
-                    glyph="👤"
-                    title="还没有角色"
-                    class="py-8"
-                  >
-                    <ActionButton
-                      testID="picker-import-character"
-                      label="导入角色卡"
-                      tone="primary"
-                      size="md"
-                      disabled={importing()}
-                      onPress={importCharacter}
-                    />
-                  </EmptyState>
-                ) : filteredCharacters().length === 0 ? (
-                  <EmptyState glyph="⌕" title="没有匹配的角色" class="py-8" />
-                ) : null}
-                <Each
-                  of={filteredCharacters()}
-                  key={(character) => character.avatar}
-                >
-                  {(character) => {
-                    const active =
-                      selected()?.avatar === character().avatar;
-                    return (
-                      <View
-                        testID={`character-row-${character().name}`}
-                        role="button"
-                        accessibilityLabel={`选择角色 ${character().name}`}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => pickCharacter(character())}
-                        class={`flex-row items-center gap-3 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
-                          active
-                            ? "border-primary bg-muted"
-                            : "border-transparent bg-card"
-                        }`}
-                      >
-                        <CharacterAvatar character={character()} size={40} />
-                        <View class="flex-1 gap-0.5">
-                          <Text
-                            class="text-sm font-medium text-card-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {character().name}
-                          </Text>
-                          <Text
-                            class="text-xs text-muted-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {character().creator || character().avatar}
-                          </Text>
-                        </View>
-                        {active ? (
-                          <Text class="text-xs font-medium text-primary">
-                            当前
-                          </Text>
-                        ) : (
-                          <Text class="text-sm text-muted-foreground">›</Text>
-                        )}
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-            </Scroll>
-        </AppDialog>
-      ) : null}
 
       {chatManagerOpen() && currentChat() ? (
         <AppDialog
@@ -2572,25 +2553,7 @@ export function ChatPage() {
         </AppDialog>
       ) : null}
 
-      {compact() && contextOpen() && selected() ? (
-        <AppDialog
-          open={contextOpen()}
-          animation="slide"
-          testID="context-dialog"
-          accessibilityLabel="本次对话"
-          width="100%"
-          height="100%"
-          maxHeight="100%"
-          top={0}
-          panelClass="gap-0"
-          onCancel={() => contextOpen.set(false)}
-        >
-          <ConversationContext
-            compactMode
-            onClose={() => contextOpen.set(false)}
-          />
-        </AppDialog>
-      ) : null}
+
 
 
     </View>

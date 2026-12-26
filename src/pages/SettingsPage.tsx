@@ -1,5 +1,5 @@
 import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Input, Select } from "nsh/base";
 import {
   config,
   listProviderModels,
@@ -18,7 +18,6 @@ import type {
 } from "../types";
 import {
   ActionButton,
-  AppDialog,
   CollapsibleCard,
   compact,
   bindIOSHeaderAction,
@@ -113,10 +112,6 @@ export function SettingsPage() {
   const probeNotice = signal("");
   const probeError = signal("");
   const providerCatalog = signal<ProviderCatalogEntry[]>([]);
-  const providerPickerOpen = signal(false);
-  const providerQuery = signal("");
-  const modelPickerOpen = signal(false);
-  const modelQuery = signal("");
 
   toastSignal(() => settingsError(), () => settingsError.set(""), { tone: "error", testID: "settings-error" });
 
@@ -145,15 +140,6 @@ export function SettingsPage() {
   const providerMeta = computed(
     () => allProviders().find((item) => item.id === provider()) ?? EMPTY_PROVIDER,
   );
-  const filteredProviders = computed(() => {
-    const query = providerQuery().trim().toLowerCase();
-    if (!query) return allProviders();
-    return allProviders().filter(
-      (item) =>
-        item.name.toLowerCase().includes(query) ||
-        item.id.toLowerCase().includes(query),
-    );
-  });
   const modelPlaceholder = computed(() =>
     provider() === "custom"
       ? "例如 deepseek-chat"
@@ -162,13 +148,6 @@ export function SettingsPage() {
   const availableModels = computed(() =>
     models().length > 0 ? models() : providerMeta().models,
   );
-  const filteredModels = computed(() => {
-    const query = modelQuery().trim().toLowerCase();
-    if (!query) return availableModels();
-    return availableModels().filter((item) =>
-      item.toLowerCase().includes(query),
-    );
-  });
   function resetProbe() {
     modelsError.set("");
     probeNotice.set("");
@@ -392,14 +371,49 @@ export function SettingsPage() {
               <Text class="text-xs font-medium text-muted-foreground">
                 服务商
               </Text>
-              <ActionButton
-                testID="settings-provider-select"
-                label={providerMeta().name}
-                tone="outline"
+              <Select
+                testID="provider-select"
+                items={allProviders().map((item) => ({
+                  value: item.id,
+                  title: item.name,
+                }))}
+                value={provider()}
+                searchable
+                searchTestID="provider-picker-search"
+                searchAccessibilityLabel="搜索服务商"
+                searchPlaceholder="搜索服务商"
                 accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
-                onPress={() => {
-                  providerQuery.set("");
-                  providerPickerOpen.set(true);
+                popupClass="min-w-64 rounded-xl border border-border bg-card p-1.5"
+                searchClass="mx-1 mt-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                empty={
+                  <Text class="px-3 py-4 text-center text-xs text-muted-foreground">
+                    没有匹配的服务商
+                  </Text>
+                }
+                renderItem={(entry) => (
+                  <View
+                    testID={`settings-provider-${entry.value}`}
+                    class="flex-row items-center gap-2 px-3 py-2.5"
+                  >
+                    <Text class="flex-1 text-sm text-card-foreground">
+                      {entry.title}
+                    </Text>
+                    {provider() === entry.value ? (
+                      <Text class="text-xs text-primary">当前</Text>
+                    ) : null}
+                  </View>
+                )}
+                trigger={
+                  <ActionButton
+                    testID="settings-provider-select"
+                    label={providerMeta().name}
+                    tone="outline"
+                    accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
+                  />
+                }
+                onChange={(event) => {
+                  if (event.value) chooseProvider(event.value);
                 }}
               />
             </View>
@@ -445,15 +459,52 @@ export function SettingsPage() {
                   onChange={(value) => model.set(value)}
                 />
               </View>
-              <ActionButton
-                testID="settings-model-select"
-                label="选择模型"
-                tone="outline"
-                accessibilityLabel="选择模型"
+              <Select
+                testID="model-select"
+                items={availableModels().map((item) => ({
+                  value: item,
+                  title: item,
+                }))}
+                value={
+                  availableModels().includes(model()) ? model() : null
+                }
                 disabled={availableModels().length === 0}
-                onPress={() => {
-                  modelQuery.set("");
-                  modelPickerOpen.set(true);
+                searchable
+                searchTestID="model-picker-search"
+                searchAccessibilityLabel="搜索模型"
+                searchPlaceholder="搜索模型"
+                accessibilityLabel="选择模型"
+                popupClass="min-w-64 rounded-xl border border-border bg-card p-1.5"
+                searchClass="mx-1 mt-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                empty={
+                  <Text class="px-3 py-4 text-center text-xs text-muted-foreground">
+                    没有匹配的模型
+                  </Text>
+                }
+                renderItem={(entry) => (
+                  <View
+                    testID={`settings-model-option-${entry.value}`}
+                    class="flex-row items-center gap-2 px-3 py-2.5"
+                  >
+                    <Text class="flex-1 text-sm text-card-foreground">
+                      {entry.title}
+                    </Text>
+                    {model() === entry.value ? (
+                      <Text class="text-xs text-primary">当前</Text>
+                    ) : null}
+                  </View>
+                )}
+                trigger={
+                  <ActionButton
+                    testID="settings-model-select"
+                    label="选择模型"
+                    tone="outline"
+                    accessibilityLabel="选择模型"
+                  />
+                }
+                onChange={(event) => {
+                  if (event.value) model.set(event.value);
                 }}
               />
             </View>
@@ -706,124 +757,6 @@ export function SettingsPage() {
         </>
       )}
     </PageScaffold>
-    <AppDialog
-      open={providerPickerOpen()}
-      animation="fade"
-      testID="provider-picker"
-      accessibilityLabel="选择服务商"
-      width={compact() ? "100%" : 460}
-      height={compact() ? "82%" : "72%"}
-      onCancel={() => providerPickerOpen.set(false)}
-      panelClass="gap-3"
-    >
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm font-semibold text-card-foreground">
-          选择服务商
-        </Text>
-        <ActionButton
-          testID="provider-picker-close"
-          label="关闭"
-          onPress={() => providerPickerOpen.set(false)}
-        />
-      </View>
-      <Input
-        testID="provider-picker-search"
-        accessibilityLabel="搜索服务商"
-        value={providerQuery()}
-        placeholder="搜索服务商…"
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChange={(event: { value: string }) => providerQuery.set(event.value)}
-        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-      />
-      <Scroll class="flex-1">
-        <View class="gap-1 pb-2">
-          <Each of={filteredProviders()} key={(item) => item.id}>
-            {(item) => (
-              <Button
-                testID={`settings-provider-${item().id}`}
-                onPress={() => {
-                  chooseProvider(item().id);
-                  providerPickerOpen.set(false);
-                }}
-                class={`w-full flex-row items-center rounded-xl px-3 py-2.5 active:opacity-80 ${
-                  provider() === item().id ? "bg-muted" : ""
-                }`}
-              >
-                <Text class="flex-1 text-left text-sm text-card-foreground">
-                  {item().name}
-                </Text>
-                {provider() === item().id ? (
-                  <Text class="text-xs text-primary">当前</Text>
-                ) : null}
-              </Button>
-            )}
-          </Each>
-        </View>
-      </Scroll>
-    </AppDialog>
-    <AppDialog
-      open={modelPickerOpen()}
-      animation="fade"
-      testID="model-picker"
-      accessibilityLabel="选择模型"
-      width={compact() ? "100%" : 460}
-      height={compact() ? "82%" : "72%"}
-      onCancel={() => modelPickerOpen.set(false)}
-      panelClass="gap-3"
-    >
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-sm font-semibold text-card-foreground">
-          选择模型
-        </Text>
-        <ActionButton
-          testID="model-picker-close"
-          label="关闭"
-          onPress={() => modelPickerOpen.set(false)}
-        />
-      </View>
-      <Input
-        testID="model-picker-search"
-        accessibilityLabel="搜索模型"
-        value={modelQuery()}
-        placeholder="搜索模型…"
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChange={(event: { value: string }) => modelQuery.set(event.value)}
-        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-      />
-      {filteredModels().length === 0 ? (
-        <Text class="px-2 py-6 text-center text-xs text-muted-foreground">
-          没有匹配的模型
-        </Text>
-      ) : (
-        <Scroll class="flex-1">
-          <View class="gap-1 pb-2">
-            <Each of={filteredModels()} key={(item) => item}>
-              {(item) => (
-                <Button
-                  testID={`settings-model-option-${item()}`}
-                  onPress={() => {
-                    model.set(item());
-                    modelPickerOpen.set(false);
-                  }}
-                  class={`w-full flex-row items-center rounded-xl px-3 py-2.5 active:opacity-80 ${
-                    model() === item() ? "bg-muted" : ""
-                  }`}
-                >
-                  <Text class="flex-1 text-left text-sm text-card-foreground">
-                    {item()}
-                  </Text>
-                  {model() === item() ? (
-                    <Text class="text-xs text-primary">当前</Text>
-                  ) : null}
-                </Button>
-              )}
-            </Each>
-          </View>
-        </Scroll>
-      )}
-    </AppDialog>
     </View>
   );
 }

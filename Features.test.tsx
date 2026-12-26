@@ -134,8 +134,8 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   expect(app.shows("id:settings-user-name")).toBe(false);
   expect(app.shows("id:persona-content")).toBe(false);
   await app.press("id:settings-provider-select");
-  await app.waitFor("id:settings-provider-custom", { timeout: 15000 });
-  await app.press("id:settings-provider-custom");
+  await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
+  await app.press("role:option[自定义接口]");
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
   await app.clear("id:settings-model");

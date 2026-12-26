@@ -423,15 +423,18 @@ export function CharactersPage() {
     creatorNotes.set(character.creator_notes);
     tags.set((character.tags ?? []).join(", "));
     editing.set(true);
-    showRoute({ kind: "edit" });
+    stack.replace({ kind: "edit" });
   }
 
   function cancelEdit() {
     editing.set(false);
     clearEditError();
+    if (!editingIsNew()) {
+      stack.replace({ kind: "detail" });
+      return;
+    }
     if (compact()) {
-      if (editingIsNew()) stack.popToRoot();
-      else if (stack.routes().length > 1) stack.pop();
+      stack.popToRoot();
     } else if (stack.routes().length > 1) {
       stack.pop();
     } else {
@@ -492,18 +495,7 @@ export function CharactersPage() {
         const ok = await updateCharacter(existing, fields);
         if (ok) {
           editing.set(false);
-          if (compact()) {
-            if (stack.routes().length > 2) stack.pop();
-            else if (stack.routes()[stack.routes().length - 1]?.kind === "edit") {
-              stack.replace({ kind: "detail" });
-            } else {
-              stack.push({ kind: "detail" });
-            }
-          } else if (stack.routes().length > 1) {
-            stack.pop();
-          } else {
-            stack.setRoutes([{ kind: "detail" }]);
-          }
+          stack.replace({ kind: "detail" });
         }
       }
     } finally {
@@ -623,7 +615,7 @@ export function CharactersPage() {
                         showRoute({ kind: "detail" });
                         void showCharacterDetail(character());
                       }}
-                      class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
+                      class={`rounded-2xl border px-3 py-2.5 active:opacity-80 hover:bg-muted ${
                         !editing() &&
                         characterDetail()?.avatar === character().avatar
                           ? "border-primary bg-muted"
@@ -631,7 +623,7 @@ export function CharactersPage() {
                       }`}
                     >
                       <View class="flex-row items-center gap-3">
-                        <CharacterAvatar character={character()} size={42} />
+                        <CharacterAvatar character={character()} size={40} />
                         <View class="flex-1 gap-0.5">
                           <Text
                             class="text-sm font-medium text-card-foreground"
@@ -645,20 +637,17 @@ export function CharactersPage() {
                           >
                             {character().creator || character().avatar}
                           </Text>
+                          {hasText(character().description) ? (
+                            <Text
+                              class="text-xs text-muted-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {characterMacroText(character().description, character().name)}
+                            </Text>
+                          ) : null}
                         </View>
                         <Text class="text-xs text-muted-foreground">›</Text>
                       </View>
-                      {hasText(character().description) ? (
-                        <Text
-                          class="text-xs text-muted-foreground"
-                          style={{
-                            numberOfLines: 1,
-                            paddingLeft: 54,
-                          }}
-                        >
-                          {characterMacroText(character().description, character().name)}
-                        </Text>
-                      ) : null}
                     </View>
                 )}
               </List>
@@ -962,6 +951,10 @@ export function CharactersPage() {
               title={routeTitle(route)}
               headerVisible={route.kind !== "list"}
               hidesBottomBarWhenPushed={route.kind !== "list"}
+              popOnBack={!(route.kind === "edit" && !editingIsNew())}
+              onBackPress={() => {
+                if (route.kind === "edit" && !editingIsNew()) cancelEdit();
+              }}
               headerStyle={headerStyle}
               ios={
                 nativeIOSHeader()

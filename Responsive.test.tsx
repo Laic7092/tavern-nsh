@@ -5,8 +5,8 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   const app = await openTestApp( { width: 420, height: 780 });
   await app.waitFor("id:character-switcher", { timeout: 30000 });
   await app.press("id:character-switcher");
-  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
-  await app.press("id:character-row-Seraphina");
+  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
+  await app.press("role:option[Seraphina]");
   await app.waitFor("id:message-input", { timeout: 15000 });
   // Persistent chrome stays compact in a mobile conversation: no global
   // topbar, short header/input, no quick-action row, and no tab bar on the
@@ -27,9 +27,9 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   await app.waitFor("id:input-action-regenerate", { timeout: 5000 });
   await app.waitFor("id:input-action-context", { timeout: 5000 });
   await app.press("id:input-action-context");
-  await app.waitFor("id:context-dialog", { timeout: 15000 });
-  await app.press("id:close-context");
-  await app.waitUntil(() => !app.shows("id:context-dialog"), {
+  await app.waitFor("id:context-page", { timeout: 15000 });
+  await app.back();
+  await app.waitUntil(() => !app.shows("id:context-page"), {
     timeout: 15000,
   });
   await app.back();
@@ -105,8 +105,8 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
   expect(navBefore!.y + navBefore!.height).toBeLessThanOrEqual(780 - 34);
 
   await app.press("id:character-switcher");
-  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
-  await app.press("id:character-row-Seraphina");
+  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
+  await app.press("role:option[Seraphina]");
   await app.waitFor("id:message-input", { timeout: 15000 });
   const headerAction = app.layout("id:chat-context");
   const input = app.layout("id:message-input");
@@ -123,14 +123,14 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
   expect(app.value("id:message-input")).toBe("第一行\n第二行");
   await app.clear("id:message-input");
 
-  // Compact dialogs use a safe-area padded sheet header.
+  // The conversation context is a pushed page with its own safe area.
   await app.press("id:chat-context");
-  await app.waitFor("id:context-dialog", { timeout: 15000 });
-  const closeContext = app.layout("id:close-context");
-  expect(closeContext).not.toBeNull();
-  expect(closeContext!.y).toBeGreaterThanOrEqual(47);
-  await app.press("id:close-context");
-  await app.waitUntil(() => !app.shows("id:context-dialog"), {
+  await app.waitFor("id:context-page", { timeout: 15000 });
+  const contextPage = app.layout("id:context-panel");
+  expect(contextPage).not.toBeNull();
+  expect(contextPage!.y).toBeGreaterThanOrEqual(47);
+  await app.back();
+  await app.waitUntil(() => !app.shows("id:context-page"), {
     timeout: 15000,
   });
 
@@ -163,8 +163,8 @@ test("native iOS navigation stack goes back from a chat to the list", async () =
   const app = await openTestApp({ width: 420, height: 780 });
   await app.waitFor("id:character-switcher", { timeout: 30000 });
   await app.press("id:character-switcher");
-  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
-  await app.press("id:character-row-Seraphina");
+  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
+  await app.press("role:option[Seraphina]");
   await app.waitFor("id:chat-page", { timeout: 15000 });
   await app.waitFor("id:message-input", { timeout: 15000 });
   // Navigation is owned by NavStack; no hand-drawn edge strip remains.

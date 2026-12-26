@@ -8,8 +8,8 @@ test("provider templates and provider parameters save through settings", async (
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
   await app.press("id:settings-provider-select");
-  await app.waitFor("id:settings-provider-claude", { timeout: 15000 });
-  await app.press("id:settings-provider-claude");
+  await app.waitFor("role:option[Claude]", { timeout: 15000 });
+  await app.press("role:option[Claude]");
   await app.waitFor("id:settings-base-url", { timeout: 15000 });
   expect(app.value("id:settings-base-url")).toBe("https://api.anthropic.com/v1");
   await app.type("id:settings-model", "claude-sonnet-4-5");
@@ -21,8 +21,8 @@ test("provider templates and provider parameters save through settings", async (
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
   await app.press("id:settings-provider-select");
-  await app.waitFor("id:settings-provider-custom", { timeout: 15000 });
-  await app.press("id:settings-provider-custom");
+  await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
+  await app.press("role:option[自定义接口]");
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
   await app.clear("id:settings-model");
@@ -42,8 +42,8 @@ test("provider settings validate errors and connection failures", async () => {
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
   await app.press("id:settings-provider-select");
-  await app.waitFor("id:settings-provider-custom", { timeout: 15000 });
-  await app.press("id:settings-provider-custom");
+  await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
+  await app.press("role:option[自定义接口]");
   await app.clear("id:settings-base-url");
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "demo-model");
@@ -88,21 +88,21 @@ test("provider catalog includes OpenCode Go and saves it", async () => {
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-provider-select");
-  await app.waitFor("id:provider-picker", { timeout: 15000 });
+  await app.waitFor("id:provider-picker-search", { timeout: 15000 });
   await app.type("id:provider-picker-search", "OpenCode Go");
-  await app.waitFor("id:settings-provider-opencode-go", { timeout: 15000 });
-  await app.press("id:settings-provider-opencode-go");
+  await app.waitFor("role:option[OpenCode Go]", { timeout: 15000 });
+  await app.press("role:option[OpenCode Go]");
   await app.waitFor("id:settings-base-url", { timeout: 15000 });
   expect(app.value("id:settings-base-url")).toBe(
     "https://opencode.ai/inference/go/openai/v1",
   );
   await app.press("id:settings-model-select");
-  await app.waitFor("id:model-picker", { timeout: 15000 });
+  await app.waitFor("id:model-picker-search", { timeout: 15000 });
   await app.type("id:model-picker-search", "kimi-k3.1-pro");
-  await app.waitFor("id:settings-model-option-kimi-k3.1-pro", {
+  await app.waitFor("role:option[kimi-k3.1-pro]", {
     timeout: 15000,
   });
-  await app.press("id:settings-model-option-kimi-k3.1-pro");
+  await app.press("role:option[kimi-k3.1-pro]");
   expect(app.value("id:settings-model")).toBe("kimi-k3.1-pro");
   await app.type("id:settings-key", "sk-go-demo");
   await app.press("id:save-settings");

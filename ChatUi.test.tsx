@@ -6,13 +6,13 @@ test("chat character picker and chat manager dialogs", async () => {
   await app.waitFor("text:Seraphina", { timeout: 30000 });
 
   await app.press("id:character-switcher");
-  await app.waitFor("id:character-picker-dialog", { timeout: 15000 });
+  await app.waitFor("id:character-search", { timeout: 15000 });
   await app.type("id:character-search", "不存在的角色");
   await app.waitFor("text:没有匹配的角色", { timeout: 15000 });
   await app.clear("id:character-search");
-  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
-  await app.press("id:close-character-picker");
-  await app.waitUntil(() => !app.shows("id:character-picker-dialog"), {
+  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
+  await app.press("role:option[Seraphina]");
+  await app.waitUntil(() => !app.shows("id:character-search"), {
     timeout: 15000,
   });
 
