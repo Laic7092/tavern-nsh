@@ -1,17 +1,8 @@
 import { signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
+import type { RegexScript, RegexTarget } from "./types";
 
-export type RegexTarget = "user" | "ai" | "both";
-
-export interface RegexScript {
-  id: string;
-  name: string;
-  find: string;
-  replace: string;
-  flags: string;
-  target: RegexTarget;
-  enabled: boolean;
-}
+export type { RegexScript, RegexTarget } from "./types";
 
 export const regexScripts = signal<RegexScript[]>([]);
 export const regexScriptsLoading = signal(false);

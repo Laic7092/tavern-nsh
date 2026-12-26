@@ -1125,8 +1125,19 @@ impl Tavern {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let preset: PromptPreset =
+        let includes_regex_scripts = value.as_object().is_some_and(|object| {
+            object.contains_key("regex_scripts") || object.contains_key("regexScripts")
+        });
+        let mut preset: PromptPreset =
             serde_json::from_value(value).map_err(|error| error.to_string())?;
+        if !includes_regex_scripts && !requested_id.trim().is_empty()
+            && let Some(existing) = config
+                .prompt_presets
+                .iter()
+                .find(|record| record.id == requested_id.trim())
+        {
+            preset.regex_scripts = existing.preset.regex_scripts.clone();
+        }
         let record = upsert_prompt_preset(&mut config, preset, &requested_id);
         kernel.write_config(&config).await?;
         serde_json::to_string(&record).map_err(|error| error.to_string())
@@ -1571,6 +1582,25 @@ impl Tavern {
     pub async fn preview_regex_script(script_json: String, text: String) -> Result<String, String> {
         let value: Value = serde_json::from_str(&script_json).map_err(|error| error.to_string())?;
         regex_scripts::preview_script(value, &text).await
+    }
+
+    /// Applies display-only (markdown/chat rendering) regex scripts without
+    /// mutating the stored chat. `depth < 0` means no chat-depth filtering.
+    pub fn apply_regex_display(
+        scripts_json: String,
+        text: String,
+        placement: u32,
+        depth: i64,
+    ) -> Result<String, String> {
+        let scripts: Vec<regex_scripts::RegexScript> =
+            serde_json::from_str(&scripts_json).map_err(|error| error.to_string())?;
+        let depth = if depth < 0 { None } else { Some(depth) };
+        Ok(regex_scripts::apply_display_scripts(
+            &scripts,
+            &text,
+            placement,
+            depth,
+        ))
     }
 
     pub async fn rename_chat(
@@ -2518,6 +2548,60 @@ mod tests {
     }
 
     #[test]
+    fn prompt_preset_regex_scripts_roundtrip_library_and_activation() {
+        let mut config = LlmConfig::default();
+        let preset: PromptPreset = serde_json::from_value(json!({
+            "name": "带正则预设",
+            "layers": [],
+            "disabled_layers": [],
+            "post_history_instructions": null,
+            "regex_scripts": [{
+                "id": "st-1",
+                "scriptName": "替换",
+                "findRegex": "/foo/gi",
+                "replaceString": "bar",
+                "placement": [1, 2],
+                "disabled": false,
+                "markdownOnly": true,
+                "trimStrings": ["["],
+                "minDepth": 0,
+                "maxDepth": 2,
+                "substituteRegex": 1,
+                "custom": { "keep": true }
+            }]
+        }))
+        .expect("preset");
+        let record = upsert_prompt_preset(&mut config, preset, "");
+        let library_raw = prompt_preset_library_json(&config).expect("library");
+        let library: Value = serde_json::from_str(&library_raw).expect("library json");
+        let stored = &library["presets"][0];
+        assert_eq!(stored["regex_scripts"][0]["id"], json!("st-1"));
+        assert_eq!(stored["regex_scripts"][0]["name"], json!("替换"));
+        assert_eq!(stored["regex_scripts"][0]["find"], json!("/foo/gi"));
+        assert_eq!(stored["regex_scripts"][0]["placement"], json!([1, 2]));
+        assert_eq!(stored["regex_scripts"][0]["markdownOnly"], json!(true));
+        assert_eq!(stored["regex_scripts"][0]["custom"]["keep"], json!(true));
+
+        let active = active_prompt_preset(&config).expect("active");
+        assert_eq!(active.regex_scripts.len(), 1);
+        let activated = activate_prompt_preset_in_config(&mut config, &record.id)
+            .expect("activate")
+            .expect("record");
+        assert_eq!(activated.preset.regex_scripts[0].name, "替换");
+        assert_eq!(
+            active_prompt_preset(&config)
+                .expect("active after activate")
+                .regex_scripts[0]
+                .extra
+                .get("substituteRegex"),
+            Some(&json!(1))
+        );
+        delete_prompt_preset_from_config(&mut config, &record.id).expect("delete");
+        assert!(config.prompt_presets.is_empty());
+        assert!(active_prompt_preset(&config).is_none());
+    }
+
+    #[test]
     fn prompt_preset_library_upserts_activates_and_deletes() {
         let mut config = LlmConfig::default();
         let first = upsert_prompt_preset(
@@ -2527,6 +2611,7 @@ mod tests {
                 layers: None,
                 disabled_layers: Vec::new(),
                 post_history_instructions: Some("尾部 A".to_string()),
+                regex_scripts: Vec::new(),
             },
             "",
         );
@@ -2548,6 +2633,7 @@ mod tests {
                 layers: None,
                 disabled_layers: Vec::new(),
                 post_history_instructions: None,
+                regex_scripts: Vec::new(),
             },
             "",
         );
@@ -2563,6 +2649,7 @@ mod tests {
                 layers: None,
                 disabled_layers: Vec::new(),
                 post_history_instructions: None,
+                regex_scripts: Vec::new(),
             },
             &first.id,
         );

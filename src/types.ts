@@ -91,6 +91,26 @@ export interface WorldInfoSettings {
   separator: string;
 }
 
+export type RegexTarget = "user" | "ai" | "both";
+
+export interface RegexScript {
+  id: string;
+  name: string;
+  find: string;
+  replace: string;
+  flags: string;
+  target: RegexTarget;
+  enabled: boolean;
+  placement?: number[];
+  markdownOnly?: boolean;
+  promptOnly?: boolean;
+  runOnEdit?: boolean;
+  trimStrings?: string[];
+  minDepth?: number | null;
+  maxDepth?: number | null;
+  [key: string]: unknown;
+}
+
 export interface PromptLayer {
   id: string;
   enabled: boolean;
@@ -105,6 +125,7 @@ export interface PromptPreset {
   layers: PromptLayer[] | null;
   disabled_layers: string[];
   post_history_instructions: string | null;
+  regex_scripts?: RegexScript[] | null;
 }
 
 export interface PromptPresetRecord extends PromptPreset {
