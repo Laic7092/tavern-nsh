@@ -12,6 +12,7 @@ jobs:
     resource_class: m4pro.medium
     environment:
       NSH_VERSION: v0.10.1
+      RUST_TOOLCHAIN: "1.97.1"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_RUNNER_LTO: "false"
       CARGO_PROFILE_RUNNER_OPT_LEVEL: "1"
@@ -20,6 +21,11 @@ jobs:
       CARGO_PROFILE_RUNNER_STRIP: "none"
     steps:
       - checkout
+
+      - restore_cache:
+          keys:
+            - rustup-v1-macos26-xcode26.6-1.97.1
+            - rustup-v1-macos26-xcode26.6-
 
       - restore_cache:
           keys:
@@ -37,11 +43,13 @@ jobs:
             set -euo pipefail
             curl -fsSL https://nsh.dev/install.sh | sh
             if ! command -v rustup >/dev/null 2>&1; then
-              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
             fi
             echo 'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
             export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
-            rustup target add aarch64-apple-ios
+            rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+            rustup default "$RUST_TOOLCHAIN"
+            rustup target add aarch64-apple-ios --toolchain "$RUST_TOOLCHAIN"
             nsh --version
             rustc --version
             xcrun --sdk iphoneos --show-sdk-version
@@ -89,6 +97,11 @@ jobs:
       - store_artifacts:
           path: tavern-nsh.ipa
           destination: tavern-nsh.ipa
+
+      - save_cache:
+          key: rustup-v1-macos26-xcode26.6-1.97.1
+          paths:
+            - ~/.rustup
 
       - save_cache:
           key: cargo-v1-macos26-xcode26.6-v0.10.1-{{ checksum "nsh.lock" }}-{{ checksum "ext/tavern-nsh-native/Cargo.lock" }}-{{ checksum "ext/tavern-nsh-native/Cargo.toml" }}
