@@ -64,7 +64,10 @@ nsh run
 
 ## iOS 安装包
 
-推送 `v*` 标签或手动运行 GitHub Actions 的 `Tavern NSH iOS` workflow，会在 `macos-26` runner 上用固定版本 NSH 构建并产出 `tavern-nsh` artifact（`tavern-nsh.ipa`）。该包未签名，需要使用 AltStore、Sideloadly、TrollStore 或自己的证书重签后安装。
+- **CircleCI**：`.circleci/config.yml` 使用 `xcode: 26.6` + `m4pro.medium` 构建，推送 `v*` 标签会自动运行，也可以在 CircleCI 手动 Trigger Pipeline 并传入参数 `build_ios=true`。产物 `tavern-nsh.ipa` 可在 job 的 Artifacts 下载。
+- **GitHub Actions**：推送 `v*` 标签或手动运行 `Tavern NSH iOS` workflow，会产出 `tavern-nsh` artifact（`tavern-nsh.ipa`）。
+
+两个 CI 都用固定版本 NSH 构建。该包未签名，需要使用 AltStore、Sideloadly、TrollStore 或自己的证书重签后安装。
 
 数据目录默认为 `~/.local/share/tavern-nsh`（可用 `TAVERN_NSH_DATA` 覆盖）。
 
