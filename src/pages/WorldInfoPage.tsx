@@ -1,5 +1,5 @@
 import { computed, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input, NavPage, NavStack, SplitView } from "nsh/base";
+import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   addWorldEntry,
   config,
@@ -37,6 +37,9 @@ import {
   DesktopNavHeader,
   EmptyState,
   Field,
+  MENU_ITEM_CLASS,
+  MoreMenu,
+  nativeIOSHeader,
   medium,
   nativeSplit,
   NoticeBar,
@@ -227,21 +230,21 @@ function EntryEditor(props: {
   return (
     <View
       testID="world-entry-editor"
-      class="gap-4 rounded-2xl border border-primary bg-card p-5"
+      class={
+        compact()
+          ? "gap-3 rounded-xl border border-primary bg-card p-3.5"
+          : "gap-4 rounded-2xl border border-primary bg-card p-5"
+      }
     >
-      <View class="flex-row items-center justify-between gap-3">
-        <View class="gap-0.5">
-          <Text class="text-base font-semibold text-card-foreground">
-            {props.isNew ? "新增条目" : "编辑条目"}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            条目内容会按顺序注入到 system 前缀中。
-          </Text>
-        </View>
-        <Badge tone="secondary">
-          <Text class="text-xs">{props.isNew ? "新条目" : "编辑中"}</Text>
-        </Badge>
-      </View>
+      <Text
+        class={
+          compact()
+            ? "text-sm font-semibold text-card-foreground"
+            : "text-base font-semibold text-card-foreground"
+        }
+      >
+        {props.isNew ? "新增条目" : "编辑条目"}
+      </Text>
       <Field
         label="备注"
         testID="world-edit-comment"
@@ -273,7 +276,6 @@ function EntryEditor(props: {
       />
       <CollapsibleCard
         title="高级字段"
-        description="顺序、匹配规则、递归、分组与注入角色；默认折叠。"
         toggleTestID="toggle-world-entry-advanced"
         class="border-border bg-background p-4"
       >
@@ -480,12 +482,14 @@ function EntryEditor(props: {
           label="取消"
           onPress={props.onCancel}
         />
-        <ActionButton
-          testID="save-world-entry"
-          label={props.saving ? "保存中…" : "保存条目"}
-          tone="primary"
-          onPress={props.onSave}
-        />
+        {nativeIOSHeader() ? null : (
+          <ActionButton
+            testID="save-world-entry"
+            label={props.saving ? "保存中…" : "保存条目"}
+            tone="primary"
+            onPress={props.onSave}
+          />
+        )}
       </View>
     </View>
   );
@@ -727,13 +731,13 @@ export function WorldInfoPage() {
             }
           >
             <View
-              class={`flex-row items-center gap-3 border-b border-border px-4 py-4 ${
-                nativeSplit() ? "justify-end" : "justify-between"
-              }`}
+              class={`flex-row items-center gap-3 border-b border-border ${
+                compact() ? "px-3 py-2.5" : "px-4 py-4"
+              } ${nativeSplit() || compact() ? "justify-end" : "justify-between"}`}
             >
-              {nativeSplit() ? null : (
+              {nativeSplit() || compact() ? null : (
                 <View class="gap-0.5">
-                  <Text class="text-lg font-semibold text-card-foreground">
+                  <Text class="text-base font-semibold text-card-foreground">
                     世界书
                   </Text>
                   <Text class="text-xs text-muted-foreground">
@@ -743,17 +747,20 @@ export function WorldInfoPage() {
               )}
               <View class="flex-row items-center gap-2">
                 <ActionButton
-                  testID="world-import-url"
-                  label="从链接导入"
-                  tone="outline"
-                  onPress={importWorldBookFromUrl}
-                />
-                <ActionButton
                   testID="world-import"
                   label="导入"
                   tone="primary"
                   onPress={importWorldBook}
                 />
+                <MoreMenu testID="world-more" accessibilityLabel="更多世界书操作">
+                  <MenuItem
+                    testID="world-import-url"
+                    onSelect={importWorldBookFromUrl}
+                    class={MENU_ITEM_CLASS}
+                  >
+                    <Text class="text-sm text-card-foreground">从链接导入</Text>
+                  </MenuItem>
+                </MoreMenu>
               </View>
             </View>
 
@@ -810,12 +817,14 @@ export function WorldInfoPage() {
                           </Badge>
                         ) : null}
                       </View>
-                      <Text
-                        class="text-xs text-muted-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {book().file_id}
-                      </Text>
+                      {book().name && book().name !== book().file_id ? (
+                        <Text
+                          class="text-xs text-muted-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {book().file_id}
+                        </Text>
+                      ) : null}
                     </View>
                 )}
               </List>
@@ -826,18 +835,8 @@ export function WorldInfoPage() {
     <View class="flex-1 bg-background">
             {selectedBook() ? (
               <View class="flex-1 flex-col">
-                <View class="gap-3 border-b border-border bg-card px-5 py-4">
-                  <View class="flex-row flex-wrap items-start justify-between gap-3">
-                    <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-
-                      <Text class="text-lg font-semibold text-foreground">
-                        {selectedBook()!.name || selectedBook()!.file_id}
-                      </Text>
-                      <Text class="text-xs text-muted-foreground">
-                        {selectedBook()!.file_id} · {worldEntries().length} 条条目
-                        {isActive(selectedBook()!.file_id) ? " · 全局已启用注入" : ""}
-                      </Text>
-                    </View>
+                <View class={compact() ? "gap-2 border-b border-border bg-card px-3 py-2.5" : "gap-3 border-b border-border bg-card px-4 py-3"}>
+                  <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <View class="flex-row flex-wrap items-center gap-2">
                       {isActive(selectedBook()!.file_id) ? (
                         <ActionButton
@@ -884,11 +883,19 @@ export function WorldInfoPage() {
                           />
                         </View>
                       ) : (
-                        <ActionButton
-                          testID="delete-world"
-                          label="删除世界书"
-                          onPress={() => confirmDelete.set(true)}
-                        />
+                        <MoreMenu
+                          testID="world-detail-more"
+                          accessibilityLabel="更多世界书操作"
+                        >
+                          <MenuItem
+                            testID="delete-world"
+                            destructive
+                            onSelect={() => confirmDelete.set(true)}
+                            class={`${MENU_ITEM_CLASS} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}
+                          >
+                            <Text class="text-sm text-destructive">删除世界书</Text>
+                          </MenuItem>
+                        </MoreMenu>
                       )}
                     </View>
                   </View>
@@ -915,7 +922,6 @@ export function WorldInfoPage() {
                   >
                     <CollapsibleCard
                       title="激活、扫描与预算设置"
-                      description="默认折叠；需要调整世界书触发模式、扫描深度、预算或测试扫描时展开。"
                       testID="world-settings-panel"
                       toggleTestID="toggle-world-settings"
                     >
@@ -941,14 +947,6 @@ export function WorldInfoPage() {
                             })
                           }
                         />
-                        <Badge tone="outline">
-                          <Text class="text-xs">
-                            当前：
-                            {config().world_info.activation === "keyword"
-                              ? "keyword"
-                              : "static"}
-                          </Text>
-                        </Badge>
                       </View>
                       <View class="flex-row flex-wrap gap-3">
                         <View style={{ flex: 1, minWidth: 140 }}>
@@ -1053,13 +1051,15 @@ export function WorldInfoPage() {
                         {budgetSummary()}
                       </Text>
                       <View class="flex-row flex-wrap items-center gap-2">
-                        <ActionButton
-                          testID="save-world-settings"
-                          label={savingSettings() ? "保存中…" : "保存世界书设置"}
-                          tone="primary"
-                          disabled={savingSettings()}
-                          onPress={() => void saveSettings()}
-                        />
+                        {nativeIOSHeader() ? null : (
+                          <ActionButton
+                            testID="save-world-settings"
+                            label={savingSettings() ? "保存中…" : "保存世界书设置"}
+                            tone="primary"
+                            disabled={savingSettings()}
+                            onPress={() => void saveSettings()}
+                          />
+                        )}
                       </View>
                       <View class="gap-2 rounded-xl border border-border bg-background p-4">
                         <View class="flex-row flex-wrap items-center justify-between gap-2">
@@ -1089,9 +1089,6 @@ export function WorldInfoPage() {
                             disabled={scanning()}
                             onPress={() => void testScan()}
                           />
-                          <Text class="text-xs text-muted-foreground">
-                            使用当前编辑的设置和本世界书条目，不依赖角色上下文。
-                          </Text>
                         </View>
                         {scanResult() ? (
                           <View
@@ -1209,44 +1206,19 @@ export function WorldInfoPage() {
                           testID={`world-entry-${entry().id}`}
                           class="gap-3 rounded-2xl border border-border bg-card p-4"
                         >
-                          <View class="flex-row flex-wrap items-center gap-2">
+                          <View class="gap-1">
                             <Text class="text-sm font-semibold text-card-foreground">
                               {entry().comment || `条目 #${entry().id}`}
                             </Text>
-                            {entry().constant ? (
-                              <Badge tone="secondary">
-                                <Text class="text-xs">常驻</Text>
-                              </Badge>
-                            ) : null}
-                            {entry().disabled ? (
-                              <Badge tone="outline">
-                                <Text class="text-xs">禁用</Text>
-                              </Badge>
-                            ) : null}
-                            {entry().use_regex ? (
-                              <Badge tone="outline">
-                                <Text class="text-xs">正则</Text>
-                              </Badge>
-                            ) : null}
-                            {entry().selective ? (
-                              <Badge tone="outline">
-                                <Text class="text-xs">选择性</Text>
-                              </Badge>
-                            ) : null}
-                            {entry().group ? (
-                              <Badge tone="outline">
-                                <Text class="text-xs">
-                                  分组 {entry().group}
-                                </Text>
-                              </Badge>
-                            ) : null}
-                            {entry().role !== "system" ? (
-                              <Badge tone="outline">
-                                <Text class="text-xs">{entry().role}</Text>
-                              </Badge>
-                            ) : null}
-                            <View class="flex-1" />
                             <Text class="text-xs text-muted-foreground">
+                              {entry().constant ? "常驻 · " : ""}
+                              {entry().disabled ? "禁用 · " : ""}
+                              {entry().use_regex ? "正则 · " : ""}
+                              {entry().selective ? "选择性 · " : ""}
+                              {entry().group ? `分组 ${entry().group} · ` : ""}
+                              {entry().role !== "system"
+                                ? `${entry().role} · `
+                                : ""}
                               顺序 {entry().order} · 概率 {entry().probability}%
                               {entry().scan_depth !== null
                                 ? ` · 扫描 ${entry().scan_depth}`
@@ -1356,6 +1328,7 @@ export function WorldInfoPage() {
       {nativeSplit() ? (
         <SplitView
           testID="world-split"
+          class="flex-1"
           sidebarWidth={{
             min: 220,
             ideal: medium() ? 264 : 296,
@@ -1400,6 +1373,33 @@ export function WorldInfoPage() {
               testID={`world-page-${route.kind}`}
               title={routeTitle(route)}
               headerStyle={headerStyle}
+              ios={
+                nativeIOSHeader() && route.kind === "detail"
+                  ? {
+                      headerRightItems: editingId()
+                        ? [
+                            {
+                              key: "save-world-entry",
+                              symbol: "checkmark",
+                              label: savingEntry() ? "保存中…" : "保存条目",
+                              disabled: savingEntry(),
+                              onPress: () => void saveEntry(),
+                            },
+                          ]
+                        : [
+                            {
+                              key: "save-world-settings",
+                              symbol: "checkmark",
+                              label: savingSettings()
+                                ? "保存中…"
+                                : "保存世界书设置",
+                              disabled: savingSettings(),
+                              onPress: () => void saveSettings(),
+                            },
+                          ],
+                    }
+                  : undefined
+              }
             >
               {route.kind === "list" ? listView : detailView}
             </NavPage>

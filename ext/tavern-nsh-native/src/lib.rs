@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
 mod backup;
+mod catalog;
 mod character_book;
 mod chat_ops;
 mod chat_store;
@@ -33,12 +34,13 @@ use crate::chat_ops::{
 };
 use crate::chat_store::{read_chat_lines, write_chat_lines};
 use crate::config::{
-    LlmConfig, LlmConfigView, activate_prompt_preset_in_config, active_prompt_preset,
-    default_provider_base_url, delete_prompt_preset_from_config, effective_context_window,
-    normalize_api_format, normalize_cache_ttl, normalize_provider, parse_optional_bool,
-    parse_optional_max_tokens, parse_optional_number, parse_optional_reasoning_effort,
-    parse_optional_u32, parse_world_book_list, prompt_budget, prompt_preset_library_json,
-    provider_label, provider_source, provider_status_base_url, upsert_prompt_preset,
+    CustomHeaderEntry, LlmConfig, LlmConfigView, activate_prompt_preset_in_config,
+    active_prompt_preset, default_provider_base_url, delete_prompt_preset_from_config,
+    effective_context_window, normalize_api_format, normalize_cache_ttl, normalize_provider,
+    parse_custom_headers, parse_extra_body, parse_optional_bool, parse_optional_max_tokens,
+    parse_optional_number, parse_optional_reasoning_effort, parse_optional_u32,
+    parse_world_book_list, prompt_budget, prompt_preset_library_json, provider_api_format,
+    provider_label, provider_secret_key, provider_status_base_url, upsert_prompt_preset,
 };
 use crate::model::{CharacterDto, ChatMessageDto};
 use crate::prompt::{PromptAssembly, PromptPreset, assemble_prompt};
@@ -49,6 +51,7 @@ use crate::world_info::{
 };
 
 static KERNEL: OnceLock<AsyncMutex<Option<Arc<AppState>>>> = OnceLock::new();
+static LAST_OPEN_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static GENERATIONS: OnceLock<Mutex<HashMap<String, GenerationSnapshot>>> = OnceLock::new();
 static GENERATION_CANCELS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
@@ -75,6 +78,32 @@ fn kernel_slot() -> &'static AsyncMutex<Option<Arc<AppState>>> {
     KERNEL.get_or_init(|| AsyncMutex::new(None))
 }
 
+fn last_open_error() -> &'static Mutex<Option<String>> {
+    LAST_OPEN_ERROR.get_or_init(|| Mutex::new(None))
+}
+
+fn record_open_result(
+    slot: &mut Option<Arc<AppState>>,
+    result: Result<AppState, String>,
+) -> Result<(), String> {
+    match result {
+        Ok(kernel) => {
+            *slot = Some(Arc::new(kernel));
+            *last_open_error()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            Ok(())
+        }
+        Err(error) => {
+            *slot = None;
+            *last_open_error()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(error.clone());
+            Err(error)
+        }
+    }
+}
+
 fn generation_map() -> &'static Mutex<HashMap<String, GenerationSnapshot>> {
     GENERATIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -93,6 +122,15 @@ fn default_data_root() -> String {
         && !value.trim().is_empty()
     {
         return value;
+    }
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        if let Some(dir) = nsh_core::data_dir() {
+            return dir.to_string_lossy().to_string();
+        }
+        return std::env::temp_dir()
+            .join("tavern-nsh")
+            .to_string_lossy()
+            .to_string();
     }
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -151,11 +189,18 @@ async fn build_kernel(root: PathBuf) -> Result<AppState, String> {
 }
 
 async fn current_kernel() -> Result<Arc<AppState>, String> {
-    kernel_slot()
+    let slot = kernel_slot().lock().await;
+    if let Some(kernel) = slot.clone() {
+        return Ok(kernel);
+    }
+    if let Some(error) = last_open_error()
         .lock()
-        .await
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
-        .ok_or_else(|| "kernel is not open".to_owned())
+    {
+        return Err(error);
+    }
+    Err("kernel is not open".to_owned())
 }
 
 #[derive(Deserialize, Default)]
@@ -168,6 +213,8 @@ struct ProviderProbeRequest {
     base_url: String,
     #[serde(default)]
     api_key: String,
+    #[serde(default)]
+    custom_headers: Vec<CustomHeaderEntry>,
 }
 
 async fn build_config_view(state: &AppState, config: LlmConfig) -> Result<LlmConfigView, String> {
@@ -184,8 +231,7 @@ async fn save_provider_config_impl(
         .ok_or_else(|| "设置数据无效".to_string())?;
     let mut config = state.read_config().await;
     config.provider = normalize_provider(&config.provider)
-        .unwrap_or("custom")
-        .to_string();
+        .unwrap_or_else(|_| "custom".to_string());
     config.api_format = normalize_api_format(&config.api_format)
         .unwrap_or("openai_compat")
         .to_string();
@@ -196,9 +242,9 @@ async fn save_provider_config_impl(
         let raw = value
             .as_str()
             .ok_or_else(|| "provider 需要是字符串".to_string())?;
-        config.provider = normalize_provider(raw)?.to_string();
+        config.provider = normalize_provider(raw)?;
     }
-    let provider = normalize_provider(&config.provider)?.to_string();
+    let provider = normalize_provider(&config.provider)?;
     config.provider = provider.clone();
     if let Some(value) = source.get("api_format") {
         let raw = value
@@ -221,7 +267,8 @@ async fn save_provider_config_impl(
         provider::validate_endpoint_url(&raw)?;
         config.base_url = raw;
     } else {
-        config.base_url = default_provider_base_url(&provider).to_string();
+        config.base_url = default_provider_base_url(&provider);
+        config.api_format = provider_api_format(&provider, &config.api_format)?.to_string();
     }
     if let Some(value) = source.get("model") {
         let model = value
@@ -241,9 +288,8 @@ async fn save_provider_config_impl(
             .ok_or_else(|| "api_key 需要是字符串".to_string())?
             .trim();
         if !api_key.is_empty() {
-            let source_kind = provider_source(&provider)?;
             state
-                .write_secret(source_kind.secret_key(), api_key)
+                .write_secret(&provider_secret_key(&provider), api_key)
                 .await?;
         }
     }
@@ -267,6 +313,12 @@ async fn save_provider_config_impl(
     if let Some(value) = source.get("include_reasoning") {
         config.include_reasoning = parse_optional_bool(value, "include_reasoning")?;
     }
+    if let Some(value) = source.get("custom_headers") {
+        config.custom_headers = parse_custom_headers(value)?;
+    }
+    if let Some(value) = source.get("extra_body") {
+        config.extra_body = parse_extra_body(value)?;
+    }
     if let Some(value) = source.get("prompt_cache_ttl") {
         let ttl = value
             .as_str()
@@ -284,12 +336,11 @@ async fn probe_provider_models(
     let request: ProviderProbeRequest =
         serde_json::from_str(request_json).map_err(|error| format!("连接配置无效：{error}"))?;
     let provider = normalize_provider(&request.provider)?;
-    let source = provider_source(provider)?;
     let api_key = if !request.api_key.trim().is_empty() {
         request.api_key.trim().to_string()
     } else {
         state
-            .read_secret(source.secret_key())
+            .read_secret(&provider_secret_key(&provider))
             .await?
             .unwrap_or_default()
     };
@@ -300,12 +351,26 @@ async fn probe_provider_models(
             return Err("Base URL 不能为空".to_string());
         }
         provider::validate_endpoint_url(url)?;
-        provider::fetch_models("custom", format, url, &api_key).await?
+        provider::fetch_models(
+            "custom",
+            format,
+            url,
+            &api_key,
+            &request.custom_headers,
+        )
+        .await?
     } else {
         if api_key.trim().is_empty() {
-            return Err(format!("{} 的 API Key 未配置", provider_label(provider)));
+            return Err(format!("{} 的 API Key 未配置", provider_label(&provider)));
         }
-        provider::fetch_models(provider, "", provider_status_base_url(provider), &api_key).await?
+        provider::fetch_models(
+            &provider,
+            "",
+            &provider_status_base_url(&provider),
+            &api_key,
+            &request.custom_headers,
+        )
+        .await?
     };
     Ok(provider::extract_model_ids(&body))
 }
@@ -406,9 +471,8 @@ async fn start_generation(
     tail_instruction: Option<String>,
 ) -> Result<String, String> {
     let assembly = assemble_for_history(&state, &config, &character_dto, &history).await;
-    let source = provider_source(&config.provider)?;
     let api_key = state
-        .read_secret(source.secret_key())
+        .read_secret(&provider_secret_key(&config.provider))
         .await?
         .unwrap_or_default();
     let mut wire_messages = assembly.messages;
@@ -570,15 +634,23 @@ impl Tavern {
         }
         copy_dir(&source, &target)?;
         let root = target.to_string_lossy().to_string();
-        let kernel = build_kernel(target).await?;
-        *kernel_slot().lock().await = Some(Arc::new(kernel));
+        let error_root = root.clone();
+        let mut slot = kernel_slot().lock().await;
+        let result = build_kernel(target).await.map_err(|error| {
+            format!("无法打开测试数据目录 {}：{error}", error_root)
+        });
+        record_open_result(&mut slot, result)?;
         Ok(root)
     }
 
     pub async fn open(data_root: String) -> Result<(), String> {
-        let kernel = build_kernel(PathBuf::from(data_root)).await?;
-        *kernel_slot().lock().await = Some(Arc::new(kernel));
-        Ok(())
+        let root = PathBuf::from(data_root);
+        let display = root.display().to_string();
+        let mut slot = kernel_slot().lock().await;
+        let result = build_kernel(root)
+            .await
+            .map_err(|error| format!("无法打开数据目录 {display}：{error}"));
+        record_open_result(&mut slot, result)
     }
 
     pub async fn is_open() -> bool {
@@ -769,6 +841,11 @@ impl Tavern {
         let config = kernel.read_config().await;
         let view = build_config_view(&kernel, config).await?;
         serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    /// Bundled provider catalog from models.dev (providers, endpoints, protocols and model ids).
+    pub async fn provider_catalog() -> Result<String, String> {
+        catalog::provider_catalog_json()
     }
 
     pub async fn save_config(
@@ -1998,6 +2075,12 @@ mod tests {
         assert_eq!(normalize_provider("anthropic").unwrap(), "claude");
         assert_eq!(normalize_provider("google").unwrap(), "gemini");
         assert_eq!(normalize_provider("open-router").unwrap(), "openrouter");
+        assert_eq!(normalize_provider("opencode-go").unwrap(), "opencode-go");
+        assert_eq!(
+            default_provider_base_url("opencode-go"),
+            "https://opencode.ai/inference/go/openai/v1"
+        );
+        assert_eq!(provider_label("opencode-go"), "OpenCode Go");
         assert!(normalize_provider("unknown").is_err());
         assert_eq!(
             normalize_api_format("claude_messages").unwrap(),
@@ -2148,6 +2231,86 @@ mod tests {
         assert_eq!(plain, vec!["a", "b"]);
     }
 
+    #[test]
+    fn bundled_provider_catalog_contains_opencode_go_and_many_providers() {
+        let raw = crate::catalog::provider_catalog_json().expect("provider catalog");
+        let catalog: Value = serde_json::from_str(&raw).expect("catalog json");
+        let providers = catalog["providers"].as_array().expect("providers");
+        assert!(providers.len() > 100);
+        let opencode = providers
+            .iter()
+            .find(|entry| entry["id"] == "opencode-go")
+            .expect("opencode-go provider");
+        assert_eq!(opencode["name"], "OpenCode Go");
+        assert_eq!(
+            opencode["base_url"],
+            "https://opencode.ai/inference/go/openai/v1"
+        );
+        assert_eq!(opencode["api_format"], "openai_compat");
+        assert!(
+            opencode["models"]
+                .as_array()
+                .is_some_and(|models| !models.is_empty())
+        );
+
+        let mut config = LlmConfig::default();
+        config.provider = "opencode-go".to_string();
+        config.model = "kimi-k3.1-pro".to_string();
+        let request =
+            crate::provider::build_wire_request(&config, "sk-go", &[json!({"role":"user","content":"hi"})])
+                .expect("wire request");
+        assert_eq!(
+            request.url,
+            "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        );
+        assert!(request.headers.iter().any(|(name, value)| {
+            name == "authorization" && value == "Bearer sk-go"
+        }));
+    }
+
+    #[test]
+    fn custom_headers_and_extra_body_apply_to_wire_request() {
+        let mut config = LlmConfig::default();
+        config.provider = "custom".to_string();
+        config.api_format = "openai_compat".to_string();
+        config.base_url = "https://example.test/v1".to_string();
+        config.model = "demo-model".to_string();
+        config.temperature = Some(0.5);
+        config.custom_headers = vec![
+            CustomHeaderEntry {
+                name: "Authorization".to_string(),
+                value: "Bearer custom-token".to_string(),
+            },
+            CustomHeaderEntry {
+                name: "HTTP-Referer".to_string(),
+                value: "https://tavern.test".to_string(),
+            },
+        ];
+        config.extra_body = Some(json!({
+            "thinking": { "type": "enabled" },
+            "temperature": 0.2
+        }));
+        let wire = crate::provider::build_wire_request(
+            &config,
+            "sk-default",
+            &[json!({"role":"user","content":"hi"})],
+        )
+        .expect("wire request");
+        let auth_headers: Vec<&(String, String)> = wire
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+            .collect();
+        assert_eq!(auth_headers.len(), 1);
+        assert_eq!(auth_headers[0].1, "Bearer custom-token");
+        assert!(wire.headers.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("http-referer") && value == "https://tavern.test"
+        }));
+        assert_eq!(wire.body["temperature"], 0.2);
+        assert_eq!(wire.body["thinking"]["type"], "enabled");
+        assert_eq!(wire.body["model"], "demo-model");
+    }
+
     #[tokio::test]
     async fn provider_config_persists_templates_secrets_and_cache_ttl() {
         let root = std::env::temp_dir().join(format!("tavern-nsh-provider-{}", next_id()));
@@ -2162,6 +2325,11 @@ mod tests {
                 "top_k": "40",
                 "reasoning_effort": "high",
                 "include_reasoning": true,
+                "custom_headers": [
+                    {"name": "X-Tenant", "value": "tenant-42"},
+                    {"name": "HTTP-Referer", "value": "https://tavern.test"}
+                ],
+                "extra_body": {"thinking": {"type": "enabled"}},
                 "prompt_cache_ttl": "1h"
             }"#,
         )
@@ -2173,11 +2341,22 @@ mod tests {
         assert_eq!(view.reasoning_effort.as_deref(), Some("high"));
         assert_eq!(view.include_reasoning, Some(true));
         assert_eq!(view.prompt_cache_ttl, "1h");
+        assert_eq!(view.custom_headers.len(), 2);
+        assert_eq!(view.custom_headers[0].name, "X-Tenant");
+        assert_eq!(view.custom_headers[0].value, "tenant-42");
+        assert_eq!(view.extra_body.as_ref().unwrap()["thinking"]["type"], "enabled");
         assert!(view.has_key);
         let stored = kernel.read_secret("claude").await.expect("secret read");
         assert_eq!(stored.as_deref(), Some("sk-ant-test"));
         let config = kernel.read_config().await;
         assert_eq!(config.prompt_cache_ttl, "1h");
+        assert_eq!(config.custom_headers.len(), 2);
+        assert_eq!(config.custom_headers[0].value, "tenant-42");
+        let raw_config = std::fs::read_to_string(kernel.config_path()).expect("config file");
+        assert!(!raw_config.contains("tenant-42"));
+        let raw_secrets = std::fs::read_to_string(kernel.root.join("default-user").join("secrets.json"))
+            .expect("secrets file");
+        assert!(raw_secrets.contains("custom_headers"));
         let error = save_provider_config_impl(
             &kernel,
             r#"{"provider":"custom","model":"m","base_url":"ftp://example.test"}"#,
@@ -2197,6 +2376,20 @@ mod tests {
         .await
         .expect_err("invalid reasoning effort");
         assert!(error.contains("reasoning_effort"));
+        let error = save_provider_config_impl(
+            &kernel,
+            r#"{"provider":"custom","model":"m","base_url":"https://example.test/v1","custom_headers":[{"name":"Bad Header","value":"x"}]}"#,
+        )
+        .await
+        .expect_err("invalid header name");
+        assert!(error.contains("请求头名称无效"));
+        let error = save_provider_config_impl(
+            &kernel,
+            r#"{"provider":"custom","model":"m","base_url":"https://example.test/v1","extra_body":"[]"}"#,
+        )
+        .await
+        .expect_err("invalid extra body");
+        assert!(error.contains("额外请求体需要是 JSON 对象"));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -2306,7 +2499,11 @@ mod tests {
             "provider": "custom",
             "api_format": "openai_compat",
             "base_url": format!("http://{address}/v1"),
-            "api_key": "test-key"
+            "api_key": "test-key",
+            "custom_headers": [
+                {"name": "X-Tenant", "value": "tenant-42"},
+                {"name": "Authorization", "value": "Bearer override"}
+            ]
         })
         .to_string();
         let models = probe_provider_models(&kernel, &request_json)
@@ -2316,7 +2513,9 @@ mod tests {
         let request = server.join().expect("server");
         let lower = request.to_ascii_lowercase();
         assert!(lower.starts_with("get /v1/models"), "{request}");
-        assert!(lower.contains("bearer test-key"), "{request}");
+        assert!(!lower.contains("bearer test-key"), "{request}");
+        assert!(lower.contains("authorization: bearer override"), "{request}");
+        assert!(lower.contains("x-tenant: tenant-42"), "{request}");
         let _ = std::fs::remove_dir_all(root);
     }
 

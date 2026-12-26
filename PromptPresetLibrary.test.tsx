@@ -23,7 +23,7 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   await app.type("id:prompt-layer-content-0", "A 前缀内容");
   await app.press("id:save-prompt-preset");
   await app.waitFor("id:prompt-preset-row-预设 A", { timeout: 15000 });
-  expect(app.shows("id:prompt-preset-edit-预设 A")).toBe(true);
+  expect(app.shows("id:prompt-preset-select-预设 A")).toBe(true);
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("当前预设：预设 A")),
     { timeout: 15000 },
@@ -66,6 +66,7 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   );
   expect(app.texts().some((text) => text.includes("B 前缀内容"))).toBe(false);
 
+  await app.press("id:prompt-preset-more-预设 A");
   await app.press("id:prompt-preset-duplicate-预设 A");
   await app.waitFor("id:prompt-preset-row-预设 A 副本", { timeout: 15000 });
   await app.waitUntil(
@@ -75,6 +76,7 @@ test("prompt presets can be managed as a multi-entry library", async () => {
     { timeout: 15000 },
   );
 
+  await app.press("id:prompt-preset-more-预设 B");
   await app.press("id:prompt-preset-delete-预设 B");
   await app.waitFor("id:prompt-preset-confirm-delete-预设 B", {
     timeout: 15000,
@@ -88,6 +90,7 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   );
   expect(app.shows("id:prompt-preset-row-预设 A 副本")).toBe(true);
 
+  await app.press("id:prompt-preset-more-预设 A 副本");
   await app.press("id:prompt-preset-delete-预设 A 副本");
   await app.waitFor("id:prompt-preset-confirm-delete-预设 A 副本", {
     timeout: 15000,

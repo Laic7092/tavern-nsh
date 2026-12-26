@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, View } from "nsh";
 import {
   bookCharacter,
   bookDraft,
@@ -16,10 +16,12 @@ import {
 import {
   ActionButton,
   Badge,
+  bindIOSHeaderAction,
   ChoiceGroup,
   compact,
   EmptyState,
   Field,
+  nativeIOSHeader,
   NoticeBar,
   SwitchControl,
 } from "../components/ui";
@@ -73,19 +75,9 @@ function EntryEditor(props: {
       testID="book-entry-editor"
       class="gap-4 rounded-2xl border border-primary bg-card p-5"
     >
-      <View class="flex-row items-center justify-between gap-3">
-        <View class="gap-0.5">
-          <Text class="text-base font-semibold text-card-foreground">
-            {props.isNew ? "新增世界书条目" : "编辑世界书条目"}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            保存后会写入角色卡 character_book 并同步关联世界书。
-          </Text>
-        </View>
-        <Badge tone="secondary">
-          <Text class="text-xs">{props.isNew ? "新条目" : "编辑中"}</Text>
-        </Badge>
-      </View>
+      <Text class="text-base font-semibold text-card-foreground">
+        {props.isNew ? "新增世界书条目" : "编辑世界书条目"}
+      </Text>
       <Field
         label="备注"
         testID="book-edit-comment"
@@ -317,6 +309,16 @@ export function CharacterBookEditor() {
     if (editingId() === id) resetEntryEditor();
   }
 
+  effect(() => {
+    if (!nativeIOSHeader() || !bookDraft()) return;
+    return bindIOSHeaderAction({
+      key: "save-character-book",
+      label: bookSaving() ? "保存中…" : "保存世界书",
+      disabled: bookSaving() || !bookDraft(),
+      onPress: () => void saveCharacterBook(),
+    });
+  });
+
   return (
     <View class="flex-1 flex-col bg-background">
       {bookNotice() || bookError() ? (
@@ -337,21 +339,13 @@ export function CharacterBookEditor() {
           }}
         >
           <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <View class="flex-1 gap-1" style={{ minWidth: 200 }}>
-              {compact() ? null : (
-                <Text class="text-2xl font-semibold text-foreground">
-                  {bookCharacter()?.name ?? "角色"} · 角色世界书
-                </Text>
-              )}
-              <Text class="text-xs text-muted-foreground">
-                编辑角色卡内嵌 character_book，并与条目格式兼容的世界书同步。
-              </Text>
-              {bookWorld() ? (
-                <Badge tone="secondary">
-                  <Text class="text-xs">关联世界书：{bookWorld()}</Text>
-                </Badge>
-              ) : null}
-            </View>
+            {bookWorld() ? (
+              <Badge tone="secondary">
+                <Text class="text-xs">关联世界书：{bookWorld()}</Text>
+              </Badge>
+            ) : (
+              <View />
+            )}
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="book-add-entry"
@@ -360,14 +354,16 @@ export function CharacterBookEditor() {
                 disabled={editingNew() || !bookDraft()}
                 onPress={beginCreateEntry}
               />
-              <ActionButton
-                testID="save-character-book"
-                label={bookSaving() ? "保存中…" : "保存世界书"}
-                tone="primary"
-                size="md"
-                disabled={bookSaving() || !bookDraft()}
-                onPress={() => void saveCharacterBook()}
-              />
+              {nativeIOSHeader() ? null : (
+                <ActionButton
+                  testID="save-character-book"
+                  label={bookSaving() ? "保存中…" : "保存世界书"}
+                  tone="primary"
+                  size="md"
+                  disabled={bookSaving() || !bookDraft()}
+                  onPress={() => void saveCharacterBook()}
+                />
+              )}
             </View>
           </View>
 
@@ -377,14 +373,23 @@ export function CharacterBookEditor() {
             </Text>
           ) : bookDraft() ? (
             <View class="gap-4">
-              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+              <View
+                class={
+                  compact()
+                    ? "gap-3 rounded-xl border border-border bg-card p-3.5"
+                    : "gap-4 rounded-2xl border border-border bg-card p-5"
+                }
+              >
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-                    <Text class="text-base font-semibold text-card-foreground">
+                    <Text
+                      class={
+                        compact()
+                          ? "text-sm font-semibold text-card-foreground"
+                          : "text-base font-semibold text-card-foreground"
+                      }
+                    >
                       世界书信息
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      共 {bookDraft()!.entries.length} 条条目
                     </Text>
                   </View>
                   <View class="rounded-full bg-secondary px-2.5 py-1">
@@ -474,6 +479,7 @@ export function CharacterBookEditor() {
                       testID="book-entry-search"
                       value={query()}
                       placeholder="搜索备注、关键词或内容…"
+                      hideLabel={compact()}
                       onChange={(value) => query.set(value)}
                     />
                   </View>
@@ -536,28 +542,16 @@ export function CharacterBookEditor() {
                       testID={`book-entry-${entry().id}`}
                       class="gap-3 rounded-2xl border border-border bg-card p-4"
                     >
-                      <View class="flex-row flex-wrap items-center gap-2">
+                      <View class="gap-1">
                         <Text class="text-sm font-semibold text-card-foreground">
                           {entry().comment || `条目 #${entry().id}`}
                         </Text>
-                        {entry().constant ? (
-                          <Badge tone="secondary">
-                            <Text class="text-xs">常驻</Text>
-                          </Badge>
-                        ) : null}
-                        {entry().selective ? (
-                          <Badge tone="outline">
-                            <Text class="text-xs">选择性</Text>
-                          </Badge>
-                        ) : null}
-                        {!entry().enabled ? (
-                          <Badge tone="outline">
-                            <Text class="text-xs">禁用</Text>
-                          </Badge>
-                        ) : null}
-                        <View class="flex-1" />
                         <Text class="text-xs text-muted-foreground">
-                          {entry().position === 0 ? "角色前" : "角色后"} · 深度 {entry().depth} · 概率 {entry().probability}%
+                          {entry().constant ? "常驻 · " : ""}
+                          {entry().selective ? "选择性 · " : ""}
+                          {!entry().enabled ? "禁用 · " : ""}
+                          {entry().position === 0 ? "角色前" : "角色后"} · 深度{" "}
+                          {entry().depth} · 概率 {entry().probability}%
                         </Text>
                       </View>
                       {entry().keys.length > 0 ? (

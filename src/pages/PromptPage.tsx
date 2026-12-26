@@ -1,9 +1,8 @@
-import { Clipboard, signal, Text, token, View } from "nsh";
-import { TextView } from "nsh/base";
+import { Clipboard, effect, signal, Text, token, View } from "nsh";
+import { MenuItem, TextView } from "nsh/base";
 import {
   activePromptPresetId,
   config,
-  currentChat,
   deletePromptPreset,
   loadPromptPresets,
   importPromptPreset,
@@ -14,7 +13,6 @@ import {
   promptPresetsError,
   promptPresetsLoading,
   savePromptPreset,
-  selected,
   setActivePromptPreset,
 } from "../store";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "../filePicker";
@@ -27,34 +25,18 @@ import type {
 import {
   ActionButton,
   Badge,
+  bindIOSHeaderAction,
   ChoiceGroup,
   CollapsibleCard,
-  compact,
   Field,
+  MENU_ITEM_CLASS,
+  MoreMenu,
+  nativeIOSHeader,
   NoticeBar,
   PageScaffold,
   SectionCard,
   SwitchControl,
 } from "../components/ui";
-
-const CACHE_STAGES: { step: string; title: string; detail: string }[] = [
-  {
-    step: "1",
-    title: "固定前缀",
-    detail: "系统提示词 · 角色设定 · 用户人设 · 固定世界书，每次请求都相同",
-  },
-  {
-    step: "2",
-    title: "对话历史只追加",
-    detail: "聊天消息按时间顺序追加，不改写已有内容",
-  },
-  {
-    step: "3",
-    title: "尾部动态指令",
-    detail: "动态世界书与历史后指令放在最后，不污染稳定前缀",
-  },
-];
-
 
 const LAYER_LABELS: Record<string, string> = {
   system_prompt: "系统提示词",
@@ -112,13 +94,6 @@ function layersFromPreset(preset: PromptPreset | null): PromptLayer[] {
 
 function layerLabel(layer: PromptLayer): string {
   return LAYER_LABELS[layer.id] ?? layer.id;
-}
-
-function layerHint(layer: PromptLayer): string {
-  return (
-    LAYER_HINTS[layer.id] ??
-    "自定义层：可以用 {{char}}、{{user}}、{{lastMessage}} 等宏控制内容。"
-  );
 }
 
 function roleLabel(role: string): string {
@@ -498,10 +473,19 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     return token("muted-foreground");
   };
 
+  effect(() => {
+    if (!nativeIOSHeader() || !layersOpen()) return;
+    return bindIOSHeaderAction({
+      key: "save-prompt-preset",
+      label: presetSaving() ? "保存中…" : "保存预设",
+      disabled: presetSaving(),
+      onPress: () => void savePreset(),
+    });
+  });
+
   return (
     <PageScaffold
       title="提示词预设"
-      description="像管理角色卡一样管理多套提示词模板：导入、复制、切换启用，并按需编辑拼接结构。"
       testID="prompt-panel"
       maxWidth={920}
       hideHeader={props.embedded}
@@ -514,117 +498,70 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         ) : undefined
       }
     >
-      <View
-        testID="prompt-guide"
-        class="gap-3 rounded-2xl border border-border bg-card p-4"
-      >
-        <View class="gap-1">
-          <Text class="text-sm font-semibold text-card-foreground">
-            提示词预设是什么？
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            它决定角色卡、用户人设、世界书和聊天历史按什么顺序、用什么模板拼成一次请求发给模型。切换预设不会修改角色卡、聊天记录或人设。
-          </Text>
-        </View>
-        <View class={compact() ? "gap-2" : "flex-row gap-2"}>
-          <View class="flex-1 gap-0.5 rounded-xl bg-background px-3 py-2">
-            <Text class="text-xs font-medium text-card-foreground">
-              1. 选一个预设
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              使用「内置默认」，或导入 SillyTavern 预设；也可以新建。
-            </Text>
-          </View>
-          <View class="flex-1 gap-0.5 rounded-xl bg-background px-3 py-2">
-            <Text class="text-xs font-medium text-card-foreground">
-              2. 点击「启用」
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              启用的预设会用于后续所有对话；切换只需一次点击。
-            </Text>
-          </View>
-          <View class="flex-1 gap-0.5 rounded-xl bg-background px-3 py-2">
-            <Text class="text-xs font-medium text-card-foreground">
-              3. 需要时再编辑
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              普通使用无需改分层；想定制顺序或模板时展开高级编辑。
-            </Text>
-          </View>
-        </View>
+      <View testID="prompt-guide" class="px-1">
+        <Text class="text-xs text-muted-foreground">
+          预设决定提示词拼接顺序；切换预设不会修改角色卡、聊天记录或人设。
+        </Text>
       </View>
 
       <SectionCard
         title="预设库"
-        description="点击预设可载入编辑，点击「启用」切换当前生效预设；也可以随时切回内置默认分层。"
         action={
           <View class="flex-row flex-wrap items-center gap-2">
             <ActionButton
               testID="prompt-new-preset"
               label="新建预设"
-              tone="outline"
+              tone="primary"
               disabled={presetSaving() || presetImporting()}
               onPress={beginNewPreset}
             />
-            <ActionButton
-              testID="builtin-jailbreak-preset"
-              label="内置破限"
-              tone="outline"
+            <MoreMenu
+              testID="prompt-more"
+              accessibilityLabel="更多预设操作"
               disabled={presetImporting() || presetSaving()}
-              onPress={() => void loadBuiltinJailbreak()}
-            />
-            <ActionButton
-              testID="import-prompt-preset-url"
-              label="从链接导入"
-              tone="outline"
-              disabled={presetImporting() || presetSaving()}
-              onPress={() => void importPresetFromUrl()}
-            />
-            <ActionButton
-              testID="import-prompt-preset"
-              label={presetImporting() ? "导入中…" : "导入 SillyTavern 预设"}
-              tone="outline"
-              disabled={presetImporting() || presetSaving()}
-              onPress={() => void importPreset()}
-            />
+            >
+              <MenuItem
+                testID="builtin-jailbreak-preset"
+                onSelect={() => void loadBuiltinJailbreak()}
+                class={MENU_ITEM_CLASS}
+              >
+                <Text class="text-sm text-card-foreground">内置破限</Text>
+              </MenuItem>
+              <MenuItem
+                testID="import-prompt-preset"
+                onSelect={() => void importPreset()}
+                class={MENU_ITEM_CLASS}
+              >
+                <Text class="text-sm text-card-foreground">导入预设文件</Text>
+              </MenuItem>
+              <MenuItem
+                testID="import-prompt-preset-url"
+                onSelect={() => void importPresetFromUrl()}
+                class={MENU_ITEM_CLASS}
+              >
+                <Text class="text-sm text-card-foreground">从链接导入</Text>
+              </MenuItem>
+            </MoreMenu>
           </View>
         }
       >
-        <View testID="prompt-preset-panel" class="gap-3">
-          <View class="gap-2 rounded-xl border border-border bg-background p-4">
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Badge tone={config().prompt_preset ? "primary" : "secondary"}>
-                <Text class="text-xs">
-                  {config().prompt_preset ? "自定义预设" : "内置默认"}
-                </Text>
-              </Badge>
-              <Text
-                testID="prompt-preset-summary"
-                class="flex-1 text-xs text-muted-foreground"
-                style={{ minWidth: 200 }}
-              >
-                {config().prompt_preset
-                  ? `当前预设：${config().prompt_preset!.name} · ${
-                      config().prompt_preset!.layers?.length ??
-                      presetLayers().length
-                    } 层`
-                  : "当前使用内置默认分层"}
-                {presetLayers().some((layer) => !layer.enabled)
-                  ? ` · 禁用 ${
-                      presetLayers().filter((layer) => !layer.enabled).length
-                    } 层`
-                  : ""}
-              </Text>
-            </View>
-            <Text class="text-xs text-muted-foreground">
-              当前启用：
-              {config().prompt_preset?.name ?? "内置默认分层"}
-              {selectedPresetId() &&
-              selectedPresetId() !== (activePromptPresetId() ?? "")
-                ? " · 正在编辑其他预设，点击「启用」或保存后会切换当前预设"
-                : ""}
-            </Text>
-          </View>
+        <View testID="prompt-preset-panel" class="gap-2.5">
+          <Text
+            testID="prompt-preset-summary"
+            class="px-1 text-xs text-muted-foreground"
+          >
+            {config().prompt_preset
+              ? `当前预设：${config().prompt_preset!.name} · ${
+                  config().prompt_preset!.layers?.length ??
+                  presetLayers().length
+                } 层`
+              : "当前使用内置默认分层"}
+            {presetLayers().some((layer) => !layer.enabled)
+              ? ` · 禁用 ${
+                  presetLayers().filter((layer) => !layer.enabled).length
+                } 层`
+              : ""}
+          </Text>
 
           <NoticeBar
             testID="prompt-preset-library-error"
@@ -632,216 +569,154 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             tone="error"
           />
 
-          <View class="gap-2">
-            <View class="flex-row items-center justify-between gap-2 px-1">
-              <Text class="text-xs font-medium text-muted-foreground">
-                选择预设
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {promptPresets().length} 个自定义预设
-              </Text>
-            </View>
-
-            <View
-              testID="prompt-preset-default-row"
-              class={`flex-row flex-wrap items-center gap-3 rounded-xl border px-3.5 py-3 ${
-                !activePromptPresetId()
-                  ? "border-primary bg-muted"
-                  : "border-border bg-background"
-              }`}
-            >
-              <View class="flex-1 gap-0.5" style={{ minWidth: 180 }}>
-                <View class="flex-row flex-wrap items-center gap-2">
-                  <Text class="text-sm font-medium text-card-foreground">
-                    内置默认
-                  </Text>
-                  <Badge tone="secondary">
-                    <Text class="text-xs">内置</Text>
-                  </Badge>
-                  {!activePromptPresetId() ? (
-                    <Badge tone="primary">
-                      <Text class="text-xs">使用中</Text>
-                    </Badge>
-                  ) : null}
-                </View>
-                <Text class="text-xs text-muted-foreground">
-                  不启用自定义预设，使用内置默认分层
-                </Text>
-              </View>
-              <ActionButton
-                testID="prompt-preset-use-default"
-                label={!activePromptPresetId() ? "使用中" : "切回默认"}
-                tone={!activePromptPresetId() ? "primary" : "outline"}
-                disabled={!activePromptPresetId() || presetSaving()}
-                onPress={() =>
-                  void activateDefaultPreset("已切换到内置默认分层")
-                }
-              />
-            </View>
-
-            {promptPresetsLoading() && promptPresets().length === 0 ? (
-              <Text class="px-1 py-2 text-xs text-muted-foreground">
-                正在读取预设列表…
-              </Text>
-            ) : null}
-
-            {!promptPresetsLoading() && promptPresets().length === 0 ? (
-              <View class="rounded-xl border border-dashed border-border bg-background px-4 py-5">
-                <Text class="text-center text-xs text-muted-foreground">
-                  还没有自定义预设。可以导入 SillyTavern 预设 JSON，或点击「新建预设」从内置默认结构开始。
-                </Text>
-              </View>
-            ) : null}
-
-            <Each of={promptPresets()} key={(preset) => preset.id}>
-              {(preset) => (
-                <View
-                  testID={`prompt-preset-row-${preset().name}`}
-                  class={`gap-3 rounded-xl border px-3.5 py-3 ${
-                    selectedPresetId() === preset().id
-                      ? "border-primary bg-muted"
-                      : "border-border bg-background"
-                  }`}
-                >
-                  <View class="flex-row items-start gap-3">
-                    <View
-                      testID={`prompt-preset-select-${preset().name}`}
-                      role="button"
-                      accessibilityLabel={`编辑预设 ${preset().name}`}
-                      accessibilityState={{
-                        selected: selectedPresetId() === preset().id,
-                      }}
-                      onPress={() => selectPreset(preset())}
-                      class="flex-1 gap-1 active:opacity-80"
-                    >
-                      <View class="flex-row flex-wrap items-center gap-2">
-                        <Text class="text-sm font-medium text-card-foreground">
-                          {preset().name}
-                        </Text>
-                        <Badge
-                          tone={
-                            activePromptPresetId() === preset().id
-                              ? "primary"
-                              : "outline"
-                          }
-                        >
-                          <Text class="text-xs">
-                            {activePromptPresetId() === preset().id
-                              ? "使用中"
-                              : "未启用"}
-                          </Text>
-                        </Badge>
-                        {presetDisabledCount(preset()) > 0 ? (
-                          <Badge tone="secondary">
-                            <Text class="text-xs">
-                              禁用 {presetDisabledCount(preset())} 层
-                            </Text>
-                          </Badge>
-                        ) : null}
-                        {selectedPresetId() === preset().id ? (
-                          <Badge tone="secondary">
-                            <Text class="text-xs">编辑中</Text>
-                          </Badge>
-                        ) : null}
-                      </View>
-                      <Text class="text-xs text-muted-foreground">
-                        {presetLayerCount(preset())} 层
-                        {preset().post_history_instructions
-                          ? " · 含历史后指令"
-                          : ""}
-                      </Text>
-                    </View>
-                  </View>
-                  <View class="flex-row flex-wrap items-center gap-1.5">
-                    <ActionButton
-                      testID={`prompt-preset-use-${preset().name}`}
-                      label={
-                        activePromptPresetId() === preset().id
-                          ? "使用中"
-                          : "启用"
-                      }
-                      tone={
-                        activePromptPresetId() === preset().id
-                          ? "primary"
-                          : "outline"
-                      }
-                      disabled={
-                        activePromptPresetId() === preset().id ||
-                        presetSaving() ||
-                        presetImporting()
-                      }
-                      onPress={() => void activatePreset(preset())}
-                    />
-                    <ActionButton
-                      testID={`prompt-preset-edit-${preset().name}`}
-                      label="编辑"
-                      tone="outline"
-                      disabled={presetSaving() || presetImporting()}
-                      onPress={() => selectPreset(preset())}
-                    />
-                    <ActionButton
-                      testID={`prompt-preset-duplicate-${preset().name}`}
-                      label="复制"
-                      tone="outline"
-                      disabled={presetSaving() || presetImporting()}
-                      onPress={() => void duplicatePreset(preset())}
-                    />
-                    <ActionButton
-                      testID={`prompt-preset-delete-${preset().name}`}
-                      label="删除"
-                      tone="ghost"
-                      disabled={presetSaving() || presetImporting()}
-                      onPress={() => confirmDeletePresetId.set(preset().id)}
-                    />
-                  </View>
-                  {confirmDeletePresetId() === preset().id ? (
-                    <View class="gap-2 rounded-xl border border-destructive bg-card p-2.5">
-                      <Text class="text-xs text-muted-foreground">
-                        删除预设「{preset().name}」后无法恢复
-                        {activePromptPresetId() === preset().id
-                          ? "，当前将回退到内置默认分层"
-                          : ""}
-                        。
-                      </Text>
-                      <View class="flex-row flex-wrap justify-end gap-2">
-                        <ActionButton
-                          testID={`prompt-preset-confirm-delete-${preset().name}`}
-                          label="确认删除"
-                          tone="destructive"
-                          disabled={presetSaving() || presetImporting()}
-                          onPress={() => void deletePreset(preset())}
-                        />
-                        <ActionButton
-                          testID={`prompt-preset-cancel-delete-${preset().name}`}
-                          label="取消"
-                          tone="outline"
-                          onPress={() => confirmDeletePresetId.set("")}
-                        />
-                      </View>
-                    </View>
-                  ) : null}
-                </View>
-              )}
-            </Each>
+          <View
+            testID="prompt-preset-default-row"
+            class={`flex-row items-center gap-3 rounded-xl border px-3 py-2.5 ${
+              !activePromptPresetId()
+                ? "border-primary bg-muted"
+                : "border-border bg-background"
+            }`}
+          >
+            <Text class="flex-1 text-sm font-medium text-card-foreground">
+              内置默认
+            </Text>
+            <ActionButton
+              testID="prompt-preset-use-default"
+              label={!activePromptPresetId() ? "使用中" : "切回默认"}
+              tone={!activePromptPresetId() ? "primary" : "outline"}
+              disabled={!activePromptPresetId() || presetSaving()}
+              onPress={() =>
+                void activateDefaultPreset("已切换到内置默认分层")
+              }
+            />
           </View>
+
+          {promptPresetsLoading() && promptPresets().length === 0 ? (
+            <Text class="px-1 py-2 text-xs text-muted-foreground">
+              正在读取预设列表…
+            </Text>
+          ) : null}
+
+          {!promptPresetsLoading() && promptPresets().length === 0 ? (
+            <View class="rounded-xl border border-dashed border-border bg-background px-4 py-5">
+              <Text class="text-center text-xs text-muted-foreground">
+                还没有自定义预设，可从右上角导入或新建。
+              </Text>
+            </View>
+          ) : null}
+
+          <Each of={promptPresets()} key={(preset) => preset.id}>
+            {(preset) => (
+              <View
+                testID={`prompt-preset-row-${preset().name}`}
+                class={`gap-2.5 rounded-xl border px-3 py-2.5 ${
+                  selectedPresetId() === preset().id
+                    ? "border-primary bg-muted"
+                    : "border-border bg-background"
+                }`}
+              >
+                <View class="flex-row items-center gap-2">
+                  <View
+                    testID={`prompt-preset-select-${preset().name}`}
+                    role="button"
+                    accessibilityLabel={`编辑预设 ${preset().name}`}
+                    accessibilityState={{
+                      selected: selectedPresetId() === preset().id,
+                    }}
+                    onPress={() => selectPreset(preset())}
+                    class="flex-1 gap-0.5 active:opacity-80"
+                  >
+                    <Text class="text-sm font-medium text-card-foreground">
+                      {preset().name}
+                    </Text>
+                    <Text class="text-xs text-muted-foreground">
+                      {presetLayerCount(preset())} 层
+                      {presetDisabledCount(preset()) > 0
+                        ? ` · 禁用 ${presetDisabledCount(preset())} 层`
+                        : ""}
+                      {preset().post_history_instructions
+                        ? " · 含历史后指令"
+                        : ""}
+                    </Text>
+                  </View>
+                  <ActionButton
+                    testID={`prompt-preset-use-${preset().name}`}
+                    label={
+                      activePromptPresetId() === preset().id
+                        ? "使用中"
+                        : "启用"
+                    }
+                    tone={
+                      activePromptPresetId() === preset().id
+                        ? "primary"
+                        : "outline"
+                    }
+                    disabled={
+                      activePromptPresetId() === preset().id ||
+                      presetSaving() ||
+                      presetImporting()
+                    }
+                    onPress={() => void activatePreset(preset())}
+                  />
+                  <MoreMenu
+                    testID={`prompt-preset-more-${preset().name}`}
+                    accessibilityLabel={`更多预设操作 ${preset().name}`}
+                    disabled={presetSaving() || presetImporting()}
+                  >
+                    <MenuItem
+                      testID={`prompt-preset-duplicate-${preset().name}`}
+                      onSelect={() => void duplicatePreset(preset())}
+                      class={MENU_ITEM_CLASS}
+                    >
+                      <Text class="text-sm text-card-foreground">复制</Text>
+                    </MenuItem>
+                    <MenuItem
+                      testID={`prompt-preset-delete-${preset().name}`}
+                      destructive
+                      onSelect={() => confirmDeletePresetId.set(preset().id)}
+                      class={`${MENU_ITEM_CLASS} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}
+                    >
+                      <Text class="text-sm text-destructive">删除</Text>
+                    </MenuItem>
+                  </MoreMenu>
+                </View>
+                {confirmDeletePresetId() === preset().id ? (
+                  <View class="gap-2 rounded-xl border border-destructive bg-card p-2.5">
+                    <Text class="text-xs text-muted-foreground">
+                      删除预设「{preset().name}」后无法恢复
+                      {activePromptPresetId() === preset().id
+                        ? "，当前将回退到内置默认分层"
+                        : ""}
+                      。
+                    </Text>
+                    <View class="flex-row flex-wrap justify-end gap-2">
+                      <ActionButton
+                        testID={`prompt-preset-confirm-delete-${preset().name}`}
+                        label="确认删除"
+                        tone="destructive"
+                        disabled={presetSaving() || presetImporting()}
+                        onPress={() => void deletePreset(preset())}
+                      />
+                      <ActionButton
+                        testID={`prompt-preset-cancel-delete-${preset().name}`}
+                        label="取消"
+                        tone="outline"
+                        onPress={() => confirmDeletePresetId.set("")}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            )}
+          </Each>
         </View>
       </SectionCard>
 
       <CollapsibleCard
-        title="编辑预设结构"
-        description="类似 SillyTavern 的 Prompt Manager：调整各段提示词的顺序、启停、角色与模板。普通使用无需展开。"
+        title="编辑预设"
         toggleTestID="toggle-prompt-layers"
         openSignal={layersOpen}
-        advanced
       >
-        <View class="gap-1 rounded-xl border border-border bg-background p-3.5">
-          <Text class="text-xs font-medium text-card-foreground">
-            你正在编辑：{presetName() || "自定义预设"}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            留空的内容层会使用角色卡或内置默认；名字可在这里修改。修改完成后点击底部「保存预设」。
-          </Text>
-        </View>
         <Field
           label="预设名称"
           testID="prompt-preset-name"
@@ -852,64 +727,38 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         <View class="flex-row flex-wrap items-center gap-2">
           <ActionButton
             testID="prompt-add-prefix-layer"
-            label="新增固定层（每次请求相同）"
+            label="新增固定层"
             tone="outline"
             onPress={() => addLayer("prefix")}
           />
           <ActionButton
             testID="prompt-add-tail-layer"
-            label="新增尾部层（最后追加）"
+            label="新增尾部层"
             tone="outline"
             onPress={() => addLayer("tail")}
           />
         </View>
         <View class="gap-2">
-          <View class="gap-0.5">
-            <Text class="text-xs font-medium text-muted-foreground">
-              发送顺序（从上到下）
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              点一行右侧的「编辑」可修改模板与角色；「停用」会让该层不参与拼接。
-            </Text>
-          </View>
+          <Text class="text-xs font-medium text-muted-foreground">
+            发送顺序
+          </Text>
           <Each of={presetLayers()} key={(layer) => layer.id}>
             {(layer, index) => (
               <View
                 testID={`prompt-layer-${index()}`}
-                class="gap-3 rounded-xl border border-border bg-background p-3.5"
+                class="gap-2.5 rounded-xl border border-border bg-background px-3 py-2.5"
               >
-                <View class="flex-row flex-wrap items-start justify-between gap-2">
-                  <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-                    <View class="flex-row flex-wrap items-center gap-2">
-                      <Text class="text-sm font-medium text-card-foreground">
-                        {index() + 1}. {layerLabel(layer())}
-                      </Text>
-                      <Text class="text-xs text-muted-foreground">
-                        {layer().id}
-                      </Text>
-                      <Badge
-                        tone={
-                          layer().section === "tail" ? "secondary" : "outline"
-                        }
-                      >
-                        <Text class="text-xs">
-                          {sectionLabel(layer().section)}
-                        </Text>
-                      </Badge>
-                      <Badge tone="outline">
-                        <Text class="text-xs">{roleLabel(layer().role)}</Text>
-                      </Badge>
-                      <Badge tone={layer().enabled ? "primary" : "outline"}>
-                        <Text class="text-xs">
-                          {layer().enabled ? "启用" : "禁用"}
-                        </Text>
-                      </Badge>
-                    </View>
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="flex-1 gap-0.5" style={{ minWidth: 160 }}>
+                    <Text class="text-sm font-medium text-card-foreground">
+                      {index() + 1}. {layerLabel(layer())}
+                    </Text>
                     <Text class="text-xs text-muted-foreground">
-                      {layerHint(layer())}
+                      {sectionLabel(layer().section)} · {roleLabel(layer().role)}
+                      {layer().enabled ? "" : " · 已停用"}
                     </Text>
                   </View>
-                  <View class="flex-row flex-wrap items-center gap-1.5">
+                  <View class="flex-row items-center gap-2">
                     <SwitchControl
                       testID={`prompt-layer-toggle-${index()}`}
                       checked={layer().enabled}
@@ -987,7 +836,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                       />
                     </View>
                     <Field
-                      label="自定义内容（留空使用角色卡或内置默认）"
+                      label="自定义内容"
                       testID={`prompt-layer-content-${index()}`}
                       value={layer().content ?? ""}
                       placeholder="例如：{{description}}"
@@ -1004,16 +853,15 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           </Each>
         </View>
         <Field
-          label="历史后指令覆盖（尾部层）"
+          label="历史后指令"
           testID="prompt-post-history"
           value={postHistory()}
-          placeholder="留空使用角色卡的历史后指令"
-          hint="最后追加的强制指令，用于越狱或强调输出要求"
+          placeholder="留空使用角色卡设置"
           multiline
           minHeight={72}
           onChange={(value) => postHistory.set(value)}
         />
-        <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+        <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           <View class="flex-row flex-wrap items-center gap-2">
             <ActionButton
               testID="reload-prompt-preset"
@@ -1029,22 +877,21 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
-            <ActionButton
-              testID="save-prompt-preset"
-              label={presetSaving() ? "保存中…" : "保存预设"}
-              tone="primary"
-              disabled={presetSaving()}
-              onPress={() => void savePreset()}
-            />
+            {nativeIOSHeader() ? null : (
+              <ActionButton
+                testID="save-prompt-preset"
+                label={presetSaving() ? "保存中…" : "保存预设"}
+                tone="primary"
+                disabled={presetSaving()}
+                onPress={() => void savePreset()}
+              />
+            )}
           </View>
         </View>
       </CollapsibleCard>
 
       <CollapsibleCard
-        title="预览实际发送内容"
-        description={`查看最终发给模型的消息列表与分段${
-          selected() ? ` · ${selected()!.name}` : ""
-        }${currentChat() ? ` · ${currentChat()!.file_name}` : ""}`}
+        title="预览"
         toggleTestID="toggle-prompt-preview"
       >
         <View class="flex-row flex-wrap items-center gap-2">
@@ -1079,7 +926,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           <View testID="prompt-preview-panel" class="gap-3">
             <View
               testID="prompt-preview-summary"
-              class="gap-2 rounded-xl border border-border bg-background p-4"
+              class="gap-2 rounded-xl border border-border bg-background p-3.5"
             >
               <View class="flex-row flex-wrap items-center gap-2">
                 <Badge tone="primary">
@@ -1101,12 +948,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 prefix hash: {preview()!.prefix_hash}
               </Text>
               <Text class="text-xs text-muted-foreground">
-                世界书模式：{preview()!.world_info.mode} · 常驻{" "}
+                世界书：常驻{" "}
                 {preview()!.world_info.static_entries.length} · 动态{" "}
                 {preview()!.world_info.dynamic_entries.length} · 未激活{" "}
                 {preview()!.world_info.inactive_entries.length}
                 {preview()!.world_info_settings.budget_chars !== null
-                  ? ` · 世界书预算 ${preview()!.world_info_settings.budget_chars} 字符`
+                  ? ` · 预算 ${preview()!.world_info_settings.budget_chars} 字符`
                   : ""}
               </Text>
               {preview()!.world_info.static_entries.length > 0 ||
@@ -1160,7 +1007,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               {(message, index) => (
                 <View
                   testID={`prompt-preview-message-${index()}`}
-                  class="gap-2 rounded-xl border border-border bg-background p-4"
+                  class="gap-2 rounded-xl border border-border bg-background p-3.5"
                 >
                   <View class="flex-row flex-wrap items-center gap-2">
                     <View
@@ -1200,42 +1047,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         ) : (
           <View class="rounded-xl border border-dashed border-border bg-background px-4 py-6">
             <Text class="text-center text-xs text-muted-foreground">
-              点击「生成预览」查看实际发给模型的消息；修改角色、世界书或预设后可刷新。
+              点击「生成预览」查看实际发送内容
             </Text>
           </View>
         )}
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="高级：前缀缓存与诊断"
-        description="用于排查提示词缓存命中：固定前缀按顺序装配，运行时变量不进入稳定前缀。"
-        toggleTestID="toggle-prompt-cache"
-        advanced
-      >
-        <View class={compact() ? "gap-2" : "flex-row gap-3"}>
-          <Each of={CACHE_STAGES} key="index">
-            {(stage) => (
-              <View class="flex-1 gap-2 rounded-xl border border-border bg-background p-4">
-                <View class="flex-row items-center gap-2">
-                  <View class="h-6 w-6 items-center justify-center rounded-full bg-primary">
-                    <Text
-                      class="text-xs font-semibold"
-                      style={{ color: token("primary-foreground") }}
-                    >
-                      {stage().step}
-                    </Text>
-                  </View>
-                  <Text class="text-sm font-semibold text-card-foreground">
-                    {stage().title}
-                  </Text>
-                </View>
-                <Text class="text-xs text-muted-foreground">
-                  {stage().detail}
-                </Text>
-              </View>
-            )}
-          </Each>
-        </View>
       </CollapsibleCard>
     </PageScaffold>
   );

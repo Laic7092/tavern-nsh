@@ -5,8 +5,9 @@ use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 
 use crate::config::{
-    LlmConfig, ProviderSource, default_provider_base_url, normalize_api_format,
-    normalize_cache_ttl, normalize_provider, provider_source, provider_status_base_url,
+    CustomHeaderEntry, LlmConfig, ProviderSource, default_provider_base_url,
+    normalize_cache_ttl, normalize_provider, provider_api_format, provider_source,
+    provider_status_base_url, validate_custom_header,
 };
 
 pub(crate) fn validate_endpoint_url(base_url: &str) -> Result<(), String> {
@@ -172,24 +173,55 @@ pub struct ProviderRequest {
     pub body: Value,
 }
 
-fn format_for(config: &LlmConfig) -> Result<&'static str, String> {
-    let provider = normalize_provider(&config.provider)?;
-    let format = match provider {
-        "custom" => normalize_api_format(&config.api_format)?,
-        "claude" => "claude_messages",
-        "gemini" => "gemini_generate_content",
-        _ => "openai_compat",
+fn apply_custom_headers(
+    headers: &mut Vec<(String, String)>,
+    custom: &[CustomHeaderEntry],
+) -> Result<(), String> {
+    for entry in custom {
+        let (name, value) = validate_custom_header(entry)?;
+        if let Some(existing) = headers
+            .iter_mut()
+            .find(|(current, _)| current.eq_ignore_ascii_case(&name))
+        {
+            existing.0 = name;
+            existing.1 = value;
+        } else {
+            headers.push((name, value));
+        }
+    }
+    Ok(())
+}
+
+fn apply_extra_body(body: &mut Value, extra: Option<&Value>) -> Result<(), String> {
+    let Some(extra) = extra else {
+        return Ok(());
     };
-    Ok(format)
+    if extra.is_null() {
+        return Ok(());
+    }
+    let extra_map = extra
+        .as_object()
+        .ok_or_else(|| "额外请求体需要是 JSON 对象".to_string())?;
+    let body_map = body
+        .as_object_mut()
+        .ok_or_else(|| "请求体不是 JSON 对象".to_string())?;
+    for (key, value) in extra_map {
+        body_map.insert(key.clone(), value.clone());
+    }
+    Ok(())
+}
+
+fn format_for(config: &LlmConfig) -> Result<&'static str, String> {
+    provider_api_format(&config.provider, &config.api_format)
 }
 
 fn effective_base_url(config: &LlmConfig) -> Result<String, String> {
     let provider = normalize_provider(&config.provider)?;
     let base = config.base_url.trim();
     let base = if base.is_empty() && provider != "custom" {
-        default_provider_base_url(provider)
+        default_provider_base_url(&provider)
     } else {
-        base
+        base.to_string()
     };
     if base.is_empty() {
         return Err("Base URL 不能为空".to_string());
@@ -413,8 +445,6 @@ pub fn build_wire_request(
     api_key: &str,
     messages: &[Value],
 ) -> Result<ProviderRequest, String> {
-    let provider = normalize_provider(&config.provider)?;
-    let source = provider_source(provider)?;
     let format = format_for(config)?;
     let base = effective_base_url(config)?;
     let model = config.model.trim();
@@ -425,7 +455,7 @@ pub fn build_wire_request(
         ("content-type".to_string(), "application/json".to_string()),
         ("accept".to_string(), "text/event-stream".to_string()),
     ];
-    let (url, include_path, endpoint_path, body) = match format {
+    let (url, include_path, endpoint_path, mut body) = match format {
         "openai_compat" => {
             if !api_key.trim().is_empty() {
                 headers.push((
@@ -486,7 +516,8 @@ pub fn build_wire_request(
         }
         other => return Err(format!("不支持的 API 格式：{other}")),
     };
-    let _ = source;
+    apply_extra_body(&mut body, config.extra_body.as_ref())?;
+    apply_custom_headers(&mut headers, &config.custom_headers)?;
     Ok(ProviderRequest {
         include_path,
         endpoint_path,
@@ -709,12 +740,13 @@ pub async fn fetch_models(
     api_format: &str,
     base_url: &str,
     api_key: &str,
+    custom_headers: &[CustomHeaderEntry],
 ) -> Result<Value, String> {
     let provider = normalize_provider(provider)?;
     let source: ProviderSource = if provider == "custom" {
         crate::config::api_format_model_list_source(api_format)?
     } else {
-        provider_source(provider)?
+        provider_source(&provider)?
     };
     let base = {
         let trimmed = base_url.trim().trim_end_matches('/');
@@ -722,9 +754,9 @@ pub async fn fetch_models(
             if provider == "custom" {
                 return Err("Base URL 不能为空".to_string());
             }
-            provider_status_base_url(provider)
+            provider_status_base_url(&provider)
         } else {
-            trimmed
+            trimmed.to_string()
         }
     };
     if !base.starts_with("http://") && !base.starts_with("https://") {
@@ -736,7 +768,8 @@ pub async fn fetch_models(
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|error| error.to_string())?;
-    let mut request = match source {
+    let mut headers: Vec<(String, String)> = vec![("accept".to_string(), "application/json".to_string())];
+    let url = match source {
         ProviderSource::Makersuite => {
             let mut url_base = base.to_string();
             if !url_base.contains("/v1beta") {
@@ -747,26 +780,30 @@ pub async fn fetch_models(
                 url.push_str("?key=");
                 url.push_str(&urlencoding(api_key.trim()));
             }
-            client.get(url)
+            url
         }
         ProviderSource::Claude => {
-            let mut builder = client
-                .get(format!("{base}/models"))
-                .header("anthropic-version", "2023-06-01");
+            headers.push(("anthropic-version".to_string(), "2023-06-01".to_string()));
             if !api_key.trim().is_empty() {
-                builder = builder.header("x-api-key", api_key.trim());
+                headers.push(("x-api-key".to_string(), api_key.trim().to_string()));
             }
-            builder
+            format!("{base}/models")
         }
         _ => {
-            let mut builder = client.get(format!("{base}/models"));
             if !api_key.trim().is_empty() {
-                builder = builder.header("authorization", format!("Bearer {}", api_key.trim()));
+                headers.push((
+                    "authorization".to_string(),
+                    format!("Bearer {}", api_key.trim()),
+                ));
             }
-            builder
+            format!("{base}/models")
         }
     };
-    request = request.header("accept", "application/json");
+    apply_custom_headers(&mut headers, custom_headers)?;
+    let mut request = client.get(url);
+    for (name, value) in &headers {
+        request = request.header(name, value);
+    }
     let response = request.send().await.map_err(|error| error.to_string())?;
     let status = response.status();
     let bytes = response.bytes().await.map_err(|error| error.to_string())?;

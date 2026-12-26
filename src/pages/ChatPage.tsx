@@ -170,6 +170,14 @@ function ConversationContext(props: {
   compactMode?: boolean;
 }) {
   const insets = safeAreaInsets();
+  const contextUsage = computed(() => {
+    const stats = contextStats();
+    if (!stats) {
+      const chat = currentChat();
+      return chat ? `消息 ${chat.messages.length} 条` : "";
+    }
+    return `上下文 ≈ ${stats.token_estimate} / ${stats.context_window} tokens · ${stats.message_count} 条消息`;
+  });
   const promptOpen = signal(false);
   const promptDetail = signal<PromptPreviewDetail | null>(null);
   const promptError = signal("");
@@ -288,9 +296,6 @@ function ConversationContext(props: {
             <Text class="text-xs text-muted-foreground">
               当前启用预设：
               {config().prompt_preset?.name ?? "内置默认分层"}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              查看模型实际收到的消息与稳定前缀。
             </Text>
             <NoticeBar
               testID="prompt-preview-error"
@@ -447,6 +452,26 @@ function ConversationContext(props: {
             </View>
           </View>
 
+          <View
+            testID="context-usage-panel"
+            class="gap-2 rounded-xl border border-border bg-background p-3"
+          >
+            <Text class="text-xs font-semibold text-card-foreground">
+              上下文
+            </Text>
+            <Text
+              testID="context-usage"
+              class="text-xs text-muted-foreground"
+            >
+              {contextUsage()}
+            </Text>
+            {contextStats()?.over_budget ? (
+              <Text testID="context-warning" class="text-xs text-destructive">
+                {`超出预算，将截断 ${contextStats()!.trimmed_messages} 条较早历史`}
+              </Text>
+            ) : null}
+          </View>
+
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
             <View class="flex-row items-center justify-between gap-2">
               <Text class="text-xs font-semibold text-card-foreground">
@@ -525,18 +550,12 @@ function ConversationContext(props: {
                   }}
                 />
               </View>
-              <Text class="text-xs text-muted-foreground">
-                续写/代写/旁白推进也可在桌面端输入框上方直接使用。
-              </Text>
             </View>
           ) : null}
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
             <Text class="text-xs font-semibold text-card-foreground">
               正则规则
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              在用户输入与 AI 回复写入前执行查找替换。
             </Text>
             <ActionButton
               testID="context-open-regex"
@@ -728,21 +747,6 @@ export function ChatPage() {
       ).length,
   );
 
-  const contextUsageText = computed(() => {
-    const stats = contextStats();
-    if (!stats) {
-      const chat = currentChat();
-      return chat ? `消息 ${chat.messages.length} 条` : "";
-    }
-    return `上下文 ≈ ${stats.token_estimate} / ${stats.context_window} tokens · ${stats.message_count} 条消息`;
-  });
-
-  const contextUsagePercent = computed(() => {
-    const stats = contextStats();
-    if (!stats || !stats.context_window) return 0;
-    return Math.min(100, Math.round(stats.context_ratio * 100));
-  });
-
   const actionMessage = computed(() => {
     const index = messageMenu();
     const chat = currentChat();
@@ -753,14 +757,6 @@ export function ChatPage() {
       isLast: index === chat.messages.length - 1,
     };
   });
-
-  keymap.bind(
-    "mod+enter",
-    () => {
-      submitDraft();
-    },
-    { when: "always" },
-  );
 
   effect(() => {
     currentChat()?.file_name;
@@ -2112,94 +2108,6 @@ export function ChatPage() {
                     message={chatError()}
                     tone="error"
                   />
-                  {!compact() ||
-                  contextStats()?.over_budget ||
-                  nonVisibleMessageCount() > 0 ? (
-                    <View class="flex-row flex-wrap items-center justify-between gap-2">
-                      <View class="flex-1 flex-row flex-wrap items-center gap-2">
-                        {!compact() ? (
-                          <>
-                            <Text
-                              testID="context-usage"
-                              class="text-xs text-muted-foreground"
-                            >
-                              {contextUsageText()}
-                            </Text>
-                            {contextUsagePercent() > 0 &&
-                            contextUsagePercent() < 70 &&
-                            !contextStats()?.over_budget ? (
-                              <View class="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
-                                <View
-                                  class="h-full rounded-full bg-primary"
-                                  style={{
-                                    width: `${contextUsagePercent()}%`,
-                                  }}
-                                />
-                              </View>
-                            ) : null}
-                          </>
-                        ) : null}
-                        {contextStats()?.over_budget ? (
-                          <View class="rounded-full border border-destructive px-2 py-0.5">
-                            <Text
-                              testID="context-warning"
-                              class="text-xs text-destructive"
-                            >
-                              {`超出预算，将截断 ${contextStats()!.trimmed_messages} 条较早历史`}
-                            </Text>
-                          </View>
-                        ) : null}
-                        {nonVisibleMessageCount() > 0 ? (
-                          <ActionButton
-                            testID="toggle-hidden-messages"
-                            hitSlop={8}
-                            label={
-                              showHiddenMessages()
-                                ? `收起隐藏消息 (${nonVisibleMessageCount()})`
-                                : `显示隐藏消息 (${nonVisibleMessageCount()})`
-                            }
-                            tone="ghost"
-                            class="h-6 px-1.5"
-                            onPress={() =>
-                              showHiddenMessages.set(!showHiddenMessages())
-                            }
-                          />
-                        ) : null}
-                      </View>
-                    </View>
-                  ) : null}
-                  {compact() ? null : (
-                    <View
-                      testID="chat-quick-actions"
-                      class="flex-row flex-wrap items-center gap-1.5"
-                    >
-                      <ActionButton
-                        testID="continue-button"
-                        label="续写"
-                        tone="outline"
-                        disabled={
-                          sending() ||
-                          !currentChat() ||
-                          (currentChat()?.messages.length ?? 0) === 0
-                        }
-                        onPress={() => runQuickAction("continue")}
-                      />
-                      <ActionButton
-                        testID="impersonate-button"
-                        label="代写"
-                        tone="outline"
-                        disabled={sending() || !currentChat()}
-                        onPress={() => runQuickAction("impersonate")}
-                      />
-                      <ActionButton
-                        testID="nudge-button"
-                        label="旁白推进"
-                        tone="outline"
-                        disabled={sending() || !currentChat()}
-                        onPress={() => runQuickAction("nudge")}
-                      />
-                    </View>
-                  )}
                   <View class="flex-row items-end gap-2">
                     <Menu
                       placement="top"
@@ -2321,7 +2229,7 @@ export function ChatPage() {
                   </View>
                   {compact() ? null : (
                     <Text class="text-right text-xs text-muted-foreground">
-                      Enter 发送 · Shift+Enter 换行 · ⌘↩ 发送
+                      Enter 发送 · Shift+Enter 换行
                     </Text>
                   )}
                 </View>
@@ -2358,6 +2266,7 @@ export function ChatPage() {
       {nativeSplit() ? (
         <SplitView
           testID="chat-split"
+          class="flex-1"
           sidebarWidth={{
             min: 240,
             ideal: medium() ? 272 : 304,

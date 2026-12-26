@@ -21,6 +21,7 @@ import {
   DesktopNavHeader,
   EmptyState,
   Field,
+  nativeIOSHeader,
   medium,
   nativeSplit,
   NoticeBar,
@@ -200,17 +201,17 @@ export function RegexPage() {
           : { width: compact() ? "100%" : medium() ? 264 : 296 }
       }
     >
-      {nativeSplit() ? null : (
-        <View class="flex-row items-center justify-between gap-3 border-b border-border px-4 py-4">
-        <View class="flex-1 gap-0.5">
-          <Text class="text-lg font-semibold text-card-foreground">
-            正则脚本
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            共 {regexScripts().length} 条，发送与接收时生效
-          </Text>
-        </View>
-          {compact() ? null : newButton()}
+      {nativeSplit() || compact() ? null : (
+        <View class="flex-row items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <View class="flex-1 gap-0.5">
+            <Text class="text-base font-semibold text-card-foreground">
+              正则脚本
+            </Text>
+            <Text class="text-xs text-muted-foreground">
+              共 {regexScripts().length} 条
+            </Text>
+          </View>
+          {newButton()}
         </View>
       )}
       <List
@@ -286,22 +287,7 @@ export function RegexPage() {
         }}
       >
         <View class="flex-row flex-wrap items-center justify-between gap-3">
-          <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-            {compact() ? (
-              <Text class="text-xs text-muted-foreground">
-                用户输入在发送前替换；AI 回复在写入聊天前替换。支持 $1 捕获组。
-              </Text>
-            ) : (
-              <>
-                <Text class="text-2xl font-semibold text-foreground">
-                  {selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  用户输入在发送前替换；AI 回复在写入聊天前替换。支持 $1 捕获组。
-                </Text>
-              </>
-            )}
-          </View>
+          <View class="flex-1" />
           <View class="flex-row flex-wrap items-center gap-2">
             {selectedId() ? (
               confirmDelete() ? (
@@ -325,17 +311,25 @@ export function RegexPage() {
                 />
               )
             ) : null}
-            <ActionButton
-              testID="regex-save"
-              label="保存脚本"
-              tone="primary"
-              size="md"
-              onPress={() => void save()}
-            />
+            {nativeIOSHeader() ? null : (
+              <ActionButton
+                testID="regex-save"
+                label="保存脚本"
+                tone="primary"
+                size="md"
+                onPress={() => void save()}
+              />
+            )}
           </View>
         </View>
 
-              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+              <View
+                class={
+                  compact()
+                    ? "gap-3 rounded-xl border border-border bg-card p-3.5"
+                    : "gap-4 rounded-2xl border border-border bg-card p-5"
+                }
+              >
                 <Field
                   label="名称"
                   testID="regex-name"
@@ -399,13 +393,22 @@ export function RegexPage() {
                 />
               </View>
 
-              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+              <View
+                class={
+                  compact()
+                    ? "gap-3 rounded-xl border border-border bg-card p-3.5"
+                    : "gap-4 rounded-2xl border border-border bg-card p-5"
+                }
+              >
                 <View class="gap-1">
-                  <Text class="text-base font-semibold text-card-foreground">
+                  <Text
+                    class={
+                      compact()
+                        ? "text-sm font-semibold text-card-foreground"
+                        : "text-base font-semibold text-card-foreground"
+                    }
+                  >
                     测试预览
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    使用当前编辑中的脚本对文本执行替换，不会保存修改。
                   </Text>
                 </View>
                 <Field
@@ -427,9 +430,6 @@ export function RegexPage() {
                     disabled={previewBusy()}
                     onPress={() => void runPreview()}
                   />
-                  <Text class="text-xs text-muted-foreground">
-                    表达式与标志无效时会提示错误。
-                  </Text>
                 </View>
                 {previewError() ? (
                   <NoticeBar
@@ -467,6 +467,7 @@ export function RegexPage() {
       {nativeSplit() ? (
         <SplitView
           testID="regex-split"
+          class="flex-1"
           sidebarWidth={{
             min: 220,
             ideal: medium() ? 264 : 296,
@@ -515,7 +516,21 @@ export function RegexPage() {
                 testID="regex-list-page"
                 title="正则脚本"
                 headerStyle={headerStyle}
-                headerRight={newButton()}
+                headerRight={nativeIOSHeader() ? undefined : newButton()}
+                ios={
+                  nativeIOSHeader()
+                    ? {
+                        headerRightItems: [
+                          {
+                            key: "regex-new",
+                            symbol: "plus",
+                            label: "新建正则脚本",
+                            onPress: beginNew,
+                          },
+                        ],
+                      }
+                    : undefined
+                }
               >
                 {listView}
               </NavPage>
@@ -524,6 +539,20 @@ export function RegexPage() {
                 testID="regex-editor-page"
                 title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
                 headerStyle={headerStyle}
+                ios={
+                  nativeIOSHeader()
+                    ? {
+                        headerRightItems: [
+                          {
+                            key: "regex-save",
+                            symbol: "checkmark",
+                            label: "保存脚本",
+                            onPress: () => void save(),
+                          },
+                        ],
+                      }
+                    : undefined
+                }
               >
                 {editorView}
               </NavPage>

@@ -183,6 +183,7 @@ test("character book entries edit, sync to world book and export PNG", async () 
   await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
+  await app.press("id:character-more");
   await app.press("id:export-character-png");
   await app.waitUntil(
     () =>

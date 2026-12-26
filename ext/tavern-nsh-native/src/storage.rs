@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use crate::character_book;
 use crate::config::{
     LlmConfig, LlmConfigView, default_provider_base_url, effective_context_window,
-    normalize_api_format, normalize_cache_ttl, normalize_provider, provider_source,
+    normalize_api_format, normalize_cache_ttl, normalize_provider, provider_secret_key,
 };
 use crate::model::CharacterDto;
 use crate::png_card::{embed_card_in_png, extract_card_from_png};
@@ -391,9 +391,10 @@ impl AppState {
             "default-user/QuickReplies",
             "tavern-nsh",
         ] {
-            tokio::fs::create_dir_all(self.root.join(dir))
-                .await
-                .map_err(|error| error.to_string())?;
+            let path = self.root.join(dir);
+            tokio::fs::create_dir_all(&path).await.map_err(|error| {
+                format!("创建目录失败 {}：{error}", path.display())
+            })?;
         }
         let default_path = self
             .root
@@ -403,7 +404,9 @@ impl AppState {
         if !default_path.exists() {
             tokio::fs::write(&default_path, DEFAULT_CHARACTER_PNG)
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| {
+                    format!("写入默认角色失败 {}：{error}", default_path.display())
+                })?;
         }
         Ok(())
     }
@@ -413,15 +416,28 @@ impl AppState {
     }
 
     pub async fn read_config(&self) -> LlmConfig {
-        match tokio::fs::read_to_string(self.config_path()).await {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+        let mut config = match tokio::fs::read_to_string(self.config_path()).await {
+            Ok(raw) => serde_json::from_str::<LlmConfig>(&raw).unwrap_or_default(),
             Err(_) => LlmConfig::default(),
+        };
+        if config.custom_headers.is_empty()
+            && let Ok(Some(raw)) = self.read_secret("custom_headers").await
+            && let Ok(headers) =
+                serde_json::from_str::<Vec<crate::config::CustomHeaderEntry>>(&raw)
+        {
+            config.custom_headers = headers;
         }
+        config
     }
 
     pub async fn write_config(&self, config: &LlmConfig) -> Result<(), String> {
-        let raw = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-        atomic_write(&self.config_path(), raw.as_bytes()).await
+        let mut persisted = config.clone();
+        persisted.custom_headers = Vec::new();
+        let raw = serde_json::to_string_pretty(&persisted).map_err(|error| error.to_string())?;
+        atomic_write(&self.config_path(), raw.as_bytes()).await?;
+        let headers = serde_json::to_string(&config.custom_headers)
+            .map_err(|error| error.to_string())?;
+        self.write_secret("custom_headers", &headers).await
     }
 
     fn secrets_path(&self) -> PathBuf {
@@ -458,11 +474,9 @@ impl AppState {
 
     pub async fn build_config_view(&self, config: LlmConfig) -> Result<LlmConfigView, String> {
         let provider = normalize_provider(&config.provider)
-            .unwrap_or("custom")
-            .to_string();
-        let source = provider_source(&provider)?;
+            .unwrap_or_else(|_| "custom".to_string());
         let has_key = self
-            .read_secret(source.secret_key())
+            .read_secret(&provider_secret_key(&provider))
             .await?
             .is_some_and(|value| !value.trim().is_empty());
         let user_name = config.effective_user_name();
@@ -477,7 +491,7 @@ impl AppState {
         let base_url = if provider == "custom" {
             config.base_url
         } else if config.base_url.trim().is_empty() {
-            default_provider_base_url(&provider).to_string()
+            default_provider_base_url(&provider)
         } else {
             config.base_url
         };
@@ -499,6 +513,8 @@ impl AppState {
             top_k: config.top_k,
             reasoning_effort: config.reasoning_effort,
             include_reasoning: config.include_reasoning,
+            custom_headers: config.custom_headers,
+            extra_body: config.extra_body,
             prompt_cache_ttl: normalize_cache_ttl(&config.prompt_cache_ttl)
                 .unwrap_or("5m")
                 .to_string(),

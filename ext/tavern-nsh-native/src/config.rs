@@ -32,6 +32,14 @@ pub struct PromptPresetRecord {
     pub preset: PromptPreset,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomHeaderEntry {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LlmConfig {
     #[serde(default = "default_provider")]
@@ -62,6 +70,10 @@ pub struct LlmConfig {
     pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub include_reasoning: Option<bool>,
+    #[serde(default)]
+    pub custom_headers: Vec<CustomHeaderEntry>,
+    #[serde(default)]
+    pub extra_body: Option<Value>,
     #[serde(default = "default_prompt_cache_ttl")]
     pub prompt_cache_ttl: String,
     #[serde(default)]
@@ -93,6 +105,8 @@ impl Default for LlmConfig {
             top_k: None,
             reasoning_effort: None,
             include_reasoning: None,
+            custom_headers: Vec::new(),
+            extra_body: None,
             prompt_cache_ttl: default_prompt_cache_ttl(),
             active_world_books: Vec::new(),
             world_info: WorldInfoSettings::default(),
@@ -145,6 +159,8 @@ pub struct LlmConfigView {
     pub top_k: Option<u32>,
     pub reasoning_effort: Option<String>,
     pub include_reasoning: Option<bool>,
+    pub custom_headers: Vec<CustomHeaderEntry>,
+    pub extra_body: Option<Value>,
     pub prompt_cache_ttl: String,
     pub active_world_books: Vec<String>,
     pub world_info: WorldInfoSettings,
@@ -152,6 +168,8 @@ pub struct LlmConfigView {
     pub active_prompt_preset_id: Option<String>,
     pub context_window: u32,
 }
+
+use models_catalog::ProviderProtocol;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderSource {
@@ -161,6 +179,7 @@ pub enum ProviderSource {
     Makersuite,
     DeepSeek,
     OpenRouter,
+    Compatible,
 }
 
 impl ProviderSource {
@@ -173,71 +192,114 @@ impl ProviderSource {
             ProviderSource::Makersuite => "makersuite",
             ProviderSource::DeepSeek => "deepseek",
             ProviderSource::OpenRouter => "openrouter",
-        }
-    }
-
-    pub fn secret_key(self) -> &'static str {
-        match self {
-            ProviderSource::Custom => "custom",
-            ProviderSource::OpenAi => "openai",
-            ProviderSource::Claude => "claude",
-            ProviderSource::Makersuite => "makersuite",
-            ProviderSource::DeepSeek => "deepseek",
-            ProviderSource::OpenRouter => "openrouter",
+            ProviderSource::Compatible => "compatible",
         }
     }
 }
 
-pub fn normalize_provider(raw: &str) -> Result<&'static str, String> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "custom" => Ok("custom"),
-        "openai" => Ok("openai"),
-        "claude" | "anthropic" => Ok("claude"),
-        "gemini" | "google" | "makersuite" => Ok("gemini"),
-        "deepseek" => Ok("deepseek"),
-        "openrouter" | "open-router" => Ok("openrouter"),
-        other => Err(format!("不支持的 Provider：{other}")),
-    }
+pub fn normalize_provider(raw: &str) -> Result<String, String> {
+    let lowered = raw.trim().to_ascii_lowercase();
+    let normalized = match lowered.as_str() {
+        "" | "custom" => "custom".to_string(),
+        "openai" => "openai".to_string(),
+        "claude" | "anthropic" => "claude".to_string(),
+        "gemini" | "google" | "makersuite" => "gemini".to_string(),
+        "deepseek" => "deepseek".to_string(),
+        "openrouter" | "open-router" => "openrouter".to_string(),
+        "opencode-go" | "opencode go" | "opencode_go" => "opencode-go".to_string(),
+        other => {
+            if crate::catalog::raw_provider(other).is_some() {
+                other.to_string()
+            } else {
+                return Err(format!("不支持的 Provider：{other}"));
+            }
+        }
+    };
+    Ok(normalized)
 }
 
 pub fn provider_source(provider: &str) -> Result<ProviderSource, String> {
-    match normalize_provider(provider)? {
+    match normalize_provider(provider)?.as_str() {
         "custom" => Ok(ProviderSource::Custom),
         "openai" => Ok(ProviderSource::OpenAi),
         "claude" => Ok(ProviderSource::Claude),
         "gemini" => Ok(ProviderSource::Makersuite),
         "deepseek" => Ok(ProviderSource::DeepSeek),
         "openrouter" => Ok(ProviderSource::OpenRouter),
-        _ => Err("不支持的 Provider".to_string()),
+        other => {
+            let entry = crate::catalog::provider(other)
+                .ok_or_else(|| format!("不支持的 Provider：{other}"))?;
+            Ok(match entry.protocol {
+                ProviderProtocol::Anthropic => ProviderSource::Claude,
+                ProviderProtocol::Google => ProviderSource::Makersuite,
+                _ => ProviderSource::Compatible,
+            })
+        }
     }
 }
 
-pub fn provider_label(provider: &str) -> &'static str {
-    match normalize_provider(provider).unwrap_or("custom") {
-        "openai" => "OpenAI",
-        "claude" => "Claude",
-        "gemini" => "Gemini",
-        "deepseek" => "DeepSeek",
-        "openrouter" => "OpenRouter",
-        _ => "自定义接口",
+pub fn provider_secret_key(provider: &str) -> String {
+    match normalize_provider(provider) {
+        Ok(normalized) if normalized == "gemini" => "makersuite".to_string(),
+        Ok(normalized) => normalized,
+        Err(_) => "custom".to_string(),
     }
 }
 
-pub fn default_provider_base_url(provider: &str) -> &'static str {
-    match normalize_provider(provider).unwrap_or("custom") {
-        "openai" => "https://api.openai.com/v1",
-        "claude" => "https://api.anthropic.com/v1",
-        "gemini" => "https://generativelanguage.googleapis.com",
-        "deepseek" => "https://api.deepseek.com/beta",
-        "openrouter" => "https://openrouter.ai/api/v1",
-        _ => "",
+pub fn provider_label(provider: &str) -> String {
+    match normalize_provider(provider).unwrap_or_else(|_| "custom".to_string()).as_str() {
+        "custom" => "自定义接口".to_string(),
+        "claude" => "Claude".to_string(),
+        "gemini" => "Gemini".to_string(),
+        other => crate::catalog::provider(other)
+            .map(|entry| entry.name.clone())
+            .unwrap_or_else(|| other.to_string()),
     }
 }
 
-pub fn provider_status_base_url(provider: &str) -> &'static str {
-    match normalize_provider(provider).unwrap_or("custom") {
-        "deepseek" => "https://api.deepseek.com",
-        other => default_provider_base_url(other),
+pub fn provider_base_url(provider: &str) -> String {
+    match normalize_provider(provider).unwrap_or_else(|_| "custom".to_string()).as_str() {
+        "custom" => String::new(),
+        "gemini" => "https://generativelanguage.googleapis.com".to_string(),
+        "deepseek" => "https://api.deepseek.com/beta".to_string(),
+        other => crate::catalog::provider(other)
+            .and_then(|entry| entry.base_url.clone())
+            .unwrap_or_default(),
+    }
+}
+
+pub fn default_provider_base_url(provider: &str) -> String {
+    provider_base_url(provider)
+}
+
+pub fn provider_status_base_url(provider: &str) -> String {
+    match normalize_provider(provider).unwrap_or_else(|_| "custom".to_string()).as_str() {
+        "deepseek" => "https://api.deepseek.com".to_string(),
+        "gemini" => "https://generativelanguage.googleapis.com".to_string(),
+        other => provider_base_url(other),
+    }
+}
+
+pub fn provider_api_format(
+    provider: &str,
+    custom_format: &str,
+) -> Result<&'static str, String> {
+    let normalized = normalize_provider(provider)?;
+    match normalized.as_str() {
+        "custom" => normalize_api_format(custom_format),
+        "claude" => Ok("claude_messages"),
+        "gemini" => Ok("gemini_generate_content"),
+        "openai" | "deepseek" | "openrouter" | "opencode-go" => Ok("openai_compat"),
+        other => {
+            let entry = crate::catalog::provider(other)
+                .ok_or_else(|| format!("不支持的 Provider：{other}"))?;
+            Ok(match entry.protocol {
+                ProviderProtocol::Anthropic => "claude_messages",
+                ProviderProtocol::Google => "gemini_generate_content",
+                ProviderProtocol::OpenAiResponses => "openai_responses",
+                _ => "openai_compat",
+            })
+        }
     }
 }
 
@@ -275,7 +337,7 @@ pub fn build_generate_payload(
     messages: Vec<Value>,
 ) -> Result<Map<String, Value>, String> {
     let provider = normalize_provider(&config.provider)?;
-    let source = provider_source(provider)?;
+    let source = provider_source(&provider)?;
     let mut payload = Map::new();
     payload.insert("chat_completion_source".to_string(), json!(source.key()));
     if source == ProviderSource::Custom {
@@ -392,6 +454,94 @@ pub fn parse_optional_bool(value: &Value, name: &str) -> Result<Option<bool>, St
         Value::Bool(flag) => Ok(Some(*flag)),
         _ => Err(format!("{name} 需要是布尔值")),
     }
+}
+
+pub fn validate_custom_header(entry: &CustomHeaderEntry) -> Result<(String, String), String> {
+    let name = entry.name.trim();
+    if name.is_empty() {
+        return Err("请求头名称不能为空".to_string());
+    }
+    if name.len() > 128 {
+        return Err("请求头名称过长".to_string());
+    }
+    if !name
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(character))
+    {
+        return Err(format!("请求头名称无效：{name}"));
+    }
+    if entry.value.chars().any(|character| {
+        character == '\r' || character == '\n' || (character.is_control() && character != '\t')
+    }) {
+        return Err(format!("请求头 {name} 的值包含非法控制字符"));
+    }
+    if entry.value.len() > 4096 {
+        return Err(format!("请求头 {name} 的值过长"));
+    }
+    Ok((name.to_string(), entry.value.trim().to_string()))
+}
+
+pub fn parse_custom_headers(value: &Value) -> Result<Vec<CustomHeaderEntry>, String> {
+    let list = match value {
+        Value::Null => return Ok(Vec::new()),
+        Value::Array(list) => list,
+        _ => return Err("custom_headers 需要是数组".to_string()),
+    };
+    if list.len() > 100 {
+        return Err("自定义请求头不能超过 100 条".to_string());
+    }
+    let mut output = Vec::new();
+    for item in list {
+        let object = item
+            .as_object()
+            .ok_or_else(|| "custom_headers 的每一项都需要包含 name 和 value".to_string())?;
+        let name = object
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let value = object
+            .get("value")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if name.is_empty() && value.trim().is_empty() {
+            continue;
+        }
+        let entry = CustomHeaderEntry { name, value };
+        let (name, value) = validate_custom_header(&entry)?;
+        output.push(CustomHeaderEntry { name, value });
+    }
+    Ok(output)
+}
+
+pub fn parse_extra_body(value: &Value) -> Result<Option<Value>, String> {
+    let parsed = match value {
+        Value::Null => return Ok(None),
+        Value::Object(map) => {
+            if map.is_empty() {
+                return Ok(None);
+            }
+            Value::Object(map.clone())
+        }
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            serde_json::from_str::<Value>(trimmed)
+                .map_err(|error| format!("额外请求体不是有效 JSON：{error}"))?
+        }
+        _ => return Err("额外请求体需要是 JSON 对象".to_string()),
+    };
+    let object = parsed
+        .as_object()
+        .ok_or_else(|| "额外请求体需要是 JSON 对象".to_string())?;
+    if object.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(parsed))
 }
 
 pub fn parse_optional_number(

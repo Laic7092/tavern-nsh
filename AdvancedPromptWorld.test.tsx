@@ -308,7 +308,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
   await app.press("id:nav-library");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
-  await app.waitFor("id:import-prompt-preset", { timeout: 15000 });
+  await app.waitFor("id:prompt-more", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
 
   app.onPick(() => [
@@ -318,6 +318,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
       data: new TextEncoder().encode(ST_JAILBREAK_PRESET),
     },
   ]);
+  await app.press("id:prompt-more");
   await app.press("id:import-prompt-preset");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已导入预设：破限预设")),
@@ -354,9 +355,10 @@ test("builtin jailbreak preset can be enabled with one click", async () => {
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-prompts");
-  await app.waitFor("id:builtin-jailbreak-preset", { timeout: 15000 });
+  await app.waitFor("id:prompt-more", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
 
+  await app.press("id:prompt-more");
   await app.press("id:builtin-jailbreak-preset");
   await app.waitFor("text:已启用内置破限预设", { timeout: 15000 });
   expect(app.value("id:prompt-preset-name")).toBe("内置破限");

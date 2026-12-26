@@ -1,5 +1,5 @@
 import { Clipboard, computed, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input, NavPage, NavStack, SplitView, TextView } from "nsh/base";
+import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView, TextView } from "nsh/base";
 import {
   characters,
   charactersError,
@@ -32,7 +32,12 @@ import {
   DesktopNavHeader,
   EmptyState,
   Field,
+  iosHeaderAction,
+  nativeIOSHeader,
+  iosSaveHeaderItems,
+  MENU_ITEM_CLASS,
   medium,
+  MoreMenu,
   nativeSplit,
   NoticeBar,
   SectionCard,
@@ -150,24 +155,32 @@ function Detail(props: {
                 tone="outline"
                 onPress={props.onEditBook}
               />
-              <ActionButton
-                testID="duplicate-character"
-                label="复制角色"
-                tone="outline"
-                onPress={props.onDuplicate}
-              />
-              <ActionButton
-                testID="copy-character-json"
-                label="复制 JSON"
-                tone="outline"
-                onPress={props.onCopy}
-              />
-              <ActionButton
-                testID="export-character-png"
-                label="导出 PNG"
-                tone="outline"
-                onPress={props.onExportPng}
-              />
+              <MoreMenu
+                testID="character-more"
+                accessibilityLabel="更多角色操作"
+              >
+                <MenuItem
+                  testID="duplicate-character"
+                  onSelect={props.onDuplicate}
+                  class={MENU_ITEM_CLASS}
+                >
+                  <Text class="text-sm text-card-foreground">复制角色</Text>
+                </MenuItem>
+                <MenuItem
+                  testID="copy-character-json"
+                  onSelect={props.onCopy}
+                  class={MENU_ITEM_CLASS}
+                >
+                  <Text class="text-sm text-card-foreground">复制 JSON</Text>
+                </MenuItem>
+                <MenuItem
+                  testID="export-character-png"
+                  onSelect={props.onExportPng}
+                  class={MENU_ITEM_CLASS}
+                >
+                  <Text class="text-sm text-card-foreground">导出 PNG</Text>
+                </MenuItem>
+              </MoreMenu>
             </View>
           </View>
 
@@ -286,37 +299,8 @@ function Detail(props: {
           ) : null}
         </View>
 
-        <View class="gap-3 rounded-2xl border border-border bg-card p-5">
-          <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-              <View class="flex-row flex-wrap items-center gap-2">
-                <Text class="text-sm font-semibold text-card-foreground">
-                  内嵌世界书
-                </Text>
-                <Badge
-                  tone={props.character.character_book ? "primary" : "outline"}
-                >
-                  <Text class="text-xs">
-                    {props.character.character_book ? "已配置" : "未配置"}
-                  </Text>
-                </Badge>
-              </View>
-              <Text class="text-xs text-muted-foreground">
-                随角色卡一起导出；同步后也可以在「库 → 世界书」中单独管理。
-              </Text>
-            </View>
-            <ActionButton
-              testID="open-character-book-section"
-              label="编辑内嵌世界书"
-              tone="outline"
-              onPress={props.onEditBook}
-            />
-          </View>
-        </View>
-
         <CollapsibleCard
           title="提示词与备注"
-          description="系统提示词、历史后指令与作者备注；通常使用角色卡默认值即可。"
           toggleTestID="toggle-character-advanced"
         >
           <CharacterSection
@@ -558,15 +542,15 @@ export function CharactersPage() {
                 : { width: compact() ? "100%" : medium() ? 284 : 312 }
             }
           >
-            <View class="gap-3 border-b border-border px-4 py-4">
+            <View class={compact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
               <View
                 class={`flex-row items-center gap-3 ${
-                  nativeSplit() ? "justify-end" : "justify-between"
+                  nativeSplit() || compact() ? "justify-end" : "justify-between"
                 }`}
               >
-                {nativeSplit() ? null : (
+                {nativeSplit() || compact() ? null : (
                   <View class="gap-0.5">
-                    <Text class="text-lg font-semibold text-card-foreground">
+                    <Text class="text-base font-semibold text-card-foreground">
                       角色
                     </Text>
                     <Text class="text-xs text-muted-foreground">
@@ -576,25 +560,32 @@ export function CharactersPage() {
                 )}
                 <View class="flex-row items-center gap-2">
                   <ActionButton
-                    testID="characters-new"
-                    label="新建"
-                    tone="outline"
-                    onPress={beginCreate}
-                  />
-                  <ActionButton
-                    testID="characters-import-url"
-                    label="从链接导入"
-                    tone="outline"
-                    disabled={importing()}
-                    onPress={importCharacterFromUrl}
-                  />
-                  <ActionButton
                     testID="characters-import"
                     label={importing() ? "导入中…" : "导入"}
                     tone="primary"
                     disabled={importing()}
                     onPress={importCharacter}
                   />
+                  <MoreMenu
+                    testID="characters-more"
+                    accessibilityLabel="更多角色操作"
+                    disabled={importing()}
+                  >
+                    <MenuItem
+                      testID="characters-new"
+                      onSelect={beginCreate}
+                      class={MENU_ITEM_CLASS}
+                    >
+                      <Text class="text-sm text-card-foreground">新建角色</Text>
+                    </MenuItem>
+                    <MenuItem
+                      testID="characters-import-url"
+                      onSelect={importCharacterFromUrl}
+                      class={MENU_ITEM_CLASS}
+                    >
+                      <Text class="text-sm text-card-foreground">从链接导入</Text>
+                    </MenuItem>
+                  </MoreMenu>
                 </View>
               </View>
               <Input
@@ -711,35 +702,20 @@ export function CharactersPage() {
                 <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
                   <View
                     testID="character-edit-form"
-                    class="gap-5"
+                    class={compact() ? "gap-3" : "gap-5"}
                     style={{
                       alignSelf: "center",
                       width: "100%",
                       maxWidth: 860,
                       paddingLeft: compact() ? 16 : 28,
                       paddingRight: compact() ? 16 : 28,
-                      paddingTop: compact() ? 16 : 24,
-                      paddingBottom: 32,
+                      paddingTop: compact() ? 12 : 24,
+                      paddingBottom: compact() ? 24 : 32,
                     }}
                   >
 
-                    <View class="flex-row flex-wrap items-start justify-between gap-3">
-                      <View class="flex-1 gap-1" style={{ minWidth: 200 }}>
-                        <Text class="text-2xl font-semibold text-foreground">
-                          {editingIsNew() ? "新建角色" : "编辑角色"}
-                        </Text>
-                        <Text class="text-sm text-muted-foreground">
-                          {editingIsNew()
-                            ? "填写角色设定，创建后可立即开始聊天。"
-                            : name()}
-                        </Text>
-                      </View>
-                    </View>
 
-                    <SectionCard
-                      title="基础资料"
-                      description="名称、标签与简介用于角色列表展示、搜索和角色设定。"
-                    >
+                    <SectionCard title="基础资料">
                       <View class={compact() ? "gap-4" : "flex-row gap-4"}>
                         <View class="flex-1">
                           <Field
@@ -770,10 +746,7 @@ export function CharactersPage() {
                       />
                     </SectionCard>
 
-                    <SectionCard
-                      title="角色设定"
-                      description="这些内容会稳定拼入 system 前缀，帮助模型保持角色一致。"
-                    >
+                    <SectionCard title="角色设定">
                       <View class={compact() ? "gap-4" : "flex-row gap-4"}>
                         <View class="flex-1">
                           <Field
@@ -811,10 +784,7 @@ export function CharactersPage() {
                       />
                     </SectionCard>
 
-                    <SectionCard
-                      title="提示词与备注"
-                      description="可选。系统提示词与历史后指令分别位于前缀与历史尾部。"
-                    >
+                    <SectionCard title="提示词与备注">
                       <Field
                         label="系统提示词"
                         testID="character-edit-system-prompt"
@@ -853,12 +823,7 @@ export function CharactersPage() {
                     }}
                   >
                     <View class="flex-row flex-wrap items-center justify-between gap-2">
-                      <Text
-                        class="flex-1 text-xs text-muted-foreground"
-                        style={{ minWidth: 180 }}
-                      >
-                        保存后会更新角色卡；已有的聊天记录不会丢失。
-                      </Text>
+                      <View class="flex-1" />
                       <View class="flex-row flex-wrap items-center gap-2">
                         <ActionButton
                           testID="cancel-edit-character"
@@ -867,15 +832,17 @@ export function CharactersPage() {
                           onPress={cancelEdit}
                           class={compact() ? "flex-1" : ""}
                         />
-                        <ActionButton
-                          testID="save-character"
-                          label={saving() ? "保存中…" : "保存角色"}
-                          tone="primary"
-                          size="md"
-                          disabled={saving()}
-                          onPress={() => void saveEdit()}
-                          class={compact() ? "flex-1" : ""}
-                        />
+                        {nativeIOSHeader() ? null : (
+                          <ActionButton
+                            testID="save-character"
+                            label={saving() ? "保存中…" : "保存角色"}
+                            tone="primary"
+                            size="md"
+                            disabled={saving()}
+                            onPress={() => void saveEdit()}
+                            class={compact() ? "flex-1" : ""}
+                          />
+                        )}
                       </View>
                     </View>
                   </View>
@@ -976,6 +943,7 @@ export function CharactersPage() {
       {nativeSplit() ? (
         <SplitView
           testID="characters-split"
+          class="flex-1"
           sidebarWidth={{
             min: 240,
             ideal: medium() ? 284 : 312,
@@ -1028,6 +996,26 @@ export function CharactersPage() {
               testID={`characters-page-${route.kind}`}
               title={routeTitle(route)}
               headerStyle={headerStyle}
+              ios={
+                nativeIOSHeader()
+                  ? {
+                      headerRightItems:
+                        route.kind === "edit"
+                          ? [
+                              {
+                                key: "save-character",
+                                symbol: "checkmark",
+                                label: saving() ? "保存中…" : "保存角色",
+                                disabled: saving(),
+                                onPress: () => void saveEdit(),
+                              },
+                            ]
+                          : route.kind === "book"
+                            ? iosSaveHeaderItems(iosHeaderAction())
+                            : undefined,
+                    }
+                  : undefined
+              }
               onDismiss={() => {
                 if (route.kind === "book") closeCharacterBook();
               }}

@@ -15,7 +15,7 @@ import {
   type QuickReplyItem,
   type QuickReplySet,
 } from "../quickReplies";
-import { ActionButton, compact, DesktopNavHeader, nativeSplit, SwitchControl } from "../components/ui";
+import { ActionButton, compact, DesktopNavHeader, nativeIOSHeader, nativeSplit, SwitchControl } from "../components/ui";
 
 export function QuickRepliesPage() {
   const draftName = signal("");
@@ -137,15 +137,15 @@ export function QuickRepliesPage() {
       }
       style={nativeSplit() ? undefined : { width: compact() ? "100%" : 300 }}
     >
-      {nativeSplit() ? null : (
+      {nativeSplit() || compact() ? null : (
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
           <View class="gap-0.5">
-            <Text class="text-lg font-semibold text-card-foreground">快捷回复</Text>
+            <Text class="text-base font-semibold text-card-foreground">快捷回复</Text>
             <Text class="text-xs text-muted-foreground">
               共 {quickReplySets().length} 组
             </Text>
           </View>
-          {compact() ? null : newButton()}
+          {newButton()}
         </View>
       )}
       <View class="gap-1 px-3 py-2">
@@ -240,9 +240,8 @@ export function QuickRepliesPage() {
           </View>
 
           {draftItems().length === 0 ? (
-            <View class="items-center gap-1 rounded-2xl border border-border bg-card py-10">
-              <Text class="text-sm text-muted-foreground">这一组还没有快捷回复</Text>
-              <Text class="text-xs text-muted-foreground">点击「新增一条」开始编辑</Text>
+            <View class="items-center rounded-2xl border border-border bg-card py-10">
+              <Text class="text-sm text-muted-foreground">还没有快捷回复</Text>
             </View>
           ) : null}
 
@@ -329,17 +328,19 @@ export function QuickRepliesPage() {
           </Each>
 
           <View class="flex-row items-center gap-2 border-t border-border pt-4">
-            <Button
-              testID="quick-reply-save"
-              disabled={quickRepliesSaving()}
-              onPress={() => void saveQuickReplySet(draftName(), draftItems())}
-              class="h-10 items-center justify-center rounded-xl px-5 active:opacity-80 disabled:opacity-50"
-              style={{ backgroundColor: token("primary") }}
-            >
-              <Text class="text-sm font-medium" style={{ color: token("primary-foreground") }}>
-                {quickRepliesSaving() ? "保存中…" : "保存快捷回复集"}
-              </Text>
-            </Button>
+            {nativeIOSHeader() ? null : (
+              <Button
+                testID="quick-reply-save"
+                disabled={quickRepliesSaving()}
+                onPress={() => void saveQuickReplySet(draftName(), draftItems())}
+                class="h-10 items-center justify-center rounded-xl px-5 active:opacity-80 disabled:opacity-50"
+                style={{ backgroundColor: token("primary") }}
+              >
+                <Text class="text-sm font-medium" style={{ color: token("primary-foreground") }}>
+                  {quickRepliesSaving() ? "保存中…" : "保存快捷回复集"}
+                </Text>
+              </Button>
+            )}
             <Button
               testID="quick-reply-reload"
               onPress={() => {
@@ -397,6 +398,7 @@ export function QuickRepliesPage() {
       {nativeSplit() ? (
         <SplitView
           testID="quick-replies-split"
+          class="flex-1"
           sidebarWidth={{ min: 220, ideal: 300, max: 400 }}
           sidebar={
             <NavStack
@@ -446,12 +448,28 @@ export function QuickRepliesPage() {
                 title="快捷回复"
                 headerStyle={headerStyle}
                 headerRight={
-                  <ActionButton
-                    testID="quick-reply-new"
-                    label="新建"
-                    tone="primary"
-                    onPress={beginNewSet}
-                  />
+                  nativeIOSHeader() ? undefined : (
+                    <ActionButton
+                      testID="quick-reply-new"
+                      label="新建"
+                      tone="primary"
+                      onPress={beginNewSet}
+                    />
+                  )
+                }
+                ios={
+                  nativeIOSHeader()
+                    ? {
+                        headerRightItems: [
+                          {
+                            key: "quick-reply-new",
+                            symbol: "plus",
+                            label: "新建快捷回复集",
+                            onPress: beginNewSet,
+                          },
+                        ],
+                      }
+                    : undefined
                 }
               >
                 {listView}
@@ -461,6 +479,24 @@ export function QuickRepliesPage() {
                 testID="quick-replies-editor-page"
                 title="编辑快捷回复"
                 headerStyle={headerStyle}
+                ios={
+                  nativeIOSHeader()
+                    ? {
+                        headerRightItems: [
+                          {
+                            key: "quick-reply-save",
+                            symbol: "checkmark",
+                            label: quickRepliesSaving()
+                              ? "保存中…"
+                              : "保存快捷回复集",
+                            disabled: quickRepliesSaving(),
+                            onPress: () =>
+                              void saveQuickReplySet(draftName(), draftItems()),
+                          },
+                        ],
+                      }
+                    : undefined
+                }
               >
                 {editorView}
               </NavPage>

@@ -86,6 +86,7 @@ test("chat message branch and delete undo", async () => {
 test("chat context token usage and budget warning", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
+  await app.press("id:chat-context");
   await app.waitFor("id:context-usage", { timeout: 15000 });
   await app.waitUntil(
     () =>
@@ -117,6 +118,7 @@ test("chat context token usage and budget warning", async () => {
   ]);
   await app.press("id:import-chat");
   await app.waitFor("id:chat-row-长篇会话.jsonl", { timeout: 15000 });
+  await app.press("id:chat-context");
   await app.waitFor("id:context-warning", { timeout: 15000 });
   expect(
     app

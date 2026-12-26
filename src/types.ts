@@ -121,6 +121,11 @@ export interface PromptDefaults {
   jailbreak: PromptPreset;
 }
 
+export interface CustomHeaderEntry {
+  name: string;
+  value: string;
+}
+
 export interface LlmConfigInfo {
   provider: string;
   api_format: string;
@@ -137,6 +142,8 @@ export interface LlmConfigInfo {
   top_k: number | null;
   reasoning_effort: string | null;
   include_reasoning: boolean | null;
+  custom_headers: CustomHeaderEntry[];
+  extra_body: Record<string, unknown> | null;
   prompt_cache_ttl: string;
   active_world_books: string[];
   world_info: WorldInfoSettings;
@@ -155,6 +162,8 @@ export interface ProviderConfigPatch {
   top_k?: number | string | null;
   reasoning_effort?: string | null;
   include_reasoning?: boolean | null;
+  custom_headers?: CustomHeaderEntry[];
+  extra_body?: Record<string, unknown> | string | null;
   prompt_cache_ttl?: string;
 }
 
@@ -163,12 +172,26 @@ export interface ProviderProbeRequest {
   api_format: string;
   base_url: string;
   api_key: string;
+  custom_headers?: CustomHeaderEntry[];
 }
 
 export interface ProviderModelList {
   models: string[];
   count: number;
   ok?: boolean;
+}
+
+export interface ProviderCatalogEntry {
+  id: string;
+  name: string;
+  api_format: string;
+  base_url: string;
+  default_model: string;
+  models: string[];
+}
+
+export interface ProviderCatalog {
+  providers: ProviderCatalogEntry[];
 }
 
 export interface AdvancedConfigPatch {

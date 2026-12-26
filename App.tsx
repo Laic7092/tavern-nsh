@@ -15,7 +15,7 @@ import { ChatPage } from "./src/pages/ChatPage";
 import { LibraryPage } from "./src/pages/LibraryPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { SearchPage } from "./src/pages/SearchPage";
-import { AppDialog, compact, isTestHost, wide } from "./src/components/ui";
+import { AppDialog, compact, iosHeaderAction, iosSaveHeaderItems, isTestHost, nativeIOSHeader, wide } from "./src/components/ui";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
 import { commandPaletteOpen, searchOpen } from "./src/uiState";
 
@@ -36,24 +36,31 @@ const TAB_SVGS = [
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M10 2h4l1 3 2.5 1.5 2.9-1 2 3.5-2 2.2v3.6l2 2.2-2 3.5-2.9-1L17 20l-1 2h-4l-1-3-2.5-1.5-2.9 1-2-3.5 2-2.2v-3.6l-2-2.2 2-3.5 2.9 1L9 5zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>',
 ];
 
+function nativeTabIcon(symbol: string, svg: string) {
+  // With both props the SVG is primary; iOS should use the SF Symbol directly.
+  return platform.os === "ios"
+    ? Icon({ symbol })
+    : Icon({ symbol, svg });
+}
+
 const NATIVE_TAB_ITEMS = [
   {
     title: TABS[0].label,
-    icon: Icon({ symbol: "bubble.left.and.bubble.right", svg: TAB_SVGS[0] }),
-    selectedIcon: Icon({
-      symbol: "bubble.left.and.bubble.right.fill",
-      svg: TAB_SVGS[0],
-    }),
+    icon: nativeTabIcon("bubble.left.and.bubble.right", TAB_SVGS[0]),
+    selectedIcon: nativeTabIcon(
+      "bubble.left.and.bubble.right.fill",
+      TAB_SVGS[0],
+    ),
   },
   {
     title: TABS[1].label,
-    icon: Icon({ symbol: "books.vertical", svg: TAB_SVGS[1] }),
-    selectedIcon: Icon({ symbol: "books.vertical.fill", svg: TAB_SVGS[1] }),
+    icon: nativeTabIcon("books.vertical", TAB_SVGS[1]),
+    selectedIcon: nativeTabIcon("books.vertical.fill", TAB_SVGS[1]),
   },
   {
     title: TABS[2].label,
-    icon: Icon({ symbol: "gearshape", svg: TAB_SVGS[2] }),
-    selectedIcon: Icon({ symbol: "gearshape.fill", svg: TAB_SVGS[2] }),
+    icon: nativeTabIcon("gearshape", TAB_SVGS[2]),
+    selectedIcon: nativeTabIcon("gearshape.fill", TAB_SVGS[2]),
   },
 ];
 
@@ -312,17 +319,21 @@ function App() {
       >
         {headerButtonText("搜索")}
       </Button>
-      <Button
-        testID="compact-model-status"
-        accessibilityLabel="模型连接状态"
-        hitSlop={4}
-        onPress={() => openSettings("model")}
-        class="h-8 px-2 items-center justify-center rounded-lg active:opacity-70"
-      >
-        {headerButtonText(modelReady() ? "模型" : "配置")}
-      </Button>
     </View>
   );
+
+  const iosMobileHeaderItems = () => {
+    const items = [
+      {
+        key: "open-search",
+        symbol: "magnifyingglass",
+        label: "搜索全部内容",
+        onPress: () => searchOpen.set(true),
+      },
+    ];
+    const save = iosSaveHeaderItems(iosHeaderAction());
+    return save ? [...save, ...items] : items;
+  };
 
   keymap.bind("mod+k", () => commandPaletteOpen.update((value) => !value), {
     when: "always",
@@ -536,7 +547,12 @@ function App() {
                     testID="library-page"
                     title="库"
                     headerStyle={appHeaderStyle}
-                    headerRight={mobileHeaderRight}
+                    headerRight={nativeIOSHeader() ? undefined : mobileHeaderRight}
+                    ios={
+                      nativeIOSHeader()
+                        ? { headerRightItems: iosMobileHeaderItems() }
+                        : undefined
+                    }
                   >
                     <LibraryPage />
                   </NavPage>
@@ -556,7 +572,12 @@ function App() {
                   testID="settings-page"
                   title="设置"
                   headerStyle={appHeaderStyle}
-                  headerRight={mobileHeaderRight}
+                  headerRight={nativeIOSHeader() ? undefined : mobileHeaderRight}
+                  ios={
+                    nativeIOSHeader()
+                      ? { headerRightItems: iosMobileHeaderItems() }
+                      : undefined
+                  }
                 >
                   <SettingsPage />
                 </NavPage>

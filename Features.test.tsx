@@ -133,6 +133,8 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   expect(app.shows("id:settings-user-name")).toBe(false);
   expect(app.shows("id:persona-content")).toBe(false);
+  await app.press("id:settings-provider-select");
+  await app.waitFor("id:settings-provider-custom", { timeout: 15000 });
   await app.press("id:settings-provider-custom");
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
@@ -191,7 +193,8 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.waitFor("text:另一句开场白", { timeout: 15000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
-  await app.waitFor("id:characters-new", { timeout: 15000 });
+  await app.waitFor("id:characters-more", { timeout: 15000 });
+  await app.press("id:characters-more");
   await app.press("id:characters-new");
   await app.waitFor("id:character-edit-form");
   await app.type("id:character-edit-name", "新建角色");

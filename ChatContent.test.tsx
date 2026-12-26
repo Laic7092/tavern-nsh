@@ -140,10 +140,12 @@ test("message visibility marks, hides, reveals and exports TXT", async () => {
     () => app.texts().some((text) => text.includes("消息已隐藏")),
     { timeout: 15000 },
   );
-  await app.waitFor("id:toggle-hidden-messages", { timeout: 15000 });
+  await app.waitFor("id:chat-input-actions", { timeout: 15000 });
   await app.waitUntil(() => !app.shows("text:将被隐藏"), { timeout: 15000 });
 
-  await app.press("id:toggle-hidden-messages");
+  await app.press("id:chat-input-actions");
+  await app.waitFor("id:input-action-hidden", { timeout: 15000 });
+  await app.press("id:input-action-hidden");
   await app.waitFor("text:将被隐藏", { timeout: 15000 });
   await app.waitFor("id:message-visibility-1", { timeout: 15000 });
 
@@ -179,7 +181,9 @@ test("message visibility marks, hides, reveals and exports TXT", async () => {
     timeout: 15000,
   });
 
-  await app.press("id:toggle-hidden-messages");
+  await app.press("id:chat-input-actions");
+  await app.waitFor("id:input-action-hidden", { timeout: 15000 });
+  await app.press("id:input-action-hidden");
   await app.waitUntil(() => !app.shows("text:仅提示词内容"), {
     timeout: 15000,
   });
@@ -188,20 +192,23 @@ test("message visibility marks, hides, reveals and exports TXT", async () => {
 test("chat quick actions are wired and require model configuration", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.waitFor("id:continue-button", { timeout: 15000 });
-  await app.waitFor("id:impersonate-button", { timeout: 15000 });
-  await app.waitFor("id:nudge-button", { timeout: 15000 });
-
-  await app.press("id:continue-button");
+  await app.waitFor("id:chat-input-actions", { timeout: 15000 });
+  await app.press("id:chat-input-actions");
+  await app.waitFor("id:input-action-continue", { timeout: 15000 });
+  await app.press("id:input-action-continue");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:nav-chat");
   await app.waitFor("id:message-input", { timeout: 15000 });
 
-  await app.press("id:impersonate-button");
+  await app.press("id:chat-input-actions");
+  await app.waitFor("id:input-action-impersonate", { timeout: 15000 });
+  await app.press("id:input-action-impersonate");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:nav-chat");
   await app.waitFor("id:message-input", { timeout: 15000 });
 
-  await app.press("id:nudge-button");
+  await app.press("id:chat-input-actions");
+  await app.waitFor("id:input-action-nudge", { timeout: 15000 });
+  await app.press("id:input-action-nudge");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
 });

@@ -91,7 +91,8 @@ test("link import validates the URL and reports the error in the dialog", async 
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
-  await app.waitFor("id:characters-import-url", { timeout: 15000 });
+  await app.waitFor("id:characters-more", { timeout: 15000 });
+  await app.press("id:characters-more");
   await app.press("id:characters-import-url");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
   expect(app.shows("id:file-picker-url")).toBe(true);
@@ -113,7 +114,8 @@ test("link import works from the normal app and shows network failures", async (
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
-  await app.waitFor("id:characters-import-url", { timeout: 15000 });
+  await app.waitFor("id:characters-more", { timeout: 15000 });
+  await app.press("id:characters-more");
   await app.press("id:characters-import-url");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
   await app.type("id:file-picker-url", "http://127.0.0.1:99999/card.png");

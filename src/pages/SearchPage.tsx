@@ -36,12 +36,9 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
     >
       <View class="gap-3 px-4 pt-4">
         <View class="flex-row items-start justify-between gap-3">
-          <View class="flex-1 gap-0.5">
-            <Text class="text-lg font-semibold text-foreground">全局搜索</Text>
-            <Text class="text-xs text-muted-foreground">
-              搜索角色、聊天记录、世界书条目与快捷回复内容
-            </Text>
-          </View>
+          <Text class="flex-1 text-lg font-semibold text-foreground">
+            全局搜索
+          </Text>
           {props.onClose ? (
             <ActionButton
               testID="search-close"

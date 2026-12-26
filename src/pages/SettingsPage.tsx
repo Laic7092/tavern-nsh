@@ -1,7 +1,9 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import {
   config,
   listProviderModels,
+  loadProviderCatalog,
   messageOf,
   notice,
   saveOptions,
@@ -10,13 +12,19 @@ import {
   settingsSection,
   testProviderConnection,
 } from "../store";
-import type { ProviderProbeRequest } from "../types";
+import type {
+  CustomHeaderEntry,
+  ProviderCatalogEntry,
+  ProviderProbeRequest,
+} from "../types";
 import {
   ActionButton,
-  Badge,
+  AppDialog,
   CollapsibleCard,
   compact,
+  bindIOSHeaderAction,
   Field,
+  nativeIOSHeader,
   ChoiceGroup,
   NoticeBar,
   PageScaffold,
@@ -26,56 +34,14 @@ import {
 } from "../components/ui";
 import { BackupPage } from "./BackupPage";
 
-const PROVIDERS: {
-  id: string;
-  label: string;
-  detail: string;
-  endpoint: string;
-  modelPlaceholder: string;
-}[] = [
-  {
-    id: "custom",
-    label: "自定义接口",
-    detail: "任意 OpenAI / Claude / Gemini 兼容端点",
-    endpoint: "",
-    modelPlaceholder: "deepseek-chat",
-  },
-  {
-    id: "openai",
-    label: "OpenAI",
-    detail: "api.openai.com 官方端点",
-    endpoint: "https://api.openai.com/v1",
-    modelPlaceholder: "gpt-4.1-mini",
-  },
-  {
-    id: "claude",
-    label: "Claude",
-    detail: "Anthropic 官方 Messages API",
-    endpoint: "https://api.anthropic.com/v1",
-    modelPlaceholder: "claude-sonnet-4-5",
-  },
-  {
-    id: "gemini",
-    label: "Gemini",
-    detail: "Google Gemini generateContent API",
-    endpoint: "https://generativelanguage.googleapis.com",
-    modelPlaceholder: "gemini-2.5-flash",
-  },
-  {
-    id: "deepseek",
-    label: "DeepSeek",
-    detail: "api.deepseek.com 官方端点",
-    endpoint: "https://api.deepseek.com/beta",
-    modelPlaceholder: "deepseek-chat",
-  },
-  {
-    id: "openrouter",
-    label: "OpenRouter",
-    detail: "openrouter.ai 聚合端点",
-    endpoint: "https://openrouter.ai/api/v1",
-    modelPlaceholder: "anthropic/claude-sonnet-4-5",
-  },
-];
+const EMPTY_PROVIDER: ProviderCatalogEntry = {
+  id: "custom",
+  name: "自定义接口",
+  api_format: "openai_compat",
+  base_url: "",
+  default_model: "",
+  models: [],
+};
 
 const API_FORMATS: { id: string; label: string; detail: string }[] = [
   { id: "openai_compat", label: "OpenAI Chat Completions", detail: "/chat/completions" },
@@ -128,20 +94,65 @@ export function SettingsPage() {
         : "default",
   );
   const cacheTtl = signal(initial.prompt_cache_ttl || "5m");
+  const customHeaders = signal<CustomHeaderEntry[]>(
+    initial.custom_headers ?? [],
+  );
+  const extraBody = signal(
+    initial.extra_body ? JSON.stringify(initial.extra_body, null, 2) : "",
+  );
   const saving = signal(false);
   const probing = signal(false);
   const models = signal<string[]>([]);
   const modelsError = signal("");
   const probeNotice = signal("");
   const probeError = signal("");
+  const providerCatalog = signal<ProviderCatalogEntry[]>([]);
+  const providerPickerOpen = signal(false);
+  const providerQuery = signal("");
+  const modelPickerOpen = signal(false);
+  const modelQuery = signal("");
 
+  async function initializeProviderCatalog() {
+    try {
+      const catalog = await loadProviderCatalog();
+      providerCatalog.set(catalog.providers);
+    } catch {
+      providerCatalog.set([EMPTY_PROVIDER]);
+    }
+  }
+  void initializeProviderCatalog();
+
+  const allProviders = computed(() => {
+    const list = providerCatalog();
+    return list.length > 0 ? list : [EMPTY_PROVIDER];
+  });
   const providerMeta = computed(
-    () => PROVIDERS.find((item) => item.id === provider()) ?? PROVIDERS[0],
+    () => allProviders().find((item) => item.id === provider()) ?? EMPTY_PROVIDER,
   );
-  const formatMeta = computed(
-    () => API_FORMATS.find((item) => item.id === apiFormat()) ?? API_FORMATS[0],
+  const filteredProviders = computed(() => {
+    const query = providerQuery().trim().toLowerCase();
+    if (!query) return allProviders();
+    return allProviders().filter(
+      (item) =>
+        item.name.toLowerCase().includes(query) ||
+        item.id.toLowerCase().includes(query),
+    );
+  });
+  const modelPlaceholder = computed(() =>
+    provider() === "custom"
+      ? "例如 deepseek-chat"
+      : providerMeta().default_model || "模型名称",
   );
-  const modelPlaceholder = computed(() => providerMeta().modelPlaceholder);
+  const availableModels = computed(() =>
+    models().length > 0 ? models() : providerMeta().models,
+  );
+  const filteredModels = computed(() => {
+    const query = modelQuery().trim().toLowerCase();
+    if (!query) return availableModels();
+    return availableModels().filter((item) =>
+      item.toLowerCase().includes(query),
+    );
+  });
   const configured = computed(
     () =>
       config().model !== "" &&
@@ -149,10 +160,9 @@ export function SettingsPage() {
   );
   const configuredLabel = computed(() => {
     if (!configured()) return "尚未配置模型连接";
-    const meta = PROVIDERS.find((item) => item.id === config().provider);
-    return `已配置：${meta?.label ?? config().provider} · ${config().model}`;
+    const meta = allProviders().find((item) => item.id === config().provider);
+    return `已配置：${meta?.name ?? config().provider} · ${config().model}`;
   });
-  const visibleModels = computed(() => models().slice(0, 80));
 
   function resetProbe() {
     modelsError.set("");
@@ -160,19 +170,46 @@ export function SettingsPage() {
     probeError.set("");
   }
 
+  function updateHeader(index: number, patch: Partial<CustomHeaderEntry>) {
+    customHeaders.update((items) =>
+      items.map((entry, current) =>
+        current === index ? { ...entry, ...patch } : entry,
+      ),
+    );
+  }
+
+  function addHeader() {
+    customHeaders.update((items) => [...items, { name: "", value: "" }]);
+  }
+
+  function removeHeader(index: number) {
+    customHeaders.update((items) =>
+      items.filter((_, current) => current !== index),
+    );
+  }
+
+  function probeHeaders(): CustomHeaderEntry[] {
+    return customHeaders()
+      .filter((entry) => entry.name.trim() !== "" || entry.value.trim() !== "")
+      .map((entry) => ({ name: entry.name, value: entry.value }));
+  }
+
   function chooseProvider(id: string) {
-    const meta = PROVIDERS.find((item) => item.id === id);
+    const meta = allProviders().find((item) => item.id === id);
     if (!meta) return;
     provider.set(id);
     if (id === "custom") {
       if (
         baseUrl() === "" ||
-        PROVIDERS.some((item) => item.id !== "custom" && item.endpoint === baseUrl())
+        allProviders().some(
+          (item) => item.id !== "custom" && item.base_url === baseUrl(),
+        )
       ) {
         baseUrl.set("");
       }
     } else {
-      baseUrl.set(meta.endpoint);
+      baseUrl.set(meta.base_url);
+      apiFormat.set(meta.api_format || "openai_compat");
     }
     models.set([]);
     resetProbe();
@@ -190,6 +227,7 @@ export function SettingsPage() {
       api_format: apiFormat(),
       base_url: baseUrl().trim(),
       api_key: apiKey().trim(),
+      custom_headers: probeHeaders(),
     };
   }
 
@@ -210,7 +248,7 @@ export function SettingsPage() {
       models.set(found);
       if (mode === "test") {
         probeNotice.set(
-          `连接成功：${providerMeta().label} 可用模型 ${result.count} 个`,
+          `连接成功：${providerMeta().name} 可用模型 ${result.count} 个`,
         );
       } else {
         probeNotice.set(`已拉取 ${result.count} 个模型，点击模型名称即可填入`);
@@ -245,6 +283,8 @@ export function SettingsPage() {
           reasoningEffort().trim() === "" ? null : reasoningEffort().trim(),
         include_reasoning:
           includeReasoning() === "default" ? null : includeReasoning() === "on",
+        custom_headers: customHeaders(),
+        extra_body: extraBody().trim() === "" ? null : extraBody(),
         prompt_cache_ttl: cacheTtl(),
       });
       const updated = await saveOptions({
@@ -271,6 +311,12 @@ export function SettingsPage() {
             : "default",
       );
       cacheTtl.set(providerUpdated.prompt_cache_ttl || cacheTtl());
+      customHeaders.set(providerUpdated.custom_headers ?? []);
+      extraBody.set(
+        providerUpdated.extra_body
+          ? JSON.stringify(providerUpdated.extra_body, null, 2)
+          : "",
+      );
       contextWindow.set(numberText(updated.context_window ?? null));
       temperature.set(numberText(updated.temperature));
       maxTokens.set(numberText(updated.max_tokens));
@@ -287,7 +333,18 @@ export function SettingsPage() {
     }
   }
 
+  effect(() => {
+    if (!nativeIOSHeader() || settingsSection() !== "model") return;
+    return bindIOSHeaderAction({
+      key: "save-settings",
+      label: saving() ? "保存中…" : "保存设置",
+      disabled: saving(),
+      onPress: () => void save(),
+    });
+  });
+
   return (
+    <View class="flex-1">
     <PageScaffold
       title="设置"
       description="配置模型服务与默认生成参数，以及本地数据备份。用户人设和提示词预设属于内容资产，放在「库」中管理。"
@@ -295,7 +352,7 @@ export function SettingsPage() {
       hideHeader={compact()}
       maxWidth={860}
       footer={
-        settingsSection() === "model" ? (
+        settingsSection() === "model" && !nativeIOSHeader() ? (
           <SaveBar>
             <View class="flex-1 gap-2" style={{ minWidth: 180 }}>
               <NoticeBar
@@ -304,11 +361,7 @@ export function SettingsPage() {
                 tone="error"
               />
               <NoticeBar testID="settings-notice" message={notice()} />
-              {!settingsError() && !notice() ? (
-                <Text class="text-xs text-muted-foreground">
-                  修改后点击保存，模型连接与生成默认会用于下一次对话。
-                </Text>
-              ) : null}
+
             </View>
             <ActionButton
               testID="save-settings"
@@ -337,8 +390,18 @@ export function SettingsPage() {
         <BackupPage embedded />
       ) : (
         <>
+          {nativeIOSHeader() ? (
+            <View class="gap-2">
+              <NoticeBar
+                testID="settings-error"
+                message={settingsError()}
+                tone="error"
+              />
+              <NoticeBar testID="settings-notice" message={notice()} />
+            </View>
+          ) : null}
           <SectionCard
-            title="1. 模型服务"
+            title="模型服务"
             description="连接模型接口：先选服务商，再填写模型与 API Key。固定服务商使用内置端点，自定义接口可指定 API 格式。"
           >
             <View class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-2.5">
@@ -350,34 +413,22 @@ export function SettingsPage() {
               <Text class="flex-1 text-xs text-muted-foreground">
                 {configuredLabel()}
               </Text>
-              {configured() ? (
-                <Badge tone="primary">
-                  <Text class="text-xs">已就绪</Text>
-                </Badge>
-              ) : (
-                <Badge tone="outline">
-                  <Text class="text-xs">未完成</Text>
-                </Badge>
-              )}
             </View>
 
             <View class="gap-2">
               <Text class="text-xs font-medium text-muted-foreground">
                 服务商
               </Text>
-              <ChoiceGroup
-                accessibilityLabel="服务商"
-                items={PROVIDERS.map((item) => ({
-                  value: item.id,
-                  label: item.label,
-                  testID: `settings-provider-${item.id}`,
-                }))}
-                value={provider()}
-                onChange={(value) => chooseProvider(value)}
+              <ActionButton
+                testID="settings-provider-select"
+                label={providerMeta().name}
+                tone="outline"
+                accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
+                onPress={() => {
+                  providerQuery.set("");
+                  providerPickerOpen.set(true);
+                }}
               />
-              <Text class="text-xs text-muted-foreground">
-                {providerMeta().detail}
-              </Text>
             </View>
 
             {provider() === "custom" ? (
@@ -395,9 +446,7 @@ export function SettingsPage() {
                   value={apiFormat()}
                   onChange={(value) => chooseApiFormat(value)}
                 />
-                <Text class="text-xs text-muted-foreground">
-                  {`当前格式 ${formatMeta().label}：请求路径 ${formatMeta().detail}`}
-                </Text>
+
               </View>
             ) : null}
 
@@ -408,23 +457,37 @@ export function SettingsPage() {
               placeholder={
                 provider() === "custom"
                   ? "https://api.deepseek.com/v1"
-                  : providerMeta().endpoint
+                  : providerMeta().base_url
               }
               hint={
                 provider() === "custom"
                   ? "请求地址会拼接对应 API 格式路径，请包含版本路径"
-                  : `使用内置端点 ${providerMeta().endpoint}`
+                  : `使用内置端点 ${providerMeta().base_url}`
               }
               onChange={(value) => baseUrl.set(value)}
             />
-            <Field
-              label="模型"
-              testID="settings-model"
-              value={model()}
-              placeholder={modelPlaceholder()}
-              hint="可手动输入，也可拉取模型列表后点击选择"
-              onChange={(value) => model.set(value)}
-            />
+            <View class="flex-row items-end gap-2">
+              <View class="flex-1">
+                <Field
+                  label="模型"
+                  testID="settings-model"
+                  value={model()}
+                  placeholder={modelPlaceholder()}
+                  onChange={(value) => model.set(value)}
+                />
+              </View>
+              <ActionButton
+                testID="settings-model-select"
+                label="选择模型"
+                tone="outline"
+                accessibilityLabel="选择模型"
+                disabled={availableModels().length === 0}
+                onPress={() => {
+                  modelQuery.set("");
+                  modelPickerOpen.set(true);
+                }}
+              />
+            </View>
             <Field
               label="API Key"
               testID="settings-key"
@@ -470,32 +533,7 @@ export function SettingsPage() {
               tone="error"
             />
 
-            {models().length > 0 ? (
-              <View testID="settings-model-list" class="gap-2">
-                <View class="flex-row flex-wrap items-center justify-between gap-2">
-                  <Text class="text-xs font-medium text-muted-foreground">
-                    {`可选模型 ${models().length} 个`}
-                  </Text>
-                  {models().length > visibleModels().length ? (
-                    <Text class="text-xs text-muted-foreground">
-                      {`仅显示前 ${visibleModels().length} 个`}
-                    </Text>
-                  ) : null}
-                </View>
-                <View class="flex-row flex-wrap gap-2">
-                  <Each of={visibleModels()} key={(item) => item}>
-                    {(item) => (
-                      <ActionButton
-                        testID={`settings-model-option-${item()}`}
-                        label={item()}
-                        tone={model() === item() ? "primary" : "outline"}
-                        onPress={() => model.set(item())}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </View>
-            ) : null}
+
           </SectionCard>
 
           <CollapsibleCard
@@ -545,9 +583,7 @@ export function SettingsPage() {
                 <Text class="text-sm text-card-foreground">
                   思考输出
                 </Text>
-                <Text class="text-xs text-muted-foreground">
-                  控制是否把模型思考内容作为流式输出的一部分
-                </Text>
+
               </View>
               <ChoiceGroup
                 accessibilityLabel="思考输出"
@@ -589,14 +625,90 @@ export function SettingsPage() {
                 value={cacheTtl()}
                 onChange={(value) => cacheTtl.set(value)}
               />
-              <Text class="text-xs text-muted-foreground">
-                稳定前缀（系统提示词/角色设定/用户人设/启用的世界书）与历史交界处会插入 cache_control 断点，不改写历史消息。
-              </Text>
+
             </View>
+
+            <View
+              testID="settings-custom-headers"
+              class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
+            >
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-xs font-medium text-muted-foreground">
+                  自定义请求头
+                </Text>
+                <ActionButton
+                  testID="settings-header-add"
+                  label="添加"
+                  tone="outline"
+                  onPress={addHeader}
+                />
+              </View>
+              {customHeaders().length === 0 ? (
+                <Text class="text-xs text-muted-foreground">
+                  未设置；同名请求头会覆盖内置请求头
+                </Text>
+              ) : null}
+              <Each of={customHeaders()} key="index">
+                {(entry, index) => (
+                  <View
+                    class={
+                      compact()
+                        ? "gap-2"
+                        : "flex-row items-center gap-2"
+                    }
+                  >
+                    <Input
+                      testID={`settings-header-name-${index()}`}
+                      accessibilityLabel="请求头名称"
+                      value={entry().name}
+                      placeholder="Header 名称"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      onChange={(event: { value: string }) =>
+                        updateHeader(index(), { name: event.value })
+                      }
+                      class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
+                        compact() ? "w-full" : "flex-1"
+                      }`}
+                    />
+                    <Input
+                      testID={`settings-header-value-${index()}`}
+                      accessibilityLabel="请求头值"
+                      value={entry().value}
+                      placeholder="Header 值"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      onChange={(event: { value: string }) =>
+                        updateHeader(index(), { value: event.value })
+                      }
+                      class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
+                        compact() ? "w-full" : "flex-1"
+                      }`}
+                    />
+                    <ActionButton
+                      testID={`settings-header-remove-${index()}`}
+                      label="移除"
+                      tone="ghost"
+                      onPress={() => removeHeader(index())}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+
+            <Field
+              label="额外请求体（JSON）"
+              testID="settings-extra-body"
+              value={extraBody()}
+              placeholder='例如 {"thinking": {"type": "enabled"}}'
+              multiline
+              minHeight={80}
+              onChange={(value) => extraBody.set(value)}
+            />
           </CollapsibleCard>
 
           <SectionCard
-            title="2. 生成默认"
+            title="生成默认"
             description="控制每次回复的上下文窗口、随机性与最大输出；留空表示使用接口默认值。对所有角色与提示词预设生效。"
           >
             <Field
@@ -659,12 +771,129 @@ export function SettingsPage() {
                 />
               </View>
             </View>
-            <Text class="text-xs text-muted-foreground">
-              用户名字与用户人设在「库 → 人设」；提示词拼接模板在「库 → 提示词预设」；世界书触发与启用状态在「库 → 世界书」。这里只放模型响应本身的参数。
-            </Text>
+
           </SectionCard>
         </>
       )}
     </PageScaffold>
+    <AppDialog
+      open={providerPickerOpen()}
+      animation="fade"
+      testID="provider-picker"
+      accessibilityLabel="选择服务商"
+      width={compact() ? "100%" : 460}
+      height={compact() ? "82%" : "72%"}
+      onCancel={() => providerPickerOpen.set(false)}
+      panelClass="gap-3"
+    >
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="text-sm font-semibold text-card-foreground">
+          选择服务商
+        </Text>
+        <ActionButton
+          testID="provider-picker-close"
+          label="关闭"
+          onPress={() => providerPickerOpen.set(false)}
+        />
+      </View>
+      <Input
+        testID="provider-picker-search"
+        accessibilityLabel="搜索服务商"
+        value={providerQuery()}
+        placeholder="搜索服务商…"
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChange={(event: { value: string }) => providerQuery.set(event.value)}
+        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+      />
+      <Scroll class="flex-1">
+        <View class="gap-1 pb-2">
+          <Each of={filteredProviders()} key={(item) => item.id}>
+            {(item) => (
+              <Button
+                testID={`settings-provider-${item().id}`}
+                onPress={() => {
+                  chooseProvider(item().id);
+                  providerPickerOpen.set(false);
+                }}
+                class={`w-full flex-row items-center rounded-xl px-3 py-2.5 active:opacity-80 ${
+                  provider() === item().id ? "bg-muted" : ""
+                }`}
+              >
+                <Text class="flex-1 text-left text-sm text-card-foreground">
+                  {item().name}
+                </Text>
+                {provider() === item().id ? (
+                  <Text class="text-xs text-primary">当前</Text>
+                ) : null}
+              </Button>
+            )}
+          </Each>
+        </View>
+      </Scroll>
+    </AppDialog>
+    <AppDialog
+      open={modelPickerOpen()}
+      animation="fade"
+      testID="model-picker"
+      accessibilityLabel="选择模型"
+      width={compact() ? "100%" : 460}
+      height={compact() ? "82%" : "72%"}
+      onCancel={() => modelPickerOpen.set(false)}
+      panelClass="gap-3"
+    >
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="text-sm font-semibold text-card-foreground">
+          选择模型
+        </Text>
+        <ActionButton
+          testID="model-picker-close"
+          label="关闭"
+          onPress={() => modelPickerOpen.set(false)}
+        />
+      </View>
+      <Input
+        testID="model-picker-search"
+        accessibilityLabel="搜索模型"
+        value={modelQuery()}
+        placeholder="搜索模型…"
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChange={(event: { value: string }) => modelQuery.set(event.value)}
+        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+      />
+      {filteredModels().length === 0 ? (
+        <Text class="px-2 py-6 text-center text-xs text-muted-foreground">
+          没有匹配的模型
+        </Text>
+      ) : (
+        <Scroll class="flex-1">
+          <View class="gap-1 pb-2">
+            <Each of={filteredModels()} key={(item) => item}>
+              {(item) => (
+                <Button
+                  testID={`settings-model-option-${item()}`}
+                  onPress={() => {
+                    model.set(item());
+                    modelPickerOpen.set(false);
+                  }}
+                  class={`w-full flex-row items-center rounded-xl px-3 py-2.5 active:opacity-80 ${
+                    model() === item() ? "bg-muted" : ""
+                  }`}
+                >
+                  <Text class="flex-1 text-left text-sm text-card-foreground">
+                    {item()}
+                  </Text>
+                  {model() === item() ? (
+                    <Text class="text-xs text-primary">当前</Text>
+                  ) : null}
+                </Button>
+              )}
+            </Each>
+          </View>
+        </Scroll>
+      )}
+    </AppDialog>
+    </View>
   );
 }

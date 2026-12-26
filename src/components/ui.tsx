@@ -1,10 +1,11 @@
 import { colorScheme, computed, host, platform, safeAreaInsets, Scroll, signal, Text, token, windowSize, View } from "nsh";
-import type { JSX, Signal } from "nsh";
+import type { HeaderItem, JSX, Signal } from "nsh";
 import {
   Button,
   Collapsible,
   Dialog,
   Input,
+  Menu,
   Radio,
   RadioGroup,
   Switch,
@@ -16,8 +17,43 @@ export const compact = computed(() => windowSize().width < 760);
 export const medium = computed(() => windowSize().width < 1040);
 export const wide = computed(() => windowSize().width >= 1180);
 export const iosMobile = computed(() => compact() && platform.os === "ios");
+
+export interface IOSHeaderAction {
+  key: string;
+  label: string;
+  symbol?: string;
+  disabled?: boolean;
+  onPress: () => void;
+}
+
+/** The save/primary action the active iOS page exposes in its native navigation bar. */
+export const iosHeaderAction = signal<IOSHeaderAction | null>(null);
+
+export function bindIOSHeaderAction(action: IOSHeaderAction): () => void {
+  iosHeaderAction.set(action);
+  return () => {
+    if (iosHeaderAction()?.key === action.key) iosHeaderAction.set(null);
+  };
+}
+
+export function iosSaveHeaderItems(
+  action?: IOSHeaderAction | null,
+): HeaderItem[] | undefined {
+  if (!action) return undefined;
+  return [
+    {
+      key: action.key,
+      symbol: action.symbol ?? "checkmark",
+      label: action.label,
+      disabled: action.disabled,
+      onPress: action.onPress,
+    },
+  ];
+}
 export const isTestHost = () =>
   (host.params as Record<string, unknown> | null)?.isolatedTestData === true;
+/** Real iOS phone UI: tests keep the headed fallback buttons for assertions. */
+export const nativeIOSHeader = computed(() => iosMobile() && !isTestHost());
 /** Native SplitView columns for larger layouts; headless tests fall back to rows because the test host stacks columns at the same origin. */
 export const nativeSplit = computed(() => !compact() && !isTestHost());
 /** iOS/Android system headers are shown when a SplitView column is wrapped in NavPage. */
@@ -277,11 +313,14 @@ export function Field(props: {
   multiline?: boolean;
   masked?: boolean;
   minHeight?: number;
+  hideLabel?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
-    <View class="gap-1.5">
-      <Text class="text-xs font-medium text-muted-foreground">{props.label}</Text>
+    <View class={compact() ? "gap-1" : "gap-1.5"}>
+      {props.hideLabel ? null : (
+        <Text class="text-xs font-medium text-muted-foreground">{props.label}</Text>
+      )}
       <Input
         testID={props.testID}
         accessibilityLabel={props.label}
@@ -296,9 +335,7 @@ export function Field(props: {
         class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
         style={props.multiline ? { minHeight: props.minHeight ?? 92 } : undefined}
       />
-      {props.hint ? (
-        <Text class="text-xs text-muted-foreground">{props.hint}</Text>
-      ) : null}
+      {null}
     </View>
   );
 }
@@ -312,20 +349,17 @@ export function SectionCard(props: {
 }) {
   return (
     <View
-      class={`gap-4 rounded-2xl border border-border bg-card ${
-        compact() ? "p-4" : "p-5"
+      class={`border border-border bg-card ${
+        compact() ? "gap-3 rounded-xl p-3.5" : "gap-3 rounded-2xl p-4"
       } ${props.class ?? ""}`}
     >
-      {props.title || props.description || props.action ? (
-        <View class="flex-row items-start justify-between gap-4">
-          <View class="flex-1 gap-1">
+      {props.title || props.action ? (
+        <View class="flex-row items-start justify-between gap-3">
+          <View class="flex-1">
             {props.title ? (
-              <Text class="text-base font-semibold text-card-foreground">
+              <Text class="text-sm font-semibold text-card-foreground">
                 {props.title}
               </Text>
-            ) : null}
-            {props.description ? (
-              <Text class="text-xs text-muted-foreground">{props.description}</Text>
             ) : null}
           </View>
           {props.action ?? null}
@@ -354,19 +388,19 @@ export function CollapsibleCard(props: {
   return (
     <View
       testID={props.testID}
-      class={`rounded-2xl border border-border bg-card ${
-        compact() ? "p-4" : "p-5"
+      class={`border border-border bg-card ${
+        compact() ? "rounded-xl p-3.5" : "rounded-2xl p-4"
       } ${props.class ?? ""}`}
     >
       <Collapsible
         open={open()}
-        class="gap-4"
-        content={<View class="gap-4">{props.children}</View>}
+        class="gap-3"
+        content={<View class="gap-3">{props.children}</View>}
       >
-        <View class="flex-row flex-wrap items-start justify-between gap-3">
-          <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
+        <View class="flex-row flex-wrap items-center justify-between gap-3">
+          <View class="flex-1" style={{ minWidth: 140 }}>
             <View class="flex-row flex-wrap items-center gap-2">
-              <Text class="text-base font-semibold text-card-foreground">
+              <Text class="text-sm font-semibold text-card-foreground">
                 {props.title}
               </Text>
               {props.advanced ? (
@@ -380,11 +414,6 @@ export function CollapsibleCard(props: {
                 </Badge>
               ) : null}
             </View>
-            {props.description ? (
-              <Text class="text-xs text-muted-foreground">
-                {props.description}
-              </Text>
-            ) : null}
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
             {props.action ?? null}
@@ -453,26 +482,17 @@ export function PageScaffold(props: {
       <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         <View
           testID={props.testID}
-          class="gap-5"
+          class={compact() ? "gap-3" : "gap-4"}
           style={{
             alignSelf: "center",
             width: "100%",
             maxWidth,
-            paddingLeft: compact() ? 16 : 32,
-            paddingRight: compact() ? 16 : 32,
-            paddingTop: props.hideHeader ? (compact() ? 12 : 16) : compact() ? 20 : 32,
-            paddingBottom: props.footer ? 24 : 96,
+            paddingLeft: compact() ? 16 : 28,
+            paddingRight: compact() ? 16 : 28,
+            paddingTop: compact() ? 12 : 20,
+            paddingBottom: props.footer ? 24 : compact() ? 72 : 80,
           }}
         >
-          {props.hideHeader ? null : (
-            <PageHeader
-              title={props.title}
-              description={props.description}
-              eyebrow={props.eyebrow}
-            >
-              {props.actions}
-            </PageHeader>
-          )}
           {props.children}
         </View>
       </Scroll>
@@ -622,16 +642,15 @@ export function EmptyState(props: {
   class?: string;
 }) {
   return (
-    <View class={`items-center justify-center gap-2.5 px-8 py-10 ${props.class ?? ""}`}>
+    <View
+      class={`items-center justify-center gap-2.5 px-8 ${
+        compact() ? "py-7" : "py-10"
+      } ${props.class ?? ""}`}
+    >
       <View class="h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
         <Text class="text-lg text-muted-foreground">{props.glyph ?? "✦"}</Text>
       </View>
       <Text class="text-base font-medium text-foreground">{props.title}</Text>
-      {props.description ? (
-        <Text class="text-center text-xs text-muted-foreground">
-          {props.description}
-        </Text>
-      ) : null}
       {props.children}
     </View>
   );
@@ -648,6 +667,37 @@ const BUTTON_TONES: Record<ButtonTone, { box: string; text: string }> = {
   outline: { box: "border border-border bg-card", text: "text-foreground" },
   ghost: { box: "bg-transparent", text: "text-muted-foreground" },
 };
+
+
+export const MENU_ITEM_CLASS =
+  "rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80";
+
+/** A compact overflow trigger for secondary actions. */
+export function MoreMenu(props: {
+  testID?: string;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+  children?: JSX.Element;
+}) {
+  return (
+    <Menu
+      placement="bottom"
+      align="end"
+      popupClass="min-w-48 rounded-xl border border-border bg-card p-1.5"
+      trigger={
+        <ActionButton
+          testID={props.testID}
+          label="⋯"
+          tone="outline"
+          disabled={props.disabled}
+          accessibilityLabel={props.accessibilityLabel ?? "更多操作"}
+        />
+      }
+    >
+      {props.children}
+    </Menu>
+  );
+}
 
 export function ActionButton(props: {
   label: string;

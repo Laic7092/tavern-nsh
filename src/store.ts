@@ -19,6 +19,7 @@ import type {
   PromptPreset,
   PromptPresetLibrary,
   PromptPresetRecord,
+  ProviderCatalog,
   ProviderConfigPatch,
   ProviderModelList,
   ProviderProbeRequest,
@@ -91,6 +92,8 @@ export const config = signal<LlmConfigInfo>({
   top_k: null,
   reasoning_effort: null,
   include_reasoning: null,
+  custom_headers: [],
+  extra_body: null,
   prompt_cache_ttl: "5m",
   active_world_books: [],
   world_info: { ...DEFAULT_WORLD_INFO_SETTINGS },
@@ -667,7 +670,9 @@ export async function boot() {
     }
   } catch (error) {
     ready.set(true);
-    chatError.set(`打开数据目录失败：${messageOf(error)}`);
+    const message = `打开数据目录失败：${messageOf(error)}`;
+    chatError.set(message);
+    charactersError.set(message);
   }
 }
 
@@ -877,6 +882,11 @@ export async function saveProviderConfig(
   ) as LlmConfigInfo;
   config.set(updated);
   return updated;
+}
+
+export async function loadProviderCatalog(): Promise<ProviderCatalog> {
+  const raw = await Tavern.providerCatalog();
+  return JSON.parse(raw) as ProviderCatalog;
 }
 
 export async function listProviderModels(
