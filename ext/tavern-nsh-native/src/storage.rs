@@ -6,13 +6,18 @@ use serde_json::{Map, Value, json};
 use crate::character_book;
 use crate::config::{
     LlmConfig, LlmConfigView, default_provider_base_url, effective_context_window,
-    normalize_api_format, normalize_cache_ttl, normalize_provider, provider_secret_key,
+    ensure_connection_profiles, ensure_personas, normalize_api_format, normalize_cache_ttl,
+    normalize_provider, profile_secret_key, provider_secret_key,
 };
 use crate::model::CharacterDto;
 use crate::png_card::{embed_card_in_png, extract_card_from_png};
 use crate::world_info::world_book_path;
 
 pub(crate) const CONFIG_RELATIVE_PATH: &str = "tavern-nsh/config.json";
+
+fn profile_headers_secret_key(profile_id: &str) -> String {
+    format!("profile_headers:{}", profile_id.trim())
+}
 
 pub(crate) fn config_path_for(root: &Path) -> PathBuf {
     root.join(CONFIG_RELATIVE_PATH)
@@ -408,6 +413,8 @@ impl AppState {
                     format!("写入默认角色失败 {}：{error}", default_path.display())
                 })?;
         }
+        let config = self.read_config().await;
+        self.write_config(&config).await?;
         Ok(())
     }
 
@@ -427,17 +434,66 @@ impl AppState {
         {
             config.custom_headers = headers;
         }
+        let mut restored_headers = Vec::new();
+        for profile in &config.connection_profiles {
+            if !profile.custom_headers.is_empty() {
+                continue;
+            }
+            let key = profile_headers_secret_key(&profile.id);
+            if let Ok(Some(raw)) = self.read_secret(&key).await
+                && let Ok(headers) =
+                    serde_json::from_str::<Vec<crate::config::CustomHeaderEntry>>(&raw)
+            {
+                restored_headers.push((profile.id.clone(), headers));
+            }
+        }
+        for (profile_id, headers) in restored_headers {
+            if let Some(profile) = config
+                .connection_profiles
+                .iter_mut()
+                .find(|profile| profile.id == profile_id)
+            {
+                profile.custom_headers = headers;
+            }
+        }
+        ensure_personas(&mut config);
+        ensure_connection_profiles(&mut config);
         config
+    }
+
+    pub async fn read_active_api_key(&self, config: &LlmConfig) -> Result<String, String> {
+        if let Some(profile_id) = config.active_connection_profile_id.as_deref()
+            && let Some(secret) = self.read_secret(&profile_secret_key(profile_id)).await?
+            && !secret.trim().is_empty()
+        {
+            return Ok(secret);
+        }
+        let provider = normalize_provider(&config.provider)
+            .unwrap_or_else(|_| "custom".to_string());
+        Ok(self
+            .read_secret(&provider_secret_key(&provider))
+            .await?
+            .unwrap_or_default())
     }
 
     pub async fn write_config(&self, config: &LlmConfig) -> Result<(), String> {
         let mut persisted = config.clone();
         persisted.custom_headers = Vec::new();
+        for profile in &mut persisted.connection_profiles {
+            profile.custom_headers = Vec::new();
+        }
         let raw = serde_json::to_string_pretty(&persisted).map_err(|error| error.to_string())?;
         atomic_write(&self.config_path(), raw.as_bytes()).await?;
         let headers = serde_json::to_string(&config.custom_headers)
             .map_err(|error| error.to_string())?;
-        self.write_secret("custom_headers", &headers).await
+        self.write_secret("custom_headers", &headers).await?;
+        for profile in &config.connection_profiles {
+            let key = profile_headers_secret_key(&profile.id);
+            let raw_headers = serde_json::to_string(&profile.custom_headers)
+                .map_err(|error| error.to_string())?;
+            self.write_secret(&key, &raw_headers).await?;
+        }
+        Ok(())
     }
 
     fn secrets_path(&self) -> PathBuf {
@@ -475,11 +531,9 @@ impl AppState {
     pub async fn build_config_view(&self, config: LlmConfig) -> Result<LlmConfigView, String> {
         let provider = normalize_provider(&config.provider)
             .unwrap_or_else(|_| "custom".to_string());
-        let has_key = self
-            .read_secret(&provider_secret_key(&provider))
-            .await?
-            .is_some_and(|value| !value.trim().is_empty());
+        let has_key = !self.read_active_api_key(&config).await?.trim().is_empty();
         let user_name = config.effective_user_name();
+        let effective_persona = config.effective_persona();
         let context_window = effective_context_window(&config) as u32;
         let prompt_preset = config.active_prompt_preset_id.as_deref().and_then(|id| {
             config
@@ -488,8 +542,12 @@ impl AppState {
                 .find(|record| record.id == id)
                 .map(|record| record.preset.clone())
         });
-        let base_url = if provider == "custom" {
-            config.base_url
+        let base_url = if provider == "custom" || crate::config::is_local_provider(&provider) {
+            if config.base_url.trim().is_empty() && provider != "custom" {
+                default_provider_base_url(&provider)
+            } else {
+                config.base_url
+            }
         } else if config.base_url.trim().is_empty() {
             default_provider_base_url(&provider)
         } else {
@@ -504,7 +562,7 @@ impl AppState {
             model: config.model,
             has_key,
             user_name,
-            persona: config.persona,
+            persona: effective_persona,
             temperature: config.temperature,
             max_tokens: config.max_tokens,
             top_p: config.top_p,
@@ -523,6 +581,10 @@ impl AppState {
             prompt_preset,
             active_prompt_preset_id: config.active_prompt_preset_id,
             context_window,
+            personas: config.personas,
+            active_persona_id: config.active_persona_id,
+            connection_profiles: config.connection_profiles,
+            active_connection_profile_id: config.active_connection_profile_id,
         })
     }
 

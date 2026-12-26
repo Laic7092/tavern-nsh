@@ -89,14 +89,48 @@ pub(crate) fn provider_catalog_json() -> Result<String, String> {
             .then_with(|| left.id.cmp(&right.id))
     });
 
-    let mut providers = vec![json!({
-        "id": "custom",
-        "name": "自定义接口",
-        "api_format": "openai_compat",
-        "base_url": "",
-        "default_model": "",
-        "models": [],
-    })];
+    let mut providers = vec![
+        json!({
+            "id": "custom",
+            "name": "自定义接口",
+            "api_format": "openai_compat",
+            "base_url": "",
+            "default_model": "",
+            "models": [],
+        }),
+        json!({
+            "id": "ollama",
+            "name": "Ollama",
+            "api_format": "openai_compat",
+            "base_url": "http://localhost:11434/v1",
+            "default_model": "llama3.1",
+            "models": [],
+        }),
+        json!({
+            "id": "lmstudio",
+            "name": "LM Studio",
+            "api_format": "openai_compat",
+            "base_url": "http://localhost:1234/v1",
+            "default_model": "local-model",
+            "models": [],
+        }),
+        json!({
+            "id": "llamacpp",
+            "name": "llama.cpp",
+            "api_format": "openai_compat",
+            "base_url": "http://localhost:8080/v1",
+            "default_model": "local-model",
+            "models": [],
+        }),
+        json!({
+            "id": "vllm",
+            "name": "vLLM",
+            "api_format": "openai_compat",
+            "base_url": "http://localhost:8000/v1",
+            "default_model": "local-model",
+            "models": [],
+        }),
+    ];
     providers.extend(entries.into_iter().map(provider_entry));
     serde_json::to_string(&json!({
         "providers": providers,

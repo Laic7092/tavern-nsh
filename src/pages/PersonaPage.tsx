@@ -1,26 +1,54 @@
-import { effect, signal } from "nsh";
-import { config, messageOf, saveOptions } from "../store";
-import { Field, PageScaffold, SectionCard } from "../components/ui";
+import { effect, signal, Text, View } from "nsh";
+import {
+  config,
+  deletePersona,
+  loadPersonas,
+  messageOf,
+  savePersona,
+  setActivePersona,
+} from "../store";
+import type { Persona, PersonaLibrary } from "../types";
+import { ActionButton, Field, PageScaffold, SectionCard } from "../components/ui";
 import { notify, toastSignal } from "../toast";
 
+function initialLibrary(): PersonaLibrary {
+  const cfg = config();
+  return {
+    active_id: cfg.active_persona_id ?? cfg.personas?.[0]?.id ?? null,
+    personas: cfg.personas ?? [],
+  };
+}
+
 export function PersonaPage() {
-  const initial = config();
-  const userName = signal(initial.user_name || "User");
-  const persona = signal(initial.persona || "");
-  const savedUserName = signal(initial.user_name || "User");
-  const savedPersona = signal(initial.persona || "");
+  const library = signal<PersonaLibrary>(initialLibrary());
+  const selectedId = signal("");
+  const userName = signal("");
+  const description = signal("");
+  const savedUserName = signal("");
+  const savedDescription = signal("");
   const saving = signal(false);
   const error = signal("");
-  const pageNotice = signal("");
 
   toastSignal(() => error(), () => error.set(""), {
     tone: "error",
     testID: "persona-error",
   });
 
-  toastSignal(() => pageNotice(), () => pageNotice.set(""), {
-    testID: "persona-notice",
-  });
+  function applyPersona(persona: Persona | null) {
+    if (!persona) {
+      selectedId.set("");
+      userName.set("");
+      description.set("");
+      savedUserName.set("");
+      savedDescription.set("");
+      return;
+    }
+    selectedId.set(persona.id);
+    userName.set(persona.name);
+    description.set(persona.description);
+    savedUserName.set(persona.name);
+    savedDescription.set(persona.description);
+  }
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -32,42 +60,80 @@ export function PersonaPage() {
     }, delay);
   }
 
-  async function persist() {
-    const nextUser = userName();
-    const nextPersona = persona();
-    if (nextUser === savedUserName() && nextPersona === savedPersona()) return;
+  async function persist(explicit = false) {
+    const id = selectedId();
+    if (!id) return true;
+    const nextName = userName().trim() || "User";
+    const nextDescription = description();
+    if (
+      !explicit &&
+      nextName === savedUserName() &&
+      nextDescription === savedDescription()
+    ) {
+      return true;
+    }
     if (saving()) {
-      queueSave(200);
-      return;
+      if (!explicit) queueSave(200);
+      return false;
     }
     saving.set(true);
     error.set("");
-    pageNotice.set("");
     try {
-      await saveOptions({
-        user_name: nextUser,
-        persona: nextPersona,
+      const next = await savePersona({
+        id,
+        name: nextName,
+        description: nextDescription,
       });
-      savedUserName.set(nextUser);
-      savedPersona.set(nextPersona);
+      library.set(next);
+      savedUserName.set(nextName);
+      savedDescription.set(nextDescription);
+      if (userName() !== nextName) userName.set(nextName);
       notify("用户人设已保存", { testID: "persona-notice" });
+      return true;
     } catch (caught) {
       error.set(`保存用户人设失败：${messageOf(caught)}`);
+      return false;
     } finally {
       saving.set(false);
       if (
-        userName() !== savedUserName() ||
-        persona() !== savedPersona()
+        userName().trim() !== savedUserName() ||
+        description() !== savedDescription()
       ) {
         queueSave(500);
       }
     }
   }
 
+  const initial = initialLibrary();
+  applyPersona(
+    initial.personas.find((persona) => persona.id === initial.active_id) ??
+      initial.personas[0] ??
+      null,
+  );
+
+  async function load() {
+    try {
+      const current = await loadPersonas();
+      library.set(current);
+      const active =
+        current.personas.find((persona) => persona.id === selectedId()) ??
+        current.personas.find((persona) => persona.id === current.active_id) ??
+        current.personas[0] ??
+        null;
+      if (!savedUserName() && !savedDescription()) applyPersona(active);
+    } catch (caught) {
+      error.set(`读取用户人设失败：${messageOf(caught)}`);
+    }
+  }
+  void load();
+
   effect(() => {
-    const nextUser = userName();
-    const nextPersona = persona();
-    if (nextUser === savedUserName() && nextPersona === savedPersona()) return;
+    const nextName = userName();
+    const nextDescription = description();
+    if (!selectedId()) return;
+    if (nextName === savedUserName() && nextDescription === savedDescription()) {
+      return;
+    }
     queueSave(500);
     return () => {
       if (saveTimer) {
@@ -83,9 +149,102 @@ export function PersonaPage() {
         clearTimeout(saveTimer);
         saveTimer = undefined;
       }
-      void persist();
+      void persist(true);
     };
   });
+
+  async function switchTo(id: string) {
+    if (id === selectedId()) return;
+    await persist(true);
+    const persona = library().personas.find((item) => item.id === id) ?? null;
+    applyPersona(persona);
+  }
+
+  async function createPersona() {
+    await persist(true);
+    try {
+      const existingNames = new Set(library().personas.map((item) => item.name));
+      let index = library().personas.length + 1;
+      let name = `新人设 ${index}`;
+      while (existingNames.has(name)) {
+        index += 1;
+        name = `新人设 ${index}`;
+      }
+      const before = new Set(library().personas.map((item) => item.id));
+      const next = await savePersona({
+        name,
+        description: "",
+        color: "#6366f1",
+      });
+      library.set(next);
+      const created =
+        next.personas.find((persona) => !before.has(persona.id)) ??
+        next.personas[next.personas.length - 1] ??
+        null;
+      applyPersona(created);
+      notify(`已创建人设：${name}`, { testID: "persona-notice" });
+    } catch (caught) {
+      error.set(`创建人设失败：${messageOf(caught)}`);
+    }
+  }
+
+  async function duplicatePersona(persona: Persona) {
+    await persist(true);
+    try {
+      const before = new Set(library().personas.map((item) => item.id));
+      const next = await savePersona({
+        name: `${persona.name} 副本`,
+        description: persona.description,
+        avatar: persona.avatar,
+        color: persona.color,
+      });
+      library.set(next);
+      const created =
+        next.personas.find((item) => !before.has(item.id)) ??
+        next.personas[next.personas.length - 1] ??
+        null;
+      applyPersona(created);
+      notify(`已复制人设：${persona.name} 副本`, { testID: "persona-notice" });
+    } catch (caught) {
+      error.set(`复制人设失败：${messageOf(caught)}`);
+    }
+  }
+
+  async function activatePersona(persona: Persona) {
+    await persist(true);
+    try {
+      const next = await setActivePersona(persona.id);
+      library.set(next);
+      notify(`已设为默认人设：${persona.name}`, { testID: "persona-notice" });
+    } catch (caught) {
+      error.set(`切换人设失败：${messageOf(caught)}`);
+    }
+  }
+
+  async function removePersona(persona: Persona) {
+    await persist(true);
+    try {
+      const next = await deletePersona(persona.id);
+      library.set(next);
+      const target =
+        next.personas.find((item) => item.id === next.active_id) ??
+        next.personas[0] ??
+        null;
+      applyPersona(target);
+      notify(`已删除人设：${persona.name}`, { testID: "persona-notice" });
+    } catch (caught) {
+      error.set(`删除人设失败：${messageOf(caught)}`);
+    }
+  }
+
+  const sortedPersonas = () => {
+    const activeId = library().active_id;
+    return [...library().personas].sort(
+      (left, right) =>
+        Number(right.id === activeId) - Number(left.id === activeId) ||
+        left.name.localeCompare(right.name),
+    );
+  };
 
   return (
     <PageScaffold
@@ -94,7 +253,76 @@ export function PersonaPage() {
       maxWidth={860}
       hideHeader
     >
-      <SectionCard title="你的身份">
+      <SectionCard
+        title="人设库"
+        action={
+          <ActionButton
+            testID="persona-new"
+            label="新建人设"
+            tone="outline"
+            onPress={() => void createPersona()}
+          />
+        }
+      >
+        <Each of={sortedPersonas()} key={(persona) => persona.id}>
+          {(persona) => {
+            const active = () => library().active_id === persona().id;
+            const selected = () => selectedId() === persona().id;
+            return (
+              <View
+                testID={`persona-row-${persona().id}`}
+                class={`flex-row flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5 ${
+                  selected()
+                    ? "border-primary bg-muted"
+                    : "border-border bg-background"
+                }`}
+              >
+                <ActionButton
+                  testID={`persona-edit-${persona().id}`}
+                  label={persona().name || "未命名"}
+                  accessibilityLabel={`编辑人设 ${persona().name || "未命名"}`}
+                  tone={selected() ? "primary" : "ghost"}
+                  onPress={() => void switchTo(persona().id)}
+                />
+                {active() ? (
+                  <Text class="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
+                    默认
+                  </Text>
+                ) : (
+                  <ActionButton
+                    testID={`persona-activate-${persona().id}`}
+                    label="设为默认"
+                    accessibilityLabel={`设 ${persona().name} 为默认人设`}
+                    tone="outline"
+                    onPress={() => void activatePersona(persona())}
+                  />
+                )}
+                <View class="flex-1" />
+                <ActionButton
+                  testID={`persona-duplicate-${persona().id}`}
+                  label="复制"
+                  accessibilityLabel={`复制人设 ${persona().name}`}
+                  tone="outline"
+                  onPress={() => void duplicatePersona(persona())}
+                />
+                <ActionButton
+                  testID={`persona-delete-${persona().id}`}
+                  label="删除"
+                  accessibilityLabel={`删除人设 ${persona().name}`}
+                  tone="ghost"
+                  disabled={library().personas.length <= 1}
+                  onPress={() => void removePersona(persona())}
+                />
+              </View>
+            );
+          }}
+        </Each>
+        {library().personas.length === 0 ? (
+          <Text class="text-xs text-muted-foreground">还没有人设</Text>
+        ) : null}
+      </SectionCard>
+
+      <SectionCard title="编辑当前人设">
         <Field
           label="用户名称"
           testID="persona-user-name"
@@ -105,11 +333,11 @@ export function PersonaPage() {
         <Field
           label="用户人设"
           testID="persona-content"
-          value={persona()}
+          value={description()}
           placeholder="例如：一名游历四方的旅人，随身带着一本旧笔记。"
           multiline
           minHeight={120}
-          onChange={(value) => persona.set(value)}
+          onChange={(value) => description.set(value)}
         />
       </SectionCard>
     </PageScaffold>

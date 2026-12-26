@@ -209,6 +209,26 @@ pub async fn read_chat_value(
     if let Some(create_date) = header.get("create_date") {
         value["create_date"] = create_date.clone();
     }
+    if let Some(group) = header
+        .get("chat_metadata")
+        .and_then(|metadata| metadata.get("tavern_nsh_group"))
+        .filter(|value| value.is_object())
+    {
+        if let Some(group_id) = group.get("group_id").and_then(Value::as_str) {
+            value["group_id"] = json!(group_id);
+        }
+        if let Some(group_name) = group
+            .get("group_name")
+            .or_else(|| group.get("name"))
+            .and_then(Value::as_str)
+        {
+            value["group_name"] = json!(group_name);
+        }
+        if let Some(speaker) = group.get("active_speaker").and_then(Value::as_str) {
+            value["group_speaker"] = json!(speaker);
+        }
+        value["group"] = group.clone();
+    }
     Ok(value)
 }
 
@@ -259,7 +279,7 @@ pub async fn chat_session_id(
     Ok(fresh_chat_id(stable_chat_session_hash(character, file)))
 }
 
-async fn unique_chat_name(state: &AppState, character: &str, base: &str) -> Result<String, String> {
+pub(crate) async fn unique_chat_name(state: &AppState, character: &str, base: &str) -> Result<String, String> {
     let stem = base
         .trim()
         .strip_suffix(".jsonl")
@@ -361,6 +381,27 @@ pub async fn add_message(
     content: &str,
     generation_action: Option<&str>,
 ) -> Result<Value, String> {
+    add_message_with_speaker(
+        state,
+        character,
+        file,
+        is_user,
+        content,
+        generation_action,
+        None,
+    )
+    .await
+}
+
+pub async fn add_message_with_speaker(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    is_user: bool,
+    content: &str,
+    generation_action: Option<&str>,
+    speaker: Option<(&str, &str)>,
+) -> Result<Value, String> {
     let path = chat_file_path(&state.root, character, file)?;
     let lines = read_chat_lines(&path).await?;
     if lines.is_empty() {
@@ -375,6 +416,8 @@ pub async fn add_message(
         .to_string();
     let character_name = if is_user {
         user_name
+    } else if let Some((_, speaker_name)) = speaker {
+        speaker_name.to_string()
     } else {
         state
             .get_character(character)
@@ -390,6 +433,14 @@ pub async fn add_message(
         "mes": content,
         "extra": {}
     });
+    if let Some((speaker_id, speaker_name)) = speaker
+        && !is_user
+    {
+        if let Some(extra) = message.get_mut("extra").and_then(Value::as_object_mut) {
+            extra.insert("tavern_nsh_speaker".to_string(), json!(speaker_id));
+            extra.insert("tavern_nsh_speaker_name".to_string(), json!(speaker_name));
+        }
+    }
     set_generation_action(&mut message, generation_action);
     let mut lines = lines;
     lines.push(serde_json::to_string(&message).map_err(|error| error.to_string())?);
@@ -555,7 +606,9 @@ pub async fn branch_chat(
     index: u32,
     new_name: &str,
 ) -> Result<String, String> {
-    state.get_character(character).await?;
+    if state.get_character(character).await.is_err() && !crate::groups::group_exists(state, character) {
+        return Err("找不到角色".to_string());
+    }
     let source_path = chat_file_path(&state.root, character, file)?;
     let content = tokio::fs::read_to_string(&source_path)
         .await
@@ -613,7 +666,9 @@ pub async fn import_chat(
     name: &str,
     content: &str,
 ) -> Result<String, String> {
-    state.get_character(character).await?;
+    if state.get_character(character).await.is_err() && !crate::groups::group_exists(state, character) {
+        return Err("找不到角色".to_string());
+    }
     let mut lines = prepare_chat_lines(content, character, fresh_chat_hash())?;
     let identity = ChatIdentity::root(
         fresh_chat_id(fresh_chat_hash()),

@@ -40,6 +40,158 @@ pub struct CustomHeaderEntry {
     pub value: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct Persona {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub color: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ConnectionProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_provider")]
+    pub provider: String,
+    #[serde(default = "default_api_format")]
+    pub api_format: String,
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub temperature: Option<f64>,
+    #[serde(default)]
+    pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub top_p: Option<f64>,
+    #[serde(default)]
+    pub frequency_penalty: Option<f64>,
+    #[serde(default)]
+    pub presence_penalty: Option<f64>,
+    #[serde(default)]
+    pub top_k: Option<u32>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub include_reasoning: Option<bool>,
+    #[serde(default)]
+    pub custom_headers: Vec<CustomHeaderEntry>,
+    #[serde(default)]
+    pub extra_body: Option<Value>,
+    #[serde(default = "default_prompt_cache_ttl")]
+    pub prompt_cache_ttl: String,
+    #[serde(default)]
+    pub context_window: Option<u32>,
+}
+
+impl Default for ConnectionProfile {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            provider: default_provider(),
+            api_format: default_api_format(),
+            base_url: String::new(),
+            model: String::new(),
+            temperature: None,
+            max_tokens: None,
+            top_p: None,
+            frequency_penalty: None,
+            presence_penalty: None,
+            top_k: None,
+            reasoning_effort: None,
+            include_reasoning: None,
+            custom_headers: Vec::new(),
+            extra_body: None,
+            prompt_cache_ttl: default_prompt_cache_ttl(),
+            context_window: None,
+        }
+    }
+}
+
+impl ConnectionProfile {
+    pub fn from_config(config: &LlmConfig, id: String, name: String) -> Self {
+        Self {
+            id,
+            name,
+            provider: config.provider.clone(),
+            api_format: config.api_format.clone(),
+            base_url: config.base_url.clone(),
+            model: config.model.clone(),
+            temperature: config.temperature,
+            max_tokens: config.max_tokens,
+            top_p: config.top_p,
+            frequency_penalty: config.frequency_penalty,
+            presence_penalty: config.presence_penalty,
+            top_k: config.top_k,
+            reasoning_effort: config.reasoning_effort.clone(),
+            include_reasoning: config.include_reasoning,
+            custom_headers: config.custom_headers.clone(),
+            extra_body: config.extra_body.clone(),
+            prompt_cache_ttl: config.prompt_cache_ttl.clone(),
+            context_window: config.context_window,
+        }
+    }
+
+    pub fn apply_to_config(&self, config: &mut LlmConfig) {
+        config.provider = self.provider.clone();
+        config.api_format = self.api_format.clone();
+        config.base_url = self.base_url.clone();
+        config.model = self.model.clone();
+        config.temperature = self.temperature;
+        config.max_tokens = self.max_tokens;
+        config.top_p = self.top_p;
+        config.frequency_penalty = self.frequency_penalty;
+        config.presence_penalty = self.presence_penalty;
+        config.top_k = self.top_k;
+        config.reasoning_effort = self.reasoning_effort.clone();
+        config.include_reasoning = self.include_reasoning;
+        config.custom_headers = self.custom_headers.clone();
+        config.extra_body = self.extra_body.clone();
+        config.prompt_cache_ttl = self.prompt_cache_ttl.clone();
+        config.context_window = self.context_window;
+    }
+}
+
+pub fn profile_secret_key(profile_id: &str) -> String {
+    format!("profile:{}", profile_id.trim())
+}
+
+pub fn new_profile_id() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let seq = NEXT_PRESET_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("profile-{millis}-{seq}")
+}
+
+pub fn new_persona_id() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let seq = NEXT_PRESET_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("persona-{millis}-{seq}")
+}
+
+pub fn is_local_provider(provider: &str) -> bool {
+    matches!(
+        normalize_provider(provider).unwrap_or_default().as_str(),
+        "ollama" | "lmstudio" | "llamacpp" | "vllm"
+    )
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LlmConfig {
     #[serde(default = "default_provider")]
@@ -86,6 +238,14 @@ pub struct LlmConfig {
     pub active_prompt_preset_id: Option<String>,
     #[serde(default)]
     pub context_window: Option<u32>,
+    #[serde(default)]
+    pub personas: Vec<Persona>,
+    #[serde(default)]
+    pub active_persona_id: Option<String>,
+    #[serde(default)]
+    pub connection_profiles: Vec<ConnectionProfile>,
+    #[serde(default)]
+    pub active_connection_profile_id: Option<String>,
 }
 
 impl Default for LlmConfig {
@@ -113,19 +273,146 @@ impl Default for LlmConfig {
             prompt_presets: Vec::new(),
             active_prompt_preset_id: None,
             context_window: None,
+            personas: Vec::new(),
+            active_persona_id: None,
+            connection_profiles: Vec::new(),
+            active_connection_profile_id: None,
         }
     }
 }
 
 impl LlmConfig {
+    pub fn active_persona(&self) -> Option<&Persona> {
+        let id = self.active_persona_id.as_deref()?;
+        self.personas.iter().find(|persona| persona.id == id)
+    }
+
     pub fn effective_user_name(&self) -> String {
-        let name = self.user_name.trim();
+        let name = self
+            .active_persona()
+            .map(|persona| persona.name.trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(self.user_name.trim());
         if name.is_empty() {
             "User".to_string()
         } else {
             name.to_string()
         }
     }
+
+    pub fn effective_persona(&self) -> String {
+        self.active_persona()
+            .map(|persona| persona.description.clone())
+            .unwrap_or_else(|| self.persona.clone())
+    }
+
+}
+
+pub fn sync_legacy_persona_fields(config: &mut LlmConfig) {
+    if let Some(persona) = config.active_persona().cloned() {
+        let name = persona.name.trim();
+        config.user_name = if name.is_empty() {
+            "User".to_string()
+        } else {
+            name.to_string()
+        };
+        config.persona = persona.description;
+    }
+}
+
+/// Ensures at least one persona exists and persists the legacy fields as the active one.
+pub fn ensure_personas(config: &mut LlmConfig) -> bool {
+    let mut changed = false;
+    if config.personas.is_empty() {
+        let name = if config.user_name.trim().is_empty() {
+            "User".to_string()
+        } else {
+            config.user_name.trim().to_string()
+        };
+        config.personas.push(Persona {
+            id: "persona-default".to_string(),
+            name,
+            description: config.persona.clone(),
+            avatar: String::new(),
+            color: "#6366f1".to_string(),
+        });
+        config.active_persona_id = Some("persona-default".to_string());
+        changed = true;
+    }
+    let active_valid = config
+        .active_persona_id
+        .as_deref()
+        .is_some_and(|id| config.personas.iter().any(|persona| persona.id == id));
+    if !active_valid {
+        let id = config.personas[0].id.clone();
+        config.active_persona_id = Some(id);
+        changed = true;
+    }
+    if changed {
+        sync_legacy_persona_fields(config);
+    }
+    changed
+}
+
+/// Ensures connection profiles exist and mirror the active profile into top-level fields.
+pub fn ensure_connection_profiles(config: &mut LlmConfig) -> bool {
+    let mut changed = false;
+    if config.connection_profiles.is_empty() {
+        config.connection_profiles.push(ConnectionProfile::from_config(
+            config,
+            "profile-default".to_string(),
+            "默认连接".to_string(),
+        ));
+        config.active_connection_profile_id = Some("profile-default".to_string());
+        changed = true;
+    }
+    let active_id = config
+        .active_connection_profile_id
+        .as_deref()
+        .filter(|id| config.connection_profiles.iter().any(|profile| profile.id == *id))
+        .map(str::to_string)
+        .unwrap_or_else(|| config.connection_profiles[0].id.clone());
+    if config.active_connection_profile_id.as_deref() != Some(active_id.as_str()) {
+        config.active_connection_profile_id = Some(active_id.clone());
+        changed = true;
+    }
+    if changed {
+        sync_active_profile_from_config(config);
+    }
+    changed
+}
+
+pub fn sync_active_profile_from_config(config: &mut LlmConfig) {
+    let Some(active_id) = config.active_connection_profile_id.clone() else {
+        return;
+    };
+    let Some(index) = config
+        .connection_profiles
+        .iter()
+        .position(|profile| profile.id == active_id)
+    else {
+        return;
+    };
+    let id = config.connection_profiles[index].id.clone();
+    let name = config.connection_profiles[index].name.clone();
+    let updated = ConnectionProfile::from_config(config, id, name);
+    config.connection_profiles[index] = updated;
+}
+
+pub fn activate_profile_in_config(
+    config: &mut LlmConfig,
+    profile_id: &str,
+) -> Result<ConnectionProfile, String> {
+    let id = profile_id.trim();
+    let profile = config
+        .connection_profiles
+        .iter()
+        .find(|profile| profile.id == id)
+        .cloned()
+        .ok_or_else(|| "找不到连接配置".to_string())?;
+    profile.apply_to_config(config);
+    config.active_connection_profile_id = Some(profile.id.clone());
+    Ok(profile)
 }
 
 pub fn effective_context_window(config: &LlmConfig) -> usize {
@@ -167,6 +454,10 @@ pub struct LlmConfigView {
     pub prompt_preset: Option<PromptPreset>,
     pub active_prompt_preset_id: Option<String>,
     pub context_window: u32,
+    pub personas: Vec<Persona>,
+    pub active_persona_id: Option<String>,
+    pub connection_profiles: Vec<ConnectionProfile>,
+    pub active_connection_profile_id: Option<String>,
 }
 
 use models_catalog::ProviderProtocol;
@@ -207,6 +498,10 @@ pub fn normalize_provider(raw: &str) -> Result<String, String> {
         "deepseek" => "deepseek".to_string(),
         "openrouter" | "open-router" => "openrouter".to_string(),
         "opencode-go" | "opencode go" | "opencode_go" => "opencode-go".to_string(),
+        "ollama" => "ollama".to_string(),
+        "lmstudio" | "lm-studio" | "lm studio" => "lmstudio".to_string(),
+        "llamacpp" | "llama.cpp" | "llama-cpp" => "llamacpp".to_string(),
+        "vllm" => "vllm".to_string(),
         other => {
             if crate::catalog::raw_provider(other).is_some() {
                 other.to_string()
@@ -226,6 +521,7 @@ pub fn provider_source(provider: &str) -> Result<ProviderSource, String> {
         "gemini" => Ok(ProviderSource::Makersuite),
         "deepseek" => Ok(ProviderSource::DeepSeek),
         "openrouter" => Ok(ProviderSource::OpenRouter),
+        "ollama" | "lmstudio" | "llamacpp" | "vllm" => Ok(ProviderSource::Compatible),
         other => {
             let entry = crate::catalog::provider(other)
                 .ok_or_else(|| format!("不支持的 Provider：{other}"))?;
@@ -251,6 +547,10 @@ pub fn provider_label(provider: &str) -> String {
         "custom" => "自定义接口".to_string(),
         "claude" => "Claude".to_string(),
         "gemini" => "Gemini".to_string(),
+        "ollama" => "Ollama".to_string(),
+        "lmstudio" => "LM Studio".to_string(),
+        "llamacpp" => "llama.cpp".to_string(),
+        "vllm" => "vLLM".to_string(),
         other => crate::catalog::provider(other)
             .map(|entry| entry.name.clone())
             .unwrap_or_else(|| other.to_string()),
@@ -262,6 +562,10 @@ pub fn provider_base_url(provider: &str) -> String {
         "custom" => String::new(),
         "gemini" => "https://generativelanguage.googleapis.com".to_string(),
         "deepseek" => "https://api.deepseek.com/beta".to_string(),
+        "ollama" => "http://localhost:11434/v1".to_string(),
+        "lmstudio" => "http://localhost:1234/v1".to_string(),
+        "llamacpp" => "http://localhost:8080/v1".to_string(),
+        "vllm" => "http://localhost:8000/v1".to_string(),
         other => crate::catalog::provider(other)
             .and_then(|entry| entry.base_url.clone())
             .unwrap_or_default(),
@@ -290,6 +594,7 @@ pub fn provider_api_format(
         "claude" => Ok("claude_messages"),
         "gemini" => Ok("gemini_generate_content"),
         "openai" | "deepseek" | "openrouter" | "opencode-go" => Ok("openai_compat"),
+        "ollama" | "lmstudio" | "llamacpp" | "vllm" => normalize_api_format(custom_format),
         other => {
             let entry = crate::catalog::provider(other)
                 .ok_or_else(|| format!("不支持的 Provider：{other}"))?;
@@ -310,6 +615,7 @@ pub fn normalize_api_format(raw: &str) -> Result<&'static str, String> {
         "claude_messages" => Ok("claude_messages"),
         "gemini_generate_content" => Ok("gemini_generate_content"),
         "gemini_interactions" => Ok("gemini_interactions"),
+        "text_completion" | "openai_text_completion" | "text-completion" => Ok("text_completion"),
         other => Err(format!("不支持的 API 格式：{other}")),
     }
 }

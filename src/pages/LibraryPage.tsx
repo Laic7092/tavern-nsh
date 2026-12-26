@@ -10,6 +10,7 @@ import {
 import { librarySubpage } from "../uiState";
 import { compact, SectionTabs } from "../components/ui";
 import { CharactersPage } from "./CharactersPage";
+import { GroupPage } from "./GroupPage";
 import { PersonaPage } from "./PersonaPage";
 import { WorldInfoPage } from "./WorldInfoPage";
 import { PromptPage } from "./PromptPage";
@@ -18,6 +19,7 @@ import { RegexPage } from "./RegexPage";
 
 const SECTIONS: { value: LibrarySection; label: string }[] = [
   { value: "characters", label: "角色" },
+  { value: "groups", label: "群聊" },
   { value: "persona", label: "人设" },
   { value: "worldinfo", label: "世界书" },
   { value: "prompts", label: "提示词预设" },
@@ -73,6 +75,8 @@ export function LibraryPage() {
       <View class="flex-1">
         {librarySection() === "worldinfo" ? (
           <WorldInfoPage />
+        ) : librarySection() === "groups" ? (
+          <GroupPage />
         ) : librarySection() === "persona" ? (
           <PersonaPage />
         ) : librarySection() === "prompts" ? (

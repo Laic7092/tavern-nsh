@@ -2,11 +2,12 @@ import { batch, Clipboard, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
-import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatData, ChatItem, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
+import type { AdvancedConfigPatch, ChatBindingsView, ChatData, CharacterFields, CharacterItem, ChatItem, ConnectionProfile, ContextStats, DeletedMessageSnapshot, GenerationSnapshot, GroupInfo, ImportCharacterResult, LlmConfigInfo, MessageVisibility, ModelSettingsPatch, Persona, PersonaLibrary, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type Page = "chat" | "library" | "settings";
 export type LibrarySection =
   | "characters"
+  | "groups"
   | "persona"
   | "worldinfo"
   | "prompts"
@@ -102,6 +103,9 @@ export const promptPresetsLoading = signal(false);
 export const promptPresetsError = signal("");
 export const promptDefaults = signal<PromptDefaults | null>(null);
 export const worldBooks = signal<WorldBookItem[]>([]);
+export const groups = signal<GroupInfo[]>([]);
+export const groupError = signal("");
+export const chatBindings = signal<ChatBindingsView | null>(null);
 export const selectedBookName = signal("");
 export const worldEntries = signal<WorldEntryItem[]>([]);
 export const worldError = signal("");
@@ -110,6 +114,45 @@ export const worldLoading = signal(false);
 
 export function characterId(character: CharacterItem): string {
   return character.avatar.replace(/\.png$/i, "");
+}
+
+export function isGroupCharacter(character: CharacterItem | null | undefined): boolean {
+  return !!character && typeof character.group_id === "string" && character.group_id !== "";
+}
+
+export function groupForCharacter(character: CharacterItem | null | undefined): GroupInfo | null {
+  if (!character || !isGroupCharacter(character)) return null;
+  return groups().find((group) => group.id === character.group_id) ?? null;
+}
+
+export function groupVirtualCharacter(group: GroupInfo): CharacterItem {
+  const memberNames = group.members
+    .map((member) => member.name || member.character)
+    .join("、");
+  return {
+    shallow: false,
+    name: group.name,
+    avatar: `${group.id}.png`,
+    description: `群聊 · ${group.members.length} 位成员${memberNames ? `：${memberNames}` : ""}`,
+    personality: "",
+    scenario: "",
+    first_mes: group.greeting || "",
+    mes_example: "",
+    creator: "",
+    creator_notes: "",
+    character_version: "",
+    tags: ["群聊"],
+    system_prompt: "",
+    post_history_instructions: "",
+    alternate_greetings: [],
+    character_book: null,
+    group_id: group.id,
+    group_members: group.members.length,
+  };
+}
+
+export function chatTargets(): CharacterItem[] {
+  return [...characters(), ...groups().map(groupVirtualCharacter)];
 }
 
 export function messageOf(error: unknown): string {
@@ -130,6 +173,7 @@ async function reloadChat(character: CharacterItem, file: string) {
   const chat = JSON.parse(await Tavern.readChat(characterId(character), file)) as ChatData;
   deletedMessage.set(null);
   contextStats.set(null);
+  chatBindings.set(null);
   currentChat.set(chat);
 }
 
@@ -137,7 +181,7 @@ const chatListCache = new Map<string, ChatItem[]>();
 
 function publishAllChats() {
   const entries: CharacterChatEntry[] = [];
-  for (const character of characters()) {
+  for (const character of chatTargets()) {
     for (const chat of chatListCache.get(character.avatar) ?? []) {
       entries.push({ character, chat });
     }
@@ -156,7 +200,7 @@ async function refreshChatList(character: CharacterItem) {
 }
 
 export async function loadAllChatLists() {
-  const list = characters();
+  const list = chatTargets();
   const loaded = await Promise.all(
     list.map(async (character) => {
       try {
@@ -177,24 +221,146 @@ export async function loadAllChatLists() {
   }
 }
 
+export async function refreshGroups(): Promise<GroupInfo[]> {
+  try {
+    const list = JSON.parse(await Tavern.listGroups()) as GroupInfo[];
+    groups.set(list);
+    publishAllChats();
+    const current = selected();
+    if (current && isGroupCharacter(current)) {
+      const updated = list.find((group) => group.id === current.group_id);
+      if (updated) selected.set(groupVirtualCharacter(updated));
+    }
+    return list;
+  } catch (error) {
+    groupError.set(`读取群聊失败：${messageOf(error)}`);
+    return [];
+  }
+}
+
+export async function saveGroup(group: Partial<GroupInfo>): Promise<GroupInfo | null> {
+  try {
+    groupError.set("");
+    notice.set("");
+    const saved = JSON.parse(
+      await Tavern.saveGroup(JSON.stringify(group)),
+    ) as GroupInfo;
+    await refreshGroups();
+    const list = JSON.parse(
+      await Tavern.characterChats(saved.id),
+    ) as ChatItem[];
+    chatListCache.set(`${saved.id}.png`, list);
+    publishAllChats();
+    const current = selected();
+    if (current && isGroupCharacter(current) && current.group_id === saved.id) {
+      selected.set(groupVirtualCharacter(saved));
+    }
+    notice.set(`已保存群聊：${saved.name}`);
+    return saved;
+  } catch (error) {
+    groupError.set(`保存群聊失败：${messageOf(error)}`);
+    return null;
+  }
+}
+
+export async function deleteGroup(groupId: string) {
+  try {
+    groupError.set("");
+    notice.set("");
+    await Tavern.deleteGroup(groupId);
+    chatListCache.delete(`${groupId}.png`);
+    const current = selected();
+    if (current && current.group_id === groupId) {
+      selected.set(null);
+      currentChat.set(null);
+      chats.set([]);
+      deletedMessage.set(null);
+      contextStats.set(null);
+    }
+    await refreshGroups();
+    notice.set("群聊已删除");
+  } catch (error) {
+    groupError.set(`删除群聊失败：${messageOf(error)}`);
+  }
+}
+
+export async function startGroupChat(group: GroupInfo) {
+  const target = groupVirtualCharacter(group);
+  page.set("chat");
+  try {
+    chatError.set("");
+    notice.set("");
+    selected.set(target);
+    currentChat.set(null);
+    contextStats.set(null);
+    deletedMessage.set(null);
+    chatBindings.set(null);
+    streamingText.set("");
+    await refreshChatList(target);
+    await createNewChat(target);
+  } catch (error) {
+    chatError.set(`开始群聊失败：${messageOf(error)}`);
+  }
+}
+
+export async function setGroupSpeaker(groupId: string, speakerId: string) {
+  const chat = currentChat();
+  if (!chat) return;
+  try {
+    groupError.set("");
+    const updated = JSON.parse(
+      await Tavern.setGroupSpeaker(groupId, chat.file_name, speakerId),
+    ) as GroupInfo;
+    groups.update((list) =>
+      list.map((group) => (group.id === updated.id ? updated : group)),
+    );
+    const current = selected();
+    const updatedCharacter = groupVirtualCharacter(updated);
+    if (current && current.group_id === groupId) {
+      selected.set(updatedCharacter);
+    }
+    currentChat.update((value) =>
+      value
+        ? {
+            ...value,
+            group_speaker: updated.active_speaker ?? undefined,
+          }
+        : value,
+    );
+    await refreshChatList(current ?? updatedCharacter);
+  } catch (error) {
+    groupError.set(`切换发言者失败：${messageOf(error)}`);
+  }
+}
+
 export async function createNewChat(character?: CharacterItem, firstMessage?: string) {
   const target = character ?? selected();
   if (!target) return;
   try {
     chatError.set("");
     notice.set("");
-    const full = JSON.parse(
-      await Tavern.getCharacter(characterId(target)),
-    ) as CharacterItem;
+    const group = groupForCharacter(target);
     const chat = JSON.parse(
-      await Tavern.createChat(
-        characterId(target),
-        config().user_name || "User",
-        firstMessage !== undefined ? firstMessage : (full.first_mes ?? ""),
-      ),
+      group
+        ? await Tavern.createGroupChat(
+            group.id,
+            firstMessage !== undefined ? firstMessage : "",
+          )
+        : await Tavern.createChat(
+            characterId(target),
+            config().user_name || "User",
+            firstMessage !== undefined
+              ? firstMessage
+              : ((
+                  JSON.parse(
+                    await Tavern.getCharacter(characterId(target)),
+                  ) as CharacterItem
+                ).first_mes ?? ""),
+          ),
     ) as ChatData;
     deletedMessage.set(null);
     contextStats.set(null);
+    chatBindings.set(null);
     currentChat.set(chat);
     streamingText.set("");
     await refreshChatList(target);
@@ -489,7 +655,7 @@ export async function branchChat(
 }
 
 export async function searchChatsByContent(query: string) {
-  const list = characters();
+  const list = chatTargets();
   const trimmed = query.trim();
   if (list.length === 0 || !trimmed) {
     chatSearchResults.set([]);
@@ -665,6 +831,7 @@ export async function importChatFromUrl() {
 async function refreshCharactersInternal(selectAvatar?: string) {
   const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
   characters.set(list);
+  await refreshGroups();
   publishAllChats();
   let target: CharacterItem | undefined;
   if (selectAvatar) {
@@ -673,7 +840,12 @@ async function refreshCharactersInternal(selectAvatar?: string) {
   if (!target) {
     const current = selected();
     if (current) {
-      target = list.find((item) => item.avatar === current.avatar);
+      if (isGroupCharacter(current)) {
+        const group = groups().find((item) => item.id === current.group_id);
+        if (group) target = groupVirtualCharacter(group);
+      } else {
+        target = list.find((item) => item.avatar === current.avatar);
+      }
     }
   }
   if (!target) target = list[0];
@@ -1127,10 +1299,14 @@ export async function sendMessage() {
   }
   draft.set("");
   const file = chat.file_name;
+  const group = groupForCharacter(character);
   await runGeneration(
     character,
     file,
-    () => Tavern.sendMessage(characterId(character), file, text),
+    () =>
+      group
+        ? Tavern.sendGroupMessage(group.id, file, text, "")
+        : Tavern.sendMessage(characterId(character), file, text),
     () => reloadChat(character, file),
     "send",
   );
@@ -1148,10 +1324,14 @@ export async function regenerateReply() {
   }
   const file = chat.file_name;
   const last = chat.messages[chat.messages.length - 1];
+  const group = groupForCharacter(character);
   await runGeneration(
     character,
     file,
-    () => Tavern.regenerateReply(characterId(character), file),
+    () =>
+      group
+        ? Tavern.regenerateGroupReply(group.id, file, "")
+        : Tavern.regenerateReply(characterId(character), file),
     undefined,
     "regenerate",
     last && !last.is_user ? chat.messages.length - 1 : -1,
@@ -1177,10 +1357,14 @@ export async function continueReply() {
       break;
     }
   }
+  const group = groupForCharacter(character);
   await runGeneration(
     character,
     file,
-    () => Tavern.continueReply(characterId(character), file),
+    () =>
+      group
+        ? Tavern.continueGroupReply(group.id, file, "")
+        : Tavern.continueReply(characterId(character), file),
     undefined,
     "continue",
     targetIndex,
@@ -1254,6 +1438,169 @@ export async function loadPromptPreviewDetail(): Promise<PromptPreviewDetail | n
     chat.file_name,
   );
   return JSON.parse(raw) as PromptPreviewDetail;
+}
+
+export async function refreshConfigFromNative(): Promise<LlmConfigInfo> {
+  const cfg = JSON.parse(await Tavern.getConfig()) as LlmConfigInfo;
+  config.set(cfg);
+  activePromptPresetId.set(cfg.active_prompt_preset_id ?? null);
+  return cfg;
+}
+
+export async function loadPersonas(): Promise<PersonaLibrary> {
+  const raw = await Tavern.listPersonas();
+  return JSON.parse(raw) as PersonaLibrary;
+}
+
+export async function savePersona(
+  persona: Partial<Persona> & { user_name?: string; persona?: string },
+): Promise<PersonaLibrary> {
+  const raw = await Tavern.savePersona(JSON.stringify(persona));
+  const library = JSON.parse(raw) as PersonaLibrary;
+  await refreshConfigFromNative();
+  return library;
+}
+
+export async function setActivePersona(personaId: string): Promise<PersonaLibrary> {
+  const raw = await Tavern.setActivePersona(personaId);
+  const library = JSON.parse(raw) as PersonaLibrary;
+  await refreshConfigFromNative();
+  return library;
+}
+
+export async function deletePersona(personaId: string): Promise<PersonaLibrary> {
+  const raw = await Tavern.deletePersona(personaId);
+  const library = JSON.parse(raw) as PersonaLibrary;
+  await refreshConfigFromNative();
+  return library;
+}
+
+export type ConnectionProfileInput = Partial<ConnectionProfile> & {
+  api_key?: string;
+};
+
+export async function saveConnectionProfile(
+  profile: ConnectionProfileInput,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.saveConnectionProfile(JSON.stringify(profile)),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  activePromptPresetId.set(updated.active_prompt_preset_id ?? null);
+  return updated;
+}
+
+export async function activateConnectionProfile(
+  profileId: string,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.activateConnectionProfile(profileId),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  activePromptPresetId.set(updated.active_prompt_preset_id ?? null);
+  return updated;
+}
+
+export async function renameConnectionProfile(
+  profileId: string,
+  name: string,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.renameConnectionProfile(profileId, name),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  return updated;
+}
+
+export async function deleteConnectionProfile(
+  profileId: string,
+): Promise<LlmConfigInfo> {
+  const updated = JSON.parse(
+    await Tavern.deleteConnectionProfile(profileId),
+  ) as LlmConfigInfo;
+  config.set(updated);
+  activePromptPresetId.set(updated.active_prompt_preset_id ?? null);
+  return updated;
+}
+
+export async function loadChatBindings(): Promise<ChatBindingsView | null> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) {
+    chatBindings.set(null);
+    return null;
+  }
+  const raw = await Tavern.getChatBindings(characterId(character), chat.file_name);
+  const view = JSON.parse(raw) as ChatBindingsView;
+  chatBindings.set(view);
+  return view;
+}
+
+export async function updateChatBindings(
+  patch: Record<string, unknown>,
+): Promise<ChatBindingsView | null> {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return null;
+  const raw = await Tavern.saveChatBindings(
+    characterId(character),
+    chat.file_name,
+    JSON.stringify(patch),
+  );
+  const view = JSON.parse(raw) as ChatBindingsView;
+  chatBindings.set(view);
+  return view;
+}
+
+export async function exportChatLore() {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const content = await Tavern.exportChatLore(characterId(character), chat.file_name);
+    await Clipboard.writeText(content);
+    notice.set("聊天世界书已导出到剪贴板");
+  } catch (error) {
+    chatError.set(`导出聊天世界书失败：${messageOf(error)}`);
+  }
+}
+
+async function importChatLoreWith(pick: FileSourcePicker) {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return;
+  try {
+    chatError.set("");
+    notice.set("");
+    const picked = await pick({
+      title: "导入聊天世界书",
+      filters: [{ name: "世界书", extensions: ["json"] }],
+    });
+    if (!picked) return;
+    const raw = await Tavern.importChatLore(
+      characterId(character),
+      chat.file_name,
+      picked.name,
+      picked.bytes,
+    );
+    const view = JSON.parse(raw) as ChatBindingsView;
+    chatBindings.set(view);
+    const list = JSON.parse(await Tavern.listWorldBooks()) as WorldBookItem[];
+    worldBooks.set(list);
+    notice.set(`已导入聊天世界书：${view.chat_lore ?? picked.name}`);
+  } catch (error) {
+    chatError.set(`导入聊天世界书失败：${messageOf(error)}`);
+  }
+}
+
+export async function importChatLore() {
+  return importChatLoreWith(pickFile);
+}
+
+export async function importChatLoreFromUrl() {
+  return importChatLoreWith(pickRemoteFile);
 }
 
 export async function loadPromptPresets(): Promise<PromptPresetLibrary> {

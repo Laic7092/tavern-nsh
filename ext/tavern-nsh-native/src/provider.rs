@@ -312,6 +312,62 @@ fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
     Value::Object(body)
 }
 
+fn render_text_completion_prompt(messages: &[Value]) -> String {
+    let mut prompt = String::new();
+    for message in messages {
+        let role = message.get("role").and_then(Value::as_str).unwrap_or("user");
+        let text = content_text(message);
+        if text.trim().is_empty() {
+            continue;
+        }
+        if !prompt.is_empty() {
+            prompt.push_str("\n\n");
+        }
+        let label = match role {
+            "system" => "System",
+            "assistant" => "Assistant",
+            _ => "User",
+        };
+        prompt.push_str(label);
+        prompt.push_str(":\n");
+        prompt.push_str(text.trim());
+    }
+    if !prompt.is_empty() {
+        prompt.push_str("\n\nAssistant:\n");
+    }
+    prompt
+}
+
+fn build_text_completion_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
+    let mut body = Map::new();
+    body.insert("model".to_string(), json!(config.model.trim()));
+    body.insert("prompt".to_string(), json!(render_text_completion_prompt(messages)));
+    body.insert("stream".to_string(), json!(stream));
+    if let Some(value) = config.temperature {
+        body.insert("temperature".to_string(), json!(value));
+    }
+    if let Some(value) = config.max_tokens
+        && value > 0
+    {
+        body.insert("max_tokens".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_p {
+        body.insert("top_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.frequency_penalty {
+        body.insert("frequency_penalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.presence_penalty {
+        body.insert("presence_penalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_k
+        && value > 0
+    {
+        body.insert("top_k".to_string(), json!(value));
+    }
+    Value::Object(body)
+}
+
 fn build_responses_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
     let input: Vec<Value> = messages
         .iter()
@@ -519,6 +575,25 @@ pub fn build_wire_request_with_session(
                 true,
                 "/responses".to_string(),
                 build_responses_body(config, messages, true),
+            )
+        }
+        "text_completion" => {
+            if !api_key.trim().is_empty() {
+                headers.push((
+                    "authorization".to_string(),
+                    format!("Bearer {}", api_key.trim()),
+                ));
+            }
+            let url = if base.ends_with("/completions") {
+                base.clone()
+            } else {
+                format!("{base}/completions")
+            };
+            (
+                url,
+                true,
+                "/completions".to_string(),
+                build_text_completion_body(config, messages, true),
             )
         }
         "claude_messages" => {

@@ -1,22 +1,28 @@
 import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input, Select } from "nsh/base";
 import {
+  activateConnectionProfile,
   config,
+  deleteConnectionProfile,
   listProviderModels,
   loadProviderCatalog,
   messageOf,
   notice,
+  renameConnectionProfile,
+  saveConnectionProfile,
   saveModelSettings,
   settingsError,
   testProviderConnection,
 } from "../store";
 import type {
+  ConnectionProfile,
   CustomHeaderEntry,
   ProviderCatalogEntry,
   ProviderProbeRequest,
 } from "../types";
 import {
   ActionButton,
+  AppDialog,
   Badge,
   CollapsibleCard,
   compact,
@@ -45,7 +51,10 @@ const API_FORMATS: { id: string; label: string; detail: string }[] = [
   { id: "claude_messages", label: "Claude Messages", detail: "/messages" },
   { id: "gemini_generate_content", label: "Gemini generateContent", detail: "/v1beta/models/...:generateContent" },
   { id: "gemini_interactions", label: "Gemini Interactions", detail: "/interactions" },
+  { id: "text_completion", label: "文本补全 (Legacy)", detail: "/completions" },
 ];
+
+const LOCAL_PROVIDER_IDS = new Set(["ollama", "lmstudio", "llamacpp", "vllm"]);
 
 const CACHE_TTLS: { id: string; label: string }[] = [
   { id: "off", label: "关闭缓存" },
@@ -213,6 +222,23 @@ export function ModelSettingsPage() {
   const probeNotice = signal("");
   const probeError = signal("");
   const providerCatalog = signal<ProviderCatalogEntry[]>([]);
+  const profiles = signal<ConnectionProfile[]>(
+    initial.connection_profiles ?? [],
+  );
+  const activeProfileId = signal(
+    initial.active_connection_profile_id ??
+      initial.connection_profiles?.[0]?.id ??
+      "",
+  );
+  const profileDialog = signal<"" | "new" | "rename" | "delete">("");
+  const profileNameDraft = signal("");
+  const profileBusy = signal(false);
+  const activeProfile = computed(
+    () => profiles().find((profile) => profile.id === activeProfileId()) ?? null,
+  );
+  const editableEndpoint = computed(
+    () => provider() === "custom" || LOCAL_PROVIDER_IDS.has(provider()),
+  );
 
   toastSignal(() => settingsError(), () => settingsError.set(""), { tone: "error", testID: "settings-error" });
 
@@ -356,6 +382,104 @@ export function ModelSettingsPage() {
     }
   }
 
+  function setIfChanged<T>(
+    target: { (): T; set(value: T): void },
+    next: T,
+  ) {
+    if (!Object.is(target(), next)) target.set(next);
+  }
+
+  function syncFromConfig(updated: ReturnType<typeof config>) {
+    setIfChanged(provider, updated.provider || "custom");
+    setIfChanged(apiFormat, updated.api_format || "openai_compat");
+    setIfChanged(baseUrl, updated.base_url || "");
+    setIfChanged(model, updated.model || "");
+    setIfChanged(contextWindow, numberText(updated.context_window ?? null));
+    setIfChanged(temperature, numberText(updated.temperature));
+    setIfChanged(maxTokens, numberText(updated.max_tokens));
+    setIfChanged(topP, numberText(updated.top_p));
+    setIfChanged(frequencyPenalty, numberText(updated.frequency_penalty));
+    setIfChanged(presencePenalty, numberText(updated.presence_penalty));
+    setIfChanged(topK, numberText(updated.top_k));
+    setIfChanged(reasoningEffort, updated.reasoning_effort ?? "");
+    setIfChanged(
+      includeReasoning,
+      updated.include_reasoning === true
+        ? "on"
+        : updated.include_reasoning === false
+          ? "off"
+          : "default",
+    );
+    setIfChanged(cacheTtl, updated.prompt_cache_ttl || "5m");
+    setIfChanged(customHeaders, updated.custom_headers ?? []);
+    setIfChanged(
+      extraBody,
+      updated.extra_body ? JSON.stringify(updated.extra_body, null, 2) : "",
+    );
+    setIfChanged(profiles, updated.connection_profiles ?? []);
+    setIfChanged(
+      activeProfileId,
+      updated.active_connection_profile_id ??
+        updated.connection_profiles?.[0]?.id ??
+        "",
+    );
+    apiKey.set("");
+    models.set([]);
+    resetProbe();
+  }
+
+  async function chooseProfile(profileId: string) {
+    if (!profileId || profileId === activeProfileId() || profileBusy()) return;
+    try {
+      profileBusy.set(true);
+      settingsError.set("");
+      const updated = await activateConnectionProfile(profileId);
+      syncFromConfig(updated);
+      notice.set(
+        `已切换连接配置：${updated.connection_profiles?.find((profile) => profile.id === profileId)?.name ?? profileId}`,
+      );
+    } catch (error) {
+      settingsError.set(`切换连接配置失败：${messageOf(error)}`);
+    } finally {
+      profileBusy.set(false);
+    }
+  }
+
+  async function submitProfileDialog() {
+    if (profileBusy()) return;
+    try {
+      profileBusy.set(true);
+      settingsError.set("");
+      const mode = profileDialog();
+      if (mode === "new") {
+        const name = profileNameDraft().trim() || "新连接";
+        const updated = await saveConnectionProfile({ name });
+        syncFromConfig(updated);
+        profileDialog.set("");
+        notice.set(`已创建连接配置：${name}`);
+      } else if (mode === "rename") {
+        const id = activeProfileId();
+        const name = profileNameDraft().trim();
+        if (!id || !name) return;
+        const updated = await renameConnectionProfile(id, name);
+        syncFromConfig(updated);
+        profileDialog.set("");
+        notice.set(`连接配置已重命名为：${name}`);
+      } else if (mode === "delete") {
+        const id = activeProfileId();
+        if (!id) return;
+        const updated = await deleteConnectionProfile(id);
+        syncFromConfig(updated);
+        profileDialog.set("");
+        notice.set("连接配置已删除");
+      }
+    } catch (error) {
+      settingsError.set(`操作连接配置失败：${messageOf(error)}`);
+    } finally {
+      profileBusy.set(false);
+    }
+  }
+
   async function save() {
     if (saving()) return;
     const submittedKey = apiKey();
@@ -409,6 +533,11 @@ export function ModelSettingsPage() {
       syncIfChanged(topP, numberText(updated.top_p));
       syncIfChanged(frequencyPenalty, numberText(updated.frequency_penalty));
       syncIfChanged(presencePenalty, numberText(updated.presence_penalty));
+      syncIfChanged(profiles, updated.connection_profiles ?? profiles());
+      syncIfChanged(
+        activeProfileId,
+        updated.active_connection_profile_id ?? activeProfileId(),
+      );
       notice.set("设置已保存");
     } catch (error) {
       settingsError.set(`保存失败：${messageOf(error)}`);
@@ -450,6 +579,82 @@ export function ModelSettingsPage() {
         ) : undefined
       }
     >
+          <SectionCard title="连接配置">
+            <View class="gap-2">
+              <Select
+                testID="profile-select"
+                items={profiles().map((profile) => ({
+                  value: profile.id,
+                  title: profile.name,
+                }))}
+                value={activeProfileId()}
+                accessibilityLabel="选择连接配置"
+                popupClass="min-w-56 rounded-xl border border-border bg-card p-1.5"
+                itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                trigger={
+                  <ActionButton
+                    testID="settings-profile-select"
+                    label={activeProfile()?.name ?? "选择连接配置"}
+                    tone="outline"
+                  />
+                }
+                renderItem={(entry) => (
+                  <View
+                    testID={`settings-profile-option-${entry.value}`}
+                    class="flex-row items-center gap-2 px-3 py-2.5"
+                  >
+                    <Text class="flex-1 text-sm text-card-foreground">
+                      {entry.title}
+                    </Text>
+                    {activeProfileId() === entry.value ? (
+                      <Text class="text-xs text-primary">当前</Text>
+                    ) : null}
+                  </View>
+                )}
+                onChange={(event) => {
+                  if (event.value) void chooseProfile(event.value);
+                }}
+              />
+              <View class="flex-row flex-wrap items-center gap-2">
+                <ActionButton
+                  testID="settings-profile-new"
+                  label="新建配置"
+                  tone="outline"
+                  disabled={profileBusy()}
+                  onPress={() => {
+                    profileNameDraft.set("新连接");
+                    profileDialog.set("new");
+                  }}
+                />
+                <ActionButton
+                  testID="settings-profile-rename"
+                  label="重命名"
+                  tone="outline"
+                  disabled={!activeProfile() || profileBusy()}
+                  onPress={() => {
+                    profileNameDraft.set(activeProfile()?.name ?? "");
+                    profileDialog.set("rename");
+                  }}
+                />
+                <ActionButton
+                  testID="settings-profile-delete"
+                  label="删除当前配置"
+                  tone="ghost"
+                  disabled={!activeProfile() || profileBusy()}
+                  onPress={() => profileDialog.set("delete")}
+                />
+              </View>
+              <Text
+                testID="settings-profile-current"
+                class="text-xs text-muted-foreground"
+              >
+                当前配置：{activeProfile()?.name ?? "未选择"} ·{" "}
+                {activeProfile()?.provider ?? provider()} ·{" "}
+                {activeProfile()?.model ?? model()}
+              </Text>
+            </View>
+          </SectionCard>
+
           <SectionCard
             title="模型服务"
           >
@@ -504,7 +709,7 @@ export function ModelSettingsPage() {
               />
             </View>
 
-            {provider() === "custom" ? (
+            {editableEndpoint() ? (
               <View class="gap-2">
                 <Text class="text-xs font-medium text-muted-foreground">
                   API 格式
@@ -532,7 +737,7 @@ export function ModelSettingsPage() {
                   ? "https://api.deepseek.com/v1"
                   : providerMeta().base_url
               }
-              readOnly={provider() !== "custom"}
+              readOnly={!editableEndpoint()}
               onChange={(value) => baseUrl.set(value)}
             />
             <View class="flex-row items-end gap-2">
@@ -599,7 +804,13 @@ export function ModelSettingsPage() {
               testID="settings-key"
               value={apiKey()}
               masked
-              placeholder={config().has_key ? "已保存，留空保持原 Key" : "sk-…"}
+              placeholder={
+                LOCAL_PROVIDER_IDS.has(provider())
+                  ? "本地服务通常无需 Key，留空即可"
+                  : config().has_key
+                    ? "已保存，留空保持原 Key"
+                    : "sk-…"
+              }
               onChange={(value) => apiKey.set(value)}
             />
 
@@ -841,6 +1052,68 @@ export function ModelSettingsPage() {
 
           </SectionCard>
     </PageScaffold>
+    {profileDialog() ? (
+      <AppDialog
+        open={profileDialog() !== ""}
+        testID="settings-profile-dialog"
+        accessibilityLabel={
+          profileDialog() === "new"
+            ? "新建连接配置"
+            : profileDialog() === "rename"
+              ? "重命名连接配置"
+              : "删除连接配置"
+        }
+        width={compact() ? "100%" : 380}
+        panelClass="gap-3"
+        onCancel={() => profileDialog.set("")}
+      >
+        <Text class="text-base font-semibold text-card-foreground">
+          {profileDialog() === "new"
+            ? "新建连接配置"
+            : profileDialog() === "rename"
+              ? "重命名连接配置"
+              : "删除连接配置"}
+        </Text>
+        {profileDialog() === "delete" ? (
+          <Text class="text-xs text-muted-foreground">
+            确定删除连接配置「{activeProfile()?.name ?? ""}」吗？
+          </Text>
+        ) : (
+          <Field
+            label="配置名称"
+            testID="settings-profile-name-input"
+            value={profileNameDraft()}
+            placeholder="例如：本地 Ollama"
+            onChange={(value) => profileNameDraft.set(value)}
+          />
+        )}
+        <View class="flex-row justify-end gap-2">
+          <ActionButton
+            testID={
+              profileDialog() === "delete"
+                ? "settings-profile-delete-confirm"
+                : "settings-profile-save-confirm"
+            }
+            label={
+              profileDialog() === "delete"
+                ? "确认删除"
+                : profileDialog() === "new"
+                  ? "创建"
+                  : "保存"
+            }
+            tone={profileDialog() === "delete" ? "destructive" : "primary"}
+            disabled={profileBusy()}
+            onPress={() => void submitProfileDialog()}
+          />
+          <ActionButton
+            testID="settings-profile-cancel"
+            label="取消"
+            tone="outline"
+            onPress={() => profileDialog.set("")}
+          />
+        </View>
+      </AppDialog>
+    ) : null}
     </View>
   );
 }
