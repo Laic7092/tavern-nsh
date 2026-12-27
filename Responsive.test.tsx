@@ -225,3 +225,22 @@ test("mobile secondary pages use framework stacks and native back", async () => 
   await app.back();
   await app.waitFor("id:quick-reply-list", { timeout: 15000 });
 });
+
+test("mobile library keeps each section mounted when switching tabs", async () => {
+  const app = await openTestApp({ width: 420, height: 780 });
+  await app.waitFor("id:nav-library", { timeout: 30000 });
+  await app.press("id:nav-library");
+  await app.waitFor("id:library-tabs", { timeout: 15000 });
+  await app.waitFor("id:characters-search", { timeout: 15000 });
+  await app.type("id:characters-search", "Seraphina");
+  await app.waitUntil(
+    () => app.value("id:characters-search") === "Seraphina",
+    { timeout: 5000 },
+  );
+  await app.press("id:library-tab-worldinfo");
+  await app.waitFor("id:world-import", { timeout: 15000 });
+  expect(app.shows("id:characters-search")).toBe(false);
+  await app.press("id:library-tab-characters");
+  await app.waitFor("id:characters-search", { timeout: 15000 });
+  expect(app.value("id:characters-search")).toBe("Seraphina");
+});

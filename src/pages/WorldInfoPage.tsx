@@ -32,7 +32,7 @@ import type {
   WorldEntryPatch,
   WorldInfoSettings,
 } from "../types";
-import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, DialogScroll, FormRow } from "../components/ui";
+import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, DialogScroll, FormRow } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { searchAction, type HeaderAction } from "../headerActions";
@@ -258,15 +258,8 @@ function EntryEditor(props: {
         label="关键词（逗号分隔）"
         testID="world-edit-keys"
         value={props.draft.keys}
-        placeholder="例如：森林, 石碑"
+        placeholder="逗号分隔"
         onChange={(value) => props.onChange({ keys: value })}
-      />
-      <Field
-        label="次关键词（逗号分隔）"
-        testID="world-edit-secondary-keys"
-        value={props.draft.secondaryKeys}
-        placeholder="选择性触发时检查的次关键词"
-        onChange={(value) => props.onChange({ secondaryKeys: value })}
       />
       <Field
         label="内容"
@@ -352,6 +345,12 @@ function EntryEditor(props: {
             onChange={(checked) => props.onChange({ useRegex: checked })}
           />
         </View>
+        <Field
+          label="次关键词（逗号分隔）"
+          testID="world-edit-secondary-keys"
+          value={props.draft.secondaryKeys}
+          onChange={(value) => props.onChange({ secondaryKeys: value })}
+        />
         <View class="flex-row flex-wrap items-center gap-2">
           <Text class="text-xs text-muted-foreground">次关键词逻辑</Text>
           <ChoiceGroup
@@ -431,7 +430,7 @@ function EntryEditor(props: {
               label="分组"
               testID="world-edit-group"
               value={props.draft.group}
-              placeholder="同组条目按权重择优"
+              
               onChange={(value) => props.onChange({ group: value })}
             />
           </View>
@@ -448,7 +447,7 @@ function EntryEditor(props: {
               label="扫描深度 scanDepth"
               testID="world-edit-scan-depth"
               value={props.draft.scanDepth}
-              placeholder="留空继承全局"
+              placeholder="继承全局"
               onChange={(value) => props.onChange({ scanDepth: value })}
             />
           </View>
@@ -499,8 +498,6 @@ function EntryEditor(props: {
 
 export function WorldInfoPage() {
   void loadWorldBooks();
-  const confirmDelete = signal(false);
-  const confirmDeleteEntry = signal("");
   const searchQuery = signal("");
   const editingId = signal("");
   const savingEntry = signal(false);
@@ -586,13 +583,11 @@ export function WorldInfoPage() {
   }
 
   function beginCreateEntry() {
-    confirmDeleteEntry.set("");
     editingId.set("__new__");
     entryDraft.set(blankEntryDraft());
   }
 
   function beginEditEntry(entry: WorldEntryItem) {
-    confirmDeleteEntry.set("");
     editingId.set(entry.id);
     entryDraft.set(draftFromEntry(entry));
   }
@@ -654,7 +649,6 @@ export function WorldInfoPage() {
   async function removeEntry(entryId: string) {
     const book = selectedBook();
     if (!book) return;
-    confirmDeleteEntry.set("");
     await deleteWorldEntry(book.file_id, entryId);
     scanResult.set(null);
   }
@@ -851,9 +845,7 @@ export function WorldInfoPage() {
                     <View
                       testID={`world-book-${book().file_id}`}
                       onPress={() => {
-                        confirmDelete.set(false);
-                        confirmDeleteEntry.set("");
-                        editingId.set("");
+                                            editingId.set("");
                         scanResult.set(null);
                         showRoute({ kind: "detail" });
                         void openWorldBook(book());
@@ -899,26 +891,19 @@ export function WorldInfoPage() {
                 <View class={isCompact() ? "gap-2 border-b border-border bg-card px-3 py-2.5" : "gap-3 border-b border-border bg-card px-4 py-3"}>
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <View class="flex-row flex-wrap items-center gap-2">
-                      {isActive(selectedBook()!.file_id) ? (
-                        <ActionButton
-                          testID="toggle-world-active"
-                          label="已启用注入"
-                          tone="primary"
-                          onPress={() => {
-                            const book = selectedBook();
-                            if (book) void toggleActiveWorldBook(book.file_id);
-                          }}
-                        />
-                      ) : (
-                        <ActionButton
-                          testID="toggle-world-active"
-                          label="启用注入"
-                          onPress={() => {
-                            const book = selectedBook();
-                            if (book) void toggleActiveWorldBook(book.file_id);
-                          }}
-                        />
-                      )}
+                      <ActionButton
+                        testID="toggle-world-active"
+                        label={
+                          isActive(selectedBook()!.file_id)
+                            ? "已启用注入"
+                            : "启用注入"
+                        }
+                        tone="primary"
+                        onPress={() => {
+                          const book = selectedBook();
+                          if (book) void toggleActiveWorldBook(book.file_id);
+                        }}
+                      />
                       <ActionButton
                         testID="add-world-entry"
                         label="新增条目"
@@ -926,40 +911,27 @@ export function WorldInfoPage() {
                         disabled={editingId() === "__new__"}
                         onPress={beginCreateEntry}
                       />
-                      {confirmDelete() ? (
-                        <View class="flex-row items-center gap-2">
-                          <ActionButton
-                            testID="confirm-delete-world"
-                            label="确认删除"
-                            tone="destructive"
-                            onPress={() => {
-                              const book = selectedBook();
-                              confirmDelete.set(false);
-                              if (book) void deleteWorldBook(book);
-                            }}
-                          />
-                          <ActionButton
-                            label="取消"
-                            onPress={() => confirmDelete.set(false)}
-                          />
-                        </View>
-                      ) : (
-                        <MoreMenu
-                          testID="world-detail-more"
-                          accessibilityLabel="更多世界书操作"
-                          items={[
-                            { id: "export", label: "导出世界书 JSON", testID: "export-world" },
-                            { id: "delete", label: "删除世界书", testID: "delete-world", destructive: true },
-                          ]}
-                          onSelect={(id) => {
-                            if (id === "export") {
-                              const book = selectedBook();
-                              if (book) void exportWorldBook(book);
-                            }
-                            if (id === "delete") confirmDelete.set(true);
-                          }}
-                        />
-                      )}
+                      <MoreMenu
+                        testID="world-detail-more"
+                        accessibilityLabel="更多世界书操作"
+                        items={[
+                          { id: "export", label: "导出世界书 JSON", testID: "export-world" },
+                          { id: "delete", label: "删除世界书", testID: "delete-world", destructive: true },
+                        ]}
+                        onSelect={(id) => {
+                          const book = selectedBook();
+                          if (!book) return;
+                          if (id === "export") void exportWorldBook(book);
+                          if (id === "delete") {
+                            void confirmDestructiveDelete({
+                              title: "删除世界书",
+                              description: `删除「${book.name || book.file_id}」后无法恢复。`,
+                            }).then((ok) => {
+                              if (ok) void deleteWorldBook(book);
+                            });
+                          }
+                        }}
+                      />
                     </View>
                   </View>
                   <Input
@@ -1037,7 +1009,7 @@ export function WorldInfoPage() {
                             label="预算字符 budget_chars"
                             testID="world-settings-budget"
                             value={worldSettings().budgetChars}
-                            placeholder="留空不限制"
+                            
                             onChange={(value) =>
                               patchWorldSettings({ budgetChars: value })
                             }
@@ -1050,7 +1022,7 @@ export function WorldInfoPage() {
                             label="随机种子 seed"
                             testID="world-settings-seed"
                             value={worldSettings().seed}
-                            placeholder="留空为 0"
+                            
                             onChange={(value) =>
                               patchWorldSettings({ seed: value })
                             }
@@ -1061,7 +1033,7 @@ export function WorldInfoPage() {
                             label="条目格式模板"
                             testID="world-settings-entry-format"
                             value={worldSettings().entryFormat}
-                            placeholder="留空为默认格式"
+                            
                             onChange={(value) =>
                               patchWorldSettings({ entryFormat: value })
                             }
@@ -1128,7 +1100,7 @@ export function WorldInfoPage() {
                           label="测试消息"
                           testID="world-scan-text"
                           value={scanText()}
-                          placeholder="输入一段文本，检查当前世界书哪些条目会被激活"
+                          placeholder="输入测试文本"
                           multiline
                           minHeight={72}
                           onChange={(value) => scanText.set(value)}
@@ -1276,23 +1248,6 @@ export function WorldInfoPage() {
                             </View>
                           ) : null}
 
-                          {entry().secondary_keys.length > 0 ? (
-                            <View class="flex-row flex-wrap items-center gap-1.5">
-                              <Text class="text-xs text-muted-foreground">
-                                次关键词
-                              </Text>
-                              <Each of={entry().secondary_keys} key="index">
-                                {(key) => (
-                                  <View class="rounded-lg border border-border bg-muted px-2 py-0.5">
-                                    <Text class="text-xs text-muted-foreground">
-                                      {key()}
-                                    </Text>
-                                  </View>
-                                )}
-                              </Each>
-                            </View>
-                          ) : null}
-
                           <Text class="text-sm text-card-foreground">
                             {entry().content || "（空内容）"}
                           </Text>
@@ -1303,26 +1258,18 @@ export function WorldInfoPage() {
                               label="编辑"
                               onPress={() => beginEditEntry(entry())}
                             />
-                            {confirmDeleteEntry() === entry().id ? (
-                              <View class="flex-row items-center gap-2">
-                                <ActionButton
-                                  testID={`confirm-delete-world-entry-${entry().id}`}
-                                  label="确认删除"
-                                  tone="destructive"
-                                  onPress={() => void removeEntry(entry().id)}
-                                />
-                                <ActionButton
-                                  label="取消"
-                                  onPress={() => confirmDeleteEntry.set("")}
-                                />
-                              </View>
-                            ) : (
-                              <ActionButton
-                                testID={`delete-world-entry-${entry().id}`}
-                                label="删除"
-                                onPress={() => confirmDeleteEntry.set(entry().id)}
-                              />
-                            )}
+                            <ActionButton
+                              testID={`delete-world-entry-${entry().id}`}
+                              label="删除"
+                              onPress={() => {
+                                void confirmDestructiveDelete({
+                                  title: "删除条目",
+                                  description: `删除「${entry().comment || `条目 #${entry().id}`}」后无法恢复。`,
+                                }).then((ok) => {
+                                  if (ok) void removeEntry(entry().id);
+                                });
+                              }}
+                            />
                           </View>
                         </View>
                       )}
@@ -1406,7 +1353,7 @@ export function WorldInfoPage() {
         )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];
-          syncLibrarySubpage(top?.kind);
+          syncLibrarySubpage("worldinfo", top?.kind);
         }}
       />
     </View>

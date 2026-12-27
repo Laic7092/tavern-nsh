@@ -3,6 +3,7 @@ import { openTestApp } from "./testUtils";
 
 test("character detail groups advanced fields and guards delete", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
+  app.onDialog(() => "取消");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
@@ -18,9 +19,9 @@ test("character detail groups advanced fields and guards delete", async () => {
   await app.waitFor("id:character-detail", { timeout: 15000 });
 
   await app.press("id:delete-character");
-  await app.waitFor("id:cancel-delete-character", { timeout: 15000 });
-  await app.press("id:cancel-delete-character");
-  await app.waitFor("id:delete-character", { timeout: 15000 });
+  await app.waitUntil(() => app.dialogs().length === 1, { timeout: 15000 });
+  expect(app.dialogs()[0].title).toBe("删除角色");
+  expect(app.shows("id:character-detail")).toBe(true);
 });
 
 const PNG_AVATAR_BYTES = (() => {

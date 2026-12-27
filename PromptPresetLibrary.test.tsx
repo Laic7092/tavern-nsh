@@ -3,6 +3,7 @@ import { openTestApp } from "./testUtils";
 
 test("prompt presets can be managed as a multi-entry library", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-prompts");
@@ -78,10 +79,6 @@ test("prompt presets can be managed as a multi-entry library", async () => {
 
   await app.press("id:prompt-preset-more-预设 B");
   await app.press("id:prompt-preset-delete-预设 B");
-  await app.waitFor("id:prompt-preset-confirm-delete-预设 B", {
-    timeout: 15000,
-  });
-  await app.press("id:prompt-preset-confirm-delete-预设 B");
   await app.waitUntil(
     () =>
       !app.shows("id:prompt-preset-row-预设 B") &&
@@ -92,10 +89,6 @@ test("prompt presets can be managed as a multi-entry library", async () => {
 
   await app.press("id:prompt-preset-more-预设 A 副本");
   await app.press("id:prompt-preset-delete-预设 A 副本");
-  await app.waitFor("id:prompt-preset-confirm-delete-预设 A 副本", {
-    timeout: 15000,
-  });
-  await app.press("id:prompt-preset-confirm-delete-预设 A 副本");
   await app.waitUntil(
     () =>
       !app.shows("id:prompt-preset-row-预设 A 副本") &&

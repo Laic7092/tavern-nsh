@@ -88,10 +88,7 @@ function openTab(tab: Page) {
 }
 
 function openLibrary(section: LibrarySection) {
-  if (librarySection() !== section) {
-    librarySection.set(section);
-    librarySubpage.set(false);
-  }
+  if (librarySection() !== section) librarySection.set(section);
   openTab("library");
 }
 
@@ -561,30 +558,35 @@ function App() {
           </View>
         ) : null}
 
-        {isCompact() &&
-        !keyboardOpen() &&
-        !(page() === "library" && librarySubpage()) &&
-        !(page() === "settings" && settingsSection() !== "home") &&
-        !(page() === "chat" && chatMobilePane() === "chat") ? (
-          usesNativeTabBar() ? (
-            <TabBar
-              testID="native-tabbar"
-              class="bg-card"
-              selectedIndex={Math.max(
-                0,
-                TABS.findIndex((tab) => tab.id === page()),
-              )}
-              onChange={(event) => {
-                const tab = TABS[event.index];
-                if (tab) openTab(tab.id);
-              }}
-              items={nativeTabItems()}
-            />
-          ) : (
-            <View
-              testID="compact-tabbar"
-              class="border-t border-border bg-card px-2 py-1"
-            >
+        {isCompact() && usesNativeTabBar() ? (
+          <TabBar
+            testID="native-tabbar"
+            hidden={
+              keyboardOpen() ||
+              (page() === "library" && librarySubpage()) ||
+              (page() === "settings" && settingsSection() !== "home") ||
+              (page() === "chat" && chatMobilePane() === "chat")
+            }
+            class="bg-card"
+            selectedIndex={Math.max(
+              0,
+              TABS.findIndex((tab) => tab.id === page()),
+            )}
+            onChange={(event) => {
+              const tab = TABS[event.index];
+              if (tab) openTab(tab.id);
+            }}
+            items={nativeTabItems()}
+          />
+        ) : isCompact() &&
+          !keyboardOpen() &&
+          !(page() === "library" && librarySubpage()) &&
+          !(page() === "settings" && settingsSection() !== "home") &&
+          !(page() === "chat" && chatMobilePane() === "chat") ? (
+          <View
+            testID="compact-tabbar"
+            class="border-t border-border bg-card px-2 py-1"
+          >
               <Tabs
                 orientation="horizontal"
                 accessibilityLabel="主导航"
@@ -611,9 +613,8 @@ function App() {
                     );
                   }}
                 </Each>
-              </Tabs>
-            </View>
-          )
+            </Tabs>
+          </View>
         ) : null}
       </View>
 

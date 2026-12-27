@@ -40,6 +40,7 @@ async function configureModel(app: Awaited<ReturnType<typeof openTestApp>>) {
 
 test("groups can be created, edited, started and send messages", async () => {
   const app = await openTestApp({ width: 1200, height: 900 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
 
   app.onPick(() => [
@@ -106,8 +107,6 @@ test("groups can be created, edited, started and send messages", async () => {
   await app.waitFor("text:轮流发言", { timeout: 15000 });
 
   await app.press("role:button[删除群聊 测试群聊]");
-  await app.waitFor("id:confirm-delete-group", { timeout: 15000 });
-  await app.press("id:confirm-delete-group");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("群聊已删除")),
     { timeout: 15000 },

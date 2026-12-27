@@ -13,7 +13,7 @@ import {
 } from "../store";
 import type { CharacterItem, GroupInfo, GroupSpeakerMode } from "../types";
 import { speakerModeLabel } from "../groupPresentation";
-import { ActionButton, AppDialog, ChoiceGroup, Field, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, ChoiceGroup, confirmDelete, Field, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { toastSignal } from "../toast";
 
@@ -38,7 +38,6 @@ export function GroupPage() {
   const activeSpeaker = signal("");
   const memberIds = signal<string[]>([]);
   const mutedIds = signal<string[]>([]);
-  const deleting = signal<GroupInfo | null>(null);
 
   toastSignal(() => groupError(), () => groupError.set(""), {
     tone: "error",
@@ -141,11 +140,12 @@ export function GroupPage() {
     }
   }
 
-  async function confirmDelete() {
-    const target = deleting();
-    if (!target) return;
-    deleting.set(null);
-    await deleteGroup(target.id);
+  async function removeGroup(group: GroupInfo) {
+    const ok = await confirmDelete({
+      title: "删除群聊",
+      description: `将删除群聊「${group.name}」及其聊天记录，无法恢复。`,
+    });
+    if (ok) await deleteGroup(group.id);
   }
 
   const availableCharacters = () =>
@@ -168,9 +168,7 @@ export function GroupPage() {
             }
           >
             {groups().length === 0 ? (
-              <Text class="text-xs text-muted-foreground">
-                还没有群聊，点击「新建群聊」添加多个角色一起对话。
-              </Text>
+              <Text class="text-xs text-muted-foreground">还没有群聊</Text>
             ) : (
               <Each of={groups()} key={(group) => group.id}>
                 {(group) => (
@@ -221,7 +219,7 @@ export function GroupPage() {
                         label="删除"
                         accessibilityLabel={`删除群聊 ${group().name}`}
                         tone="ghost"
-                        onPress={() => deleting.set(group())}
+                        onPress={() => void removeGroup(group())}
                       />
                     </View>
                   </View>
@@ -237,14 +235,14 @@ export function GroupPage() {
               label="群聊名称"
               testID="group-name"
               value={name()}
-              placeholder="例如：图书馆夜谈"
+              placeholder="群聊名称"
               onChange={(value) => name.set(value)}
             />
             <Field
               label="群聊开场白"
               testID="group-greeting"
               value={greeting()}
-              placeholder="留空则使用首位成员的开场白"
+              placeholder="群聊开场白"
               multiline
               minHeight={88}
               onChange={(value) => greeting.set(value)}
@@ -275,9 +273,7 @@ export function GroupPage() {
                 群聊成员（按顺序）
               </Text>
               {memberIds().length === 0 ? (
-                <Text class="text-xs text-muted-foreground">
-                  从下方角色列表添加成员
-                </Text>
+                <Text class="text-xs text-muted-foreground">还没有成员</Text>
               ) : (
                 <Each of={memberIds()} key={(id) => id}>
                   {(id, index) => (
@@ -333,11 +329,9 @@ export function GroupPage() {
                 添加成员
               </Text>
               {characters().length === 0 ? (
-                <Text class="text-xs text-muted-foreground">还没有可用角色</Text>
+                <Text class="text-xs text-muted-foreground">还没有角色</Text>
               ) : availableCharacters().length === 0 ? (
-                <Text class="text-xs text-muted-foreground">
-                  所有角色都已加入群聊
-                </Text>
+                <Text class="text-xs text-muted-foreground">没有可添加的角色</Text>
               ) : (
                 <Each of={availableCharacters()} key={(character) => character.avatar}>
                   {(character) => (
@@ -396,37 +390,6 @@ export function GroupPage() {
         </View>
       )}
 
-      {deleting() ? (
-        <AppDialog
-          open={deleting() !== null}
-          testID="group-delete-dialog"
-          accessibilityLabel="删除群聊"
-          size="sm"
-          panelClass="gap-3"
-          onCancel={() => deleting.set(null)}
-        >
-          <Text class="text-base font-semibold text-card-foreground">
-            删除群聊
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            将删除群聊「{deleting()?.name}」及其聊天记录，无法恢复。
-          </Text>
-          <View class="flex-row justify-end gap-2">
-            <ActionButton
-              testID="confirm-delete-group"
-              label="确认删除"
-              tone="destructive"
-              onPress={() => void confirmDelete()}
-            />
-            <ActionButton
-              testID="cancel-delete-group"
-              label="取消"
-              tone="outline"
-              onPress={() => deleting.set(null)}
-            />
-          </View>
-        </AppDialog>
-      ) : null}
     </PageScaffold>
     </LibrarySectionFrame>
   );

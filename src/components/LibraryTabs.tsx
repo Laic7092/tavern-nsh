@@ -7,7 +7,6 @@ import {
   type LibrarySection,
 } from "../store";
 import { pageSpacing } from "../adaptation";
-import { librarySubpage } from "../uiState";
 import { SectionTabs } from "./ui";
 import { t } from "../i18n";
 
@@ -25,7 +24,6 @@ export function LibraryTabs() {
   const spacing = pageSpacing;
   function selectSection(section: LibrarySection) {
     librarySection.set(section);
-    librarySubpage.set(false);
     if (section === "characters" && !characterDetail() && characters()[0]) {
       void showCharacterDetail(characters()[0]);
     }

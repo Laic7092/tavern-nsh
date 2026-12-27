@@ -3,6 +3,7 @@ import { openTestApp } from "./testUtils";
 
 test("persona library supports create, edit, activate, duplicate and delete", async () => {
   const app = await openTestApp({ width: 1200, height: 900 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-persona");

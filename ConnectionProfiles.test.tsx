@@ -11,6 +11,7 @@ async function openModelSettings(app: Awaited<ReturnType<typeof openTestApp>>) {
 
 test("connection profiles migrate, create, switch, rename and delete", async () => {
   const app = await openTestApp({ width: 1200, height: 900 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await openModelSettings(app);
 
@@ -76,8 +77,6 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   expect(app.value("id:settings-model")).toBe("cloud-model");
 
   await app.press("id:settings-profile-delete");
-  await app.waitFor("id:settings-profile-delete-confirm", { timeout: 15000 });
-  await app.press("id:settings-profile-delete-confirm");
   await app.waitFor("text:连接配置已删除", { timeout: 15000 });
   await app.press("id:settings-profile-select");
   await app.waitUntil(

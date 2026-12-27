@@ -14,7 +14,7 @@ import {
   type RegexScript,
   type RegexTarget,
 } from "../regexScripts";
-import { ActionButton, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { searchAction, type HeaderAction } from "../headerActions";
@@ -44,7 +44,6 @@ export function RegexPage() {
   const previewOutput = signal("");
   const previewError = signal("");
   const previewBusy = signal(false);
-  const confirmDelete = signal(false);
   type Route = { kind: "list" } | { kind: "editor" };
   const stack = createNavStack<Route>(
     initialListDetailRoutes<Route>({ kind: "list" }, { kind: "editor" }),
@@ -79,7 +78,6 @@ export function RegexPage() {
     draftEnabled.set(script.enabled);
     previewOutput.set("");
     previewError.set("");
-    confirmDelete.set(false);
     if (navigate) showRoute({ kind: "editor" });
   }
 
@@ -93,7 +91,6 @@ export function RegexPage() {
     draftEnabled.set(true);
     previewOutput.set("");
     previewError.set("");
-    confirmDelete.set(false);
     showRoute({ kind: "editor" });
   }
 
@@ -118,13 +115,11 @@ export function RegexPage() {
     const ok = await saveRegexScript(script);
     if (!ok) return;
     selectedId.set(script.id);
-    confirmDelete.set(false);
   }
 
   async function removeSelected() {
     const id = selectedId();
     if (!id) return;
-    confirmDelete.set(false);
     const ok = await deleteRegexScript(id);
     if (!ok) return;
     const next = regexScripts()[0];
@@ -268,26 +263,11 @@ export function RegexPage() {
           <View class="flex-1" />
           <View class="flex-row flex-wrap items-center gap-2">
             {selectedId() ? (
-              confirmDelete() ? (
-                <View class="flex-row items-center gap-2">
-                  <ActionButton
-                    testID="regex-confirm-delete"
-                    label="确认删除"
-                    tone="destructive"
-                    onPress={() => void removeSelected()}
-                  />
-                  <ActionButton
-                    label="取消"
-                    onPress={() => confirmDelete.set(false)}
-                  />
-                </View>
-              ) : (
-                <ActionButton
-                  testID="regex-delete"
-                  label="删除"
-                  onPress={() => confirmDelete.set(true)}
-                />
-              )
+              <ActionButton
+                testID="regex-delete"
+                label="删除"
+                onPress={() => void removeSelected()}
+              />
             ) : null}
             <PageActionButton
               action={regexSaveAction}
@@ -309,7 +289,7 @@ export function RegexPage() {
                   label="名称"
                   testID="regex-name"
                   value={draftName()}
-                  placeholder="例如：清理多余空格"
+                  placeholder="脚本名称"
                   onChange={(value) => draftName.set(value)}
                 />
                 <FormRow gap="lg">
@@ -318,7 +298,7 @@ export function RegexPage() {
                       label="查找表达式"
                       testID="regex-find"
                       value={draftFind()}
-                      placeholder="例如：\\s+"
+                      placeholder="\\s+"
                       onChange={(value) => draftFind.set(value)}
                     />
                   </View>
@@ -327,7 +307,7 @@ export function RegexPage() {
                       label="替换为"
                       testID="regex-replace"
                       value={draftReplace()}
-                      placeholder="例如：一个空格"
+                      placeholder="替换内容"
                       onChange={(value) => draftReplace.set(value)}
                     />
                   </View>
@@ -374,17 +354,15 @@ export function RegexPage() {
                     : "gap-4 rounded-2xl border border-border bg-card p-5"
                 }
               >
-                <View class="gap-1">
-                  <Text
-                    class={
-                      isCompact()
-                        ? "text-sm font-semibold text-card-foreground"
-                        : "text-base font-semibold text-card-foreground"
-                    }
-                  >
-                    测试预览
-                  </Text>
-                </View>
+                <Text
+                  class={
+                    isCompact()
+                      ? "text-sm font-semibold text-card-foreground"
+                      : "text-base font-semibold text-card-foreground"
+                  }
+                >
+                  测试预览
+                </Text>
                 <Field
                   label="输入文本"
                   testID="regex-preview-input"
@@ -468,7 +446,7 @@ export function RegexPage() {
         )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];
-          syncLibrarySubpage(top?.kind);
+          syncLibrarySubpage("regex", top?.kind);
         }}
       />
     </View>

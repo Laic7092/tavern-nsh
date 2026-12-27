@@ -68,6 +68,7 @@ test("chat message edit, rename and delete", async () => {
 
 test("world book entries can be edited, added, deleted and enabled", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   app.onPick(() => [
     { name: "FeatureLore.json", type: "application/json", data: new TextEncoder().encode(WORLD_JSON) },
@@ -94,7 +95,6 @@ test("world book entries can be edited, added, deleted and enabled", async () =>
   await app.press("id:save-world-entry");
   await app.waitFor("id:world-entry-1", { timeout: 15000 });
   await app.press("id:delete-world-entry-1");
-  await app.press("id:confirm-delete-world-entry-1");
   await app.waitUntil(() => !app.shows("id:world-entry-1"), { timeout: 15000 });
   await app.press("id:toggle-world-active");
   await app.waitFor("text:已启用注入", { timeout: 15000 });

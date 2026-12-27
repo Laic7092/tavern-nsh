@@ -3,6 +3,7 @@ import { openTestApp } from "./testUtils";
 
 test("quick replies can be created, edited, used and deleted", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-quickreplies");
@@ -33,7 +34,6 @@ test("quick replies can be created, edited, used and deleted", async () => {
   await app.press("id:quick-reply-set-测试快捷集");
   await app.waitFor("id:quick-reply-delete-set");
   await app.press("id:quick-reply-delete-set");
-  await app.press("id:quick-reply-confirm-delete-set");
   await app.waitUntil(() => !app.shows("id:quick-reply-set-测试快捷集"), {
     timeout: 15000,
   });
@@ -41,6 +41,7 @@ test("quick replies can be created, edited, used and deleted", async () => {
 
 test("global search finds quick replies and opens them", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-quickreplies");
@@ -73,6 +74,7 @@ test("global search finds quick replies and opens them", async () => {
 
 test("backup export and import restores quick reply data", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-quickreplies");
@@ -106,7 +108,6 @@ test("backup export and import restores quick reply data", async () => {
   await app.press("id:quick-reply-set-备份保真集");
   await app.waitFor("id:quick-reply-delete-set");
   await app.press("id:quick-reply-delete-set");
-  await app.press("id:quick-reply-confirm-delete-set");
   await app.waitUntil(() => !app.shows("id:quick-reply-set-备份保真集"), {
     timeout: 15000,
   });

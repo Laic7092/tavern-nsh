@@ -1,4 +1,4 @@
-import { Clipboard, effect, signal, Text, token, View } from "nsh";
+import { effect, signal, Text, token, View } from "nsh";
 import { MenuItem, TextView } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import {
@@ -26,7 +26,7 @@ import type {
   PromptPreviewDetail,
   RegexScript,
 } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
 import { PageActionButton } from "../components/PageFrame";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { isCompact } from "../adaptation";
@@ -103,7 +103,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   const presetSaving = signal(false);
   const presetImporting = signal(false);
   const selectedPresetId = signal(initial.active_prompt_preset_id ?? "");
-  const confirmDeletePresetId = signal("");
   const layersOpen = signal(false);
   const expandedIndex = signal(-1);
 
@@ -343,7 +342,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   function beginNewPreset() {
     if (presetSaving() || presetImporting()) return;
     selectedPresetId.set("");
-    confirmDeletePresetId.set("");
     presetName.set("新预设");
     presetLayers.set(defaultLayers());
     postHistory.set("");
@@ -356,7 +354,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
 
   function selectPreset(preset: PromptPresetRecord) {
     selectedPresetId.set(preset.id);
-    confirmDeletePresetId.set("");
     applyPreset(preset);
     layersOpen.set(true);
     error.set("");
@@ -391,8 +388,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     try {
       await savePromptPreset(null);
       selectedPresetId.set("");
-      confirmDeletePresetId.set("");
-      applyPreset(null);
+        applyPreset(null);
       pageNotice.set(message);
     } catch (caught) {
       error.set(`切换内置默认预设失败：${messageOf(caught)}`);
@@ -432,13 +428,19 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
 
   async function deletePreset(preset: PromptPresetRecord) {
     if (presetSaving() || presetImporting()) return;
+    const ok = await confirmDelete({
+      title: "删除预设",
+      description: `删除预设「${preset.name}」后无法恢复${
+        activePromptPresetId() === preset.id ? "，当前将回退到内置默认分层" : ""
+      }。`,
+    });
+    if (!ok) return;
     presetSaving.set(true);
     error.set("");
     pageNotice.set("");
     try {
       const library = await deletePromptPreset(preset.id);
-      confirmDeletePresetId.set("");
-      const active =
+        const active =
         library.presets.find((item) => item.id === library.active_id) ?? null;
       if (selectedPresetId() === preset.id) {
         applyPresetRecord(active);
@@ -568,14 +570,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     } else {
       applyPreset(config().prompt_preset);
     }
-    confirmDeletePresetId.set("");
     error.set("");
     pageNotice.set("已恢复已保存的提示词预设");
   }
 
   function resetDefaultLayers() {
     selectedPresetId.set("");
-    confirmDeletePresetId.set("");
     expandedIndex.set(-1);
     presetName.set("默认预设");
     presetLayers.set(defaultLayers());
@@ -583,17 +583,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     presetRegexScripts.set([]);
     error.set("");
     pageNotice.set("已填入默认分层，保存预设后生效");
-  }
-
-  async function copyPrefixHash() {
-    const detail = preview();
-    if (!detail) return;
-    try {
-      await Clipboard.writeText(detail.prefix_hash);
-      pageNotice.set("已复制 prefix hash");
-    } catch (caught) {
-      error.set(`复制 prefix hash 失败：${messageOf(caught)}`);
-    }
   }
 
   const roleColor = (role: string): string => {
@@ -743,7 +732,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           {!promptPresetsLoading() && promptPresets().length === 0 ? (
             <View class="rounded-xl border border-dashed border-border bg-background px-4 py-5">
               <Text class="text-center text-xs text-muted-foreground">
-                还没有自定义预设，可从右上角导入或新建。
+                还没有自定义预设
               </Text>
             </View>
           ) : null}
@@ -774,12 +763,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                     </Text>
                     <Text class="text-xs text-muted-foreground">
                       {presetLayerCount(preset())} 层
-                      {presetDisabledCount(preset()) > 0
-                        ? ` · 禁用 ${presetDisabledCount(preset())} 层`
-                        : ""}
-                      {preset().post_history_instructions
-                        ? " · 含历史后指令"
-                        : ""}
                     </Text>
                   </View>
                   {activePromptPresetId() !== preset().id ? (
@@ -801,36 +784,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                     ]}
                     onSelect={(id) => {
                       if (id === "duplicate") void duplicatePreset(preset());
-                      if (id === "delete") confirmDeletePresetId.set(preset().id);
+                      if (id === "delete") void deletePreset(preset());
                     }}
                   />
                 </View>
-                {confirmDeletePresetId() === preset().id ? (
-                  <View class="gap-2 rounded-xl border border-destructive bg-card p-2.5">
-                    <Text class="text-xs text-muted-foreground">
-                      删除预设「{preset().name}」后无法恢复
-                      {activePromptPresetId() === preset().id
-                        ? "，当前将回退到内置默认分层"
-                        : ""}
-                      。
-                    </Text>
-                    <View class="flex-row flex-wrap justify-end gap-2">
-                      <ActionButton
-                        testID={`prompt-preset-confirm-delete-${preset().name}`}
-                        label="确认删除"
-                        tone="destructive"
-                        disabled={presetSaving() || presetImporting()}
-                        onPress={() => void deletePreset(preset())}
-                      />
-                      <ActionButton
-                        testID={`prompt-preset-cancel-delete-${preset().name}`}
-                        label="取消"
-                        tone="outline"
-                        onPress={() => confirmDeletePresetId.set("")}
-                      />
-                    </View>
-                  </View>
-                ) : null}
               </View>
             )}
           </Each>
@@ -964,7 +921,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                       label="自定义内容"
                       testID={`prompt-layer-content-${index()}`}
                       value={layer().content ?? ""}
-                      placeholder="例如：{{description}}"
+                      placeholder="{{description}}"
                       multiline
                       minHeight={72}
                       onChange={(value) =>
@@ -981,7 +938,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           label="历史后指令"
           testID="prompt-post-history"
           value={postHistory()}
-          placeholder="留空使用角色卡设置"
+          placeholder="历史后指令"
           multiline
           minHeight={72}
           onChange={(value) => postHistory.set(value)}
@@ -1029,14 +986,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             disabled={previewLoading()}
             onPress={() => void refreshPreview()}
           />
-          {preview() ? (
-            <ActionButton
-              testID="copy-prompt-hash"
-              label="复制 prefix hash"
-              tone="outline"
-              onPress={() => void copyPrefixHash()}
-            />
-          ) : null}
         </View>
         {preview() ? (
           <View testID="prompt-preview-panel" class="gap-3">
@@ -1063,61 +1012,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               >
                 prefix hash: {preview()!.prefix_hash}
               </Text>
-              <Text class="text-xs text-muted-foreground">
-                世界书：常驻{" "}
-                {preview()!.world_info.static_entries.length} · 动态{" "}
-                {preview()!.world_info.dynamic_entries.length} · 未激活{" "}
-                {preview()!.world_info.inactive_entries.length}
-                {preview()!.world_info_settings.budget_chars !== null
-                  ? ` · 预算 ${preview()!.world_info_settings.budget_chars} 字符`
-                  : ""}
-              </Text>
-              {preview()!.world_info.static_entries.length > 0 ||
-              preview()!.world_info.dynamic_entries.length > 0 ||
-              preview()!.world_info.inactive_entries.length > 0 ? (
-                <View
-                  testID="prompt-preview-world"
-                  class="flex-row flex-wrap gap-1.5 pt-1"
-                >
-                  <Each
-                    of={preview()!.world_info.static_entries}
-                    key={(entry) => `s-${entry.uid}`}
-                  >
-                    {(entry) => (
-                      <Badge tone="primary">
-                        <Text class="text-xs">
-                          常驻：{entry().comment || entry().uid}
-                        </Text>
-                      </Badge>
-                    )}
-                  </Each>
-                  <Each
-                    of={preview()!.world_info.dynamic_entries}
-                    key={(entry) => `d-${entry.uid}`}
-                  >
-                    {(entry) => (
-                      <Badge tone="secondary">
-                        <Text class="text-xs">
-                          动态：{entry().comment || entry().uid}
-                        </Text>
-                      </Badge>
-                    )}
-                  </Each>
-                  <Each
-                    of={preview()!.world_info.inactive_entries}
-                    key={(entry) => `i-${entry.uid}`}
-                  >
-                    {(entry) => (
-                      <Badge tone="outline">
-                        <Text class="text-xs">
-                          未激活：{entry().comment || entry().uid}（
-                          {entry().reason}）
-                        </Text>
-                      </Badge>
-                    )}
-                  </Each>
-                </View>
-              ) : null}
             </View>
             <Each of={preview()!.messages} key="index">
               {(message, index) => (
@@ -1180,7 +1074,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               label="Author's Note 内容"
               testID="prompt-author-note-content"
               value={authorNoteContent()}
-              placeholder="随对话深度注入的作者注记，支持 {{char}} / {{user}}"
+              placeholder="{{char}} / {{user}}"
               multiline
               minHeight={72}
               onChange={(value) => authorNoteContent.set(value)}
@@ -1217,19 +1111,19 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             <FormRow gap="md">
               <View class="flex-1">
                 <Field
-                  label="最大历史消息数（留空不限）"
+                  label="最大历史消息数"
                   testID="prompt-context-template-max-messages"
                   value={contextTemplateMaxMessages()}
-                  placeholder="例如 20"
+                  placeholder="20"
                   onChange={(value) => contextTemplateMaxMessages.set(value)}
                 />
               </View>
               <View class="flex-1">
                 <Field
-                  label="上下文窗口覆盖（留空用全局）"
+                  label="上下文窗口覆盖"
                   testID="prompt-context-template-window"
                   value={contextTemplateWindow()}
-                  placeholder="例如 8192"
+                  placeholder="8192"
                   onChange={(value) => contextTemplateWindow.set(value)}
                 />
               </View>
@@ -1243,9 +1137,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               label="Instruct Mode"
               onChange={(checked) => instructEnabled.set(checked)}
             />
-            <Text class="text-xs text-muted-foreground">
-              序列支持 {"{{name}}"} 与 {"{{content}}"}；用于支持的模型与预览。
-            </Text>
             <FormRow gap="md">
               <View class="flex-1">
                 <Field
@@ -1331,14 +1222,14 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               label="Instruct 停止序列"
               testID="prompt-instruct-stop"
               value={instructStopSequence()}
-              placeholder="例如 </s>"
+              placeholder="</s>"
               onChange={(value) => instructStopSequence.set(value)}
             />
           </View>
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
             <Text class="text-xs font-medium text-muted-foreground">
-              Utility Prompts
+              辅助指令
             </Text>
             <Field
               label="续写指令"
@@ -1375,7 +1266,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               label="自定义停止词（每行一个）"
               testID="prompt-stop-strings"
               value={stopStringsText()}
-              placeholder="遇到停止词时结束生成并从输出中移除"
               multiline
               minHeight={72}
               onChange={(value) => stopStringsText.set(value)}
@@ -1396,10 +1286,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </View>
           </View>
 
-          <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-            <Text class="text-xs text-muted-foreground">
-              修改后自动保存到全局配置
-            </Text>
+          <View class="flex-row justify-end border-t border-border pt-3">
             <ActionButton
               testID="save-prompt-modules"
               label={modulesSaving() ? "保存中…" : "保存模块设置"}

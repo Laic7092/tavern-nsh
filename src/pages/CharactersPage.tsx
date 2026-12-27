@@ -29,7 +29,7 @@ import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
 import { PageActionButton, PageFrame, pageHeaderStyle } from "../components/PageFrame";
 import { LibraryTabs } from "../components/LibraryTabs";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
@@ -83,8 +83,6 @@ function hasText(value: string | null | undefined): boolean {
 
 function Detail(props: {
   character: CharacterItem;
-  confirmDelete: () => boolean;
-  setConfirmDelete: (value: boolean) => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onCopy: () => void;
@@ -151,9 +149,6 @@ function Detail(props: {
           ) : null}
 
           <View class="gap-3 border-t border-border pt-4">
-            <Text class="text-xs font-medium text-muted-foreground">
-              管理与导出
-            </Text>
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="open-character-book"
@@ -178,41 +173,21 @@ function Detail(props: {
             </View>
           </View>
 
-          <View class="gap-2 border-t border-border pt-4">
-            {props.confirmDelete() ? (
-              <View class="gap-3 rounded-xl border border-destructive bg-background p-3">
-                <Text class="text-xs text-muted-foreground">
-                  删除后该角色及其聊天记录将无法恢复，确定继续吗？
-                </Text>
-                <View class="flex-row flex-wrap items-center justify-end gap-2">
-                  <ActionButton
-                    testID="cancel-delete-character"
-                    label="取消"
-                    tone="outline"
-                    onPress={() => props.setConfirmDelete(false)}
-                  />
-                  <ActionButton
-                    testID="confirm-delete-character"
-                    label="确认删除"
-                    tone="destructive"
-                    onPress={() => {
-                      props.setConfirmDelete(false);
-                      void deleteCharacter(props.character);
-                    }}
-                  />
-                </View>
-              </View>
-            ) : (
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-xs text-muted-foreground">删除角色</Text>
-                <ActionButton
-                  testID="delete-character"
-                  label="删除"
-                  tone="ghost"
-                  onPress={() => props.setConfirmDelete(true)}
-                />
-              </View>
-            )}
+          <View class="flex-row items-center justify-between gap-2 border-t border-border pt-4">
+            <Text class="text-xs text-muted-foreground">删除角色</Text>
+            <ActionButton
+              testID="delete-character"
+              label="删除"
+              tone="ghost"
+              onPress={() => {
+                void confirmDestructiveDelete({
+                  title: "删除角色",
+                  description: `删除「${props.character.name}」及其聊天记录后无法恢复。`,
+                }).then((ok) => {
+                  if (ok) void deleteCharacter(props.character);
+                });
+              }}
+            />
           </View>
         </View>
 
@@ -317,7 +292,6 @@ function Detail(props: {
 }
 
 export function CharactersPage() {
-  const confirmDelete = signal(false);
   const query = signal("");
   const editing = signal(false);
   const editingIsNew = signal(false);
@@ -454,7 +428,6 @@ export function CharactersPage() {
     closeCharacterBook();
     clearEditError();
     notice.set("");
-    confirmDelete.set(false);
     editingIsNew.set(true);
     editingAvatar.set("");
     resetAvatarDraft();
@@ -477,7 +450,6 @@ export function CharactersPage() {
     closeCharacterBook();
     clearEditError();
     notice.set("");
-    confirmDelete.set(false);
     editingIsNew.set(false);
     editingAvatar.set(character.avatar);
     resetAvatarDraft();
@@ -592,6 +564,18 @@ export function CharactersPage() {
 
   const headerStyle = pageHeaderStyle();
 
+  function characterMoreItems() {
+    return [
+      { id: "new", label: "新建角色", testID: "characters-new" },
+      { id: "url", label: "从链接导入", testID: "characters-import-url" },
+    ];
+  }
+
+  function handleCharacterMore(id: string) {
+    if (id === "new") beginCreate();
+    if (id === "url") void importCharacterFromUrl();
+  }
+
   function charactersListActions(): HeaderAction[] {
     return [
       {
@@ -608,19 +592,11 @@ export function CharactersPage() {
         label: "更多角色操作",
         icon: "more",
         disabled: importing(),
-        menu: [
-          { id: "new", label: "新建角色", testID: "characters-new", icon: "add" },
-          {
-            id: "url",
-            label: "从链接导入",
-            testID: "characters-import-url",
-            icon: "link",
-          },
-        ],
-        onSelect: (id) => {
-          if (id === "new") beginCreate();
-          if (id === "url") void importCharacterFromUrl();
-        },
+        menu: characterMoreItems().map((item, index) => ({
+          ...item,
+          icon: index === 0 ? ("add" as const) : ("link" as const),
+        })),
+        onSelect: handleCharacterMore,
       },
     ];
   }
@@ -654,14 +630,8 @@ export function CharactersPage() {
                       testID="characters-more"
                       accessibilityLabel="更多角色操作"
                       disabled={importing()}
-                      items={[
-                        { id: "new", label: "新建角色", testID: "characters-new" },
-                        { id: "url", label: "从链接导入", testID: "characters-import-url" },
-                      ]}
-                      onSelect={(id) => {
-                        if (id === "new") beginCreate();
-                        if (id === "url") void importCharacterFromUrl();
-                      }}
+                      items={characterMoreItems()}
+                      onSelect={handleCharacterMore}
                     />
                   </View>
                 </View>
@@ -755,8 +725,7 @@ export function CharactersPage() {
                       }}
                       onPress={() => {
                         closeCharacterBook();
-                        confirmDelete.set(false);
-                        editing.set(false);
+                                            editing.set(false);
                         clearEditError();
                         showRoute({ kind: "detail" });
                         void showCharacterDetail(character());
@@ -870,11 +839,11 @@ export function CharactersPage() {
                           <Text class="text-xs font-medium text-muted-foreground">
                             角色头像
                           </Text>
-                          <Text class="text-xs text-muted-foreground">
-                            {avatarFileName()
-                              ? `已选择：${avatarFileName()}（保存后生效）`
-                              : "支持 PNG 图片，保存时更新"}
-                          </Text>
+                          {avatarFileName() ? (
+                            <Text class="text-xs text-muted-foreground">
+                              已选择：{avatarFileName()}
+                            </Text>
+                          ) : null}
                           <View class="flex-row flex-wrap items-center gap-2">
                             <ActionButton
                               testID="character-avatar-pick"
@@ -913,7 +882,7 @@ export function CharactersPage() {
                             label="标签"
                             testID="character-edit-tags"
                             value={tags()}
-                            placeholder="用逗号分隔，例如：奇幻, 冒险"
+                            placeholder="用逗号分隔"
                             onChange={(value) => tags.set(value)}
                           />
                         </View>
@@ -1051,8 +1020,6 @@ export function CharactersPage() {
   const detailView = characterDetail() ? (
 <Detail
                 character={characterDetail()!}
-                confirmDelete={confirmDelete}
-                setConfirmDelete={(value) => confirmDelete.set(value)}
                 onEdit={() => {
                   const current = characterDetail();
                   if (current) beginEdit(current);
@@ -1185,7 +1152,7 @@ export function CharactersPage() {
         )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];
-          syncLibrarySubpage(top?.kind);
+          syncLibrarySubpage("characters", top?.kind);
         }}
       />
     </View>

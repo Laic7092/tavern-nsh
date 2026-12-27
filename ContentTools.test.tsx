@@ -52,6 +52,7 @@ const CHARACTER_WITH_BOOK = JSON.stringify({
 
 test("regex scripts can be created, previewed, toggled, persisted and deleted", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-regex");
@@ -96,8 +97,6 @@ test("regex scripts can be created, previewed, toggled, persisted and deleted", 
     { timeout: 15000 },
   );
   await app.press("id:regex-delete");
-  await app.waitFor("id:regex-confirm-delete");
-  await app.press("id:regex-confirm-delete");
   await app.waitUntil(() => !app.shows("id:regex-script-regex-1"), {
     timeout: 15000,
   });
@@ -106,6 +105,7 @@ test("regex scripts can be created, previewed, toggled, persisted and deleted", 
 
 test("character book entries edit, sync to world book and export PNG", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
+  app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   app.onPick(() => [
     {
@@ -152,7 +152,6 @@ test("character book entries edit, sync to world book and export PNG", async () 
   await app.press("id:save-book-entry");
   await app.waitFor("id:book-entry-2", { timeout: 15000 });
   await app.press("id:delete-book-entry-2");
-  await app.press("id:confirm-delete-book-entry-2");
   await app.waitUntil(() => !app.shows("id:book-entry-2"), { timeout: 15000 });
 
   await app.press("id:save-character-book");

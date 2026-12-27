@@ -71,8 +71,8 @@ App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部�
 ### App 外壳
 
 - `appSidebar()`：`compact` 隐藏；`760~1039` 图标窄栏 80；`>= 1040` 展开栏 232。
-- 底部导航：仅 `compact`、键盘未打开、且不在子页面时显示；`usesNativeTabBar()` 为真时用系统 `TabBar`，否则用自绘 `compact-tabbar`。
-- `syncLibrarySubpage(topKind)`：统一维护库子页状态。
+- 底部导航：仅 `compact`、键盘未打开、且不在子页面时显示；`usesNativeTabBar()` 为真时用系统 `TabBar`（常驻挂载、用 `hidden` 隐藏），否则用自绘 `compact-tabbar`。
+- `syncLibrarySubpage(section, topKind)`：按库分类维护子页深度；`librarySubpage` 是当前分类的派生结果，隐藏的保活分类不会串状态。
 
 ### 列表 / 详情页
 
@@ -83,7 +83,7 @@ App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部�
   - 列表外框、边框、背景和侧栏宽度
 - 页面只提供列表内容、详情内容以及各页的 NavPage 配置，不再自己写 `usesSplitView / isCompact / inline` 三分支。
 - 所有列表页共用一套侧栏宽度：min 240 / medium 284 / expanded 304 / max 420。
-- 库分类 Tab 由 `LibraryTabs` 统一渲染：桌面在库页面顶部，紧凑模式由各 section 页面放在自己的列表/页面内容顶部；子页打开时由 `librarySubpage` 隐藏。
+- 库分类 Tab 由 `LibraryTabs` 统一渲染：桌面在库页面顶部，紧凑模式由各 section 页面放在自己的列表/页面内容顶部；子页打开时由 `librarySubpage` 隐藏。`LibraryPage` 按分类保活，切换分类只隐藏旧页面、不卸载其栈与滚动/筛选状态。
 - `initialListDetailRoutes(listRoute, detailRoute)`：compact 从列表开始，非 compact 从详情开始。
 - `showListDetailRoute(stack, route, { primaryKind })`：非 compact 的 primary 详情页替换详情栈，深一层页面（如角色 edit/book）保持压栈/返回关系；compact 按 kind 压栈或替换。
 

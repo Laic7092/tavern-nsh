@@ -2,6 +2,7 @@ import { colorScheme, computed, List, safeArea, safeAreaInsets, Scroll, signal, 
 import type { JSX, Signal } from "nsh";
 import { dismissToast, toasts } from "../toast";
 import {
+  AlertDialog,
   Button,
   Collapsible,
   Dialog,
@@ -25,6 +26,25 @@ import {
   usesNativeSheet,
   type DialogSize,
 } from "../adaptation";
+
+
+/** Native system confirmation for destructive actions. */
+export async function confirmDelete(options: {
+  title?: string;
+  description?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+}): Promise<boolean> {
+  const result = await AlertDialog.show({
+    title: options.title ?? "确认删除",
+    description: options.description ?? null,
+    actions: [
+      { id: "cancel", label: options.cancelLabel ?? "取消", role: "cancel" },
+      { id: "delete", label: options.confirmLabel ?? "删除", role: "destructive" },
+    ],
+  });
+  return result.action === "delete";
+}
 
 /** Shared modal surface: pageSheet on real iOS, centered dialog elsewhere. */
 export function AppDialog(props: {
@@ -130,11 +150,12 @@ export function SectionTabs<T extends string | number>(props: {
   testID?: string;
   accessibilityLabel?: string;
 }) {
+  const compact = isCompact();
   const list = (
     <Tabs
       orientation="horizontal"
       accessibilityLabel={props.accessibilityLabel}
-      class="flex-row items-center gap-1.5"
+      class={`flex-row items-center ${compact ? "gap-2" : "gap-1.5"}`}
     >
       <Each of={props.items} key={(item) => String(item.value)}>
         {(item) => {
@@ -144,9 +165,15 @@ export function SectionTabs<T extends string | number>(props: {
               testID={item().testID}
               selected={active()}
               accessibilityLabel={item().label}
-              hitSlop={isCompact() ? { top: 4, bottom: 4 } : undefined}
+              hitSlop={
+                compact
+                  ? { top: 2, bottom: 2, left: 4, right: 4 }
+                  : undefined
+              }
               onPress={() => props.onChange(item().value)}
-              class={`group h-9 flex-row items-center justify-center rounded-full px-3.5 active:opacity-80 ${
+              class={`group ${
+                compact ? "h-10 px-4" : "h-9 px-3.5"
+              } flex-row items-center justify-center rounded-full active:opacity-80 ${
                 active() ? "bg-primary" : "bg-muted"
               }`}
             >
@@ -166,13 +193,17 @@ export function SectionTabs<T extends string | number>(props: {
       </Each>
     </Tabs>
   );
-  if (isCompact()) {
+  if (compact) {
     return (
       <Scroll
         testID={props.testID}
         horizontal
         scrollbar={false}
-        class="w-full"
+        bounces={false}
+        scrollsToTop={false}
+        keyboardShouldPersistTaps="handled"
+        contentInset={{ left: 2, right: 2 }}
+        class="w-full shrink-0"
       >
         <View class="pr-1">{list}</View>
       </Scroll>

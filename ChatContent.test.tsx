@@ -48,6 +48,8 @@ async function configureLocalModel(app: Awaited<ReturnType<typeof openTestApp>>)
 
 test("chat branch tree shows nesting, breadcrumb, search path and delete modes", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
+  const deleteAnswers = ["仅删除当前分支", "删除整个分支树"];
+  app.onDialog(() => deleteAnswers.shift() ?? null);
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await importChat(app, "树源.json", TREE_CHAT);
   await app.waitFor("id:chat-row-树源.jsonl", { timeout: 15000 });
@@ -87,9 +89,6 @@ test("chat branch tree shows nesting, breadcrumb, search path and delete modes",
 
   await app.press("id:chat-more");
   await app.press("id:delete-chat");
-  await app.waitFor("id:confirm-delete-chat", { timeout: 15000 });
-  await app.waitFor("id:confirm-delete-chat-tree", { timeout: 15000 });
-  await app.press("id:confirm-delete-chat");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已删除分支，子分支已上移")),
     { timeout: 15000 },
@@ -115,8 +114,6 @@ test("chat branch tree shows nesting, breadcrumb, search path and delete modes",
   });
   await app.press("id:chat-more");
   await app.press("id:delete-chat");
-  await app.waitFor("id:confirm-delete-chat-tree", { timeout: 15000 });
-  await app.press("id:confirm-delete-chat-tree");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已删除分支树")),
     { timeout: 15000 },

@@ -3,6 +3,7 @@ import { openTestApp } from "./testUtils";
 
 test("chat character picker and chat manager dialogs", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
+  app.onDialog(() => "取消");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
 
   await app.press("id:character-switcher");
@@ -35,8 +36,6 @@ test("chat character picker and chat manager dialogs", async () => {
   await app.press("id:chat-more");
   await app.waitFor("id:delete-chat", { timeout: 15000 });
   await app.press("id:delete-chat");
-  await app.waitFor("id:confirm-delete-chat", { timeout: 15000 });
-  await app.press("id:cancel-delete-chat");
   await app.waitUntil(() => !app.shows("id:chat-manager-dialog"), {
     timeout: 15000,
   });
@@ -59,6 +58,7 @@ const CONTEXT_CHAT = JSON.stringify({
 
 test("chat list rows open a right-click context menu", async () => {
   const app = await openTestApp({ width: 1200, height: 800, platform: "linux" });
+  app.onDialog(() => "取消");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   app.onPick(() => [
     {
@@ -84,8 +84,6 @@ test("chat list rows open a right-click context menu", async () => {
   await app.rightClick("id:chat-row-右键盘.jsonl");
   await app.waitFor("id:chat-menu-delete-右键盘.jsonl", { timeout: 5000 });
   await app.press("id:chat-menu-delete-右键盘.jsonl");
-  await app.waitFor("id:confirm-delete-chat", { timeout: 15000 });
-  await app.press("id:cancel-delete-chat");
   await app.waitUntil(() => !app.shows("id:chat-manager-dialog"), {
     timeout: 15000,
   });

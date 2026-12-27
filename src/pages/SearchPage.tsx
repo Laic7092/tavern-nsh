@@ -57,7 +57,7 @@ export function SearchPage(props: { onClose?: () => void } = {}) {
               testID="search-input"
               accessibilityLabel="搜索内容"
               value={searchQuery()}
-              placeholder="输入关键词，例如角色名、对话片段或世界书设定…"
+              placeholder="搜索角色、对话、世界书…"
               returnKeyType="search"
               onChange={(event: { value: string }) => searchQuery.set(event.value)}
               onSubmit={() => void runGlobalSearch()}

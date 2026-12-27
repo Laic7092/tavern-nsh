@@ -16,6 +16,7 @@ import {
   type ScrollRef,
 } from "nsh";
 import {
+  AlertDialog,
   Button,
   ContextMenu,
   createNavStack,
@@ -128,11 +129,11 @@ import {
   isSlashCommand,
 } from "../slashCommands";
 import type { CharacterChatEntry } from "../store";
-import { chatMobilePane, librarySubpage, searchOpen } from "../uiState";
+import { chatMobilePane, searchOpen, setLibrarySubpage } from "../uiState";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { ListDetailLayout } from "../components/ListDetail";
-import { ActionButton, AppDialog, AppSelect, DesktopNavHeader, EmptyState, Field, MoreMenu } from "../components/ui";
+import { ActionButton, AppDialog, AppSelect, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MoreMenu } from "../components/ui";
 import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesNativeIOSHeader, usesSplitView, usesSystemHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
@@ -953,7 +954,6 @@ export function ChatPage() {
   const chatManagerOpen = signal(false);
   const renamingChat = signal(false);
   const renameDraft = signal("");
-  const confirmDeleteChat = signal(false);
   const editingIndex = signal(-1);
   const editingText = signal("");
   const contextOpen = signal(false);
@@ -1515,14 +1515,12 @@ export function ChatPage() {
 
   function openChatManager() {
     renamingChat.set(false);
-    confirmDeleteChat.set(false);
     chatManagerOpen.set(true);
   }
 
   function closeChatManager() {
     chatManagerOpen.set(false);
     renamingChat.set(false);
-    confirmDeleteChat.set(false);
   }
 
   async function openChatManagerFor(
@@ -1540,13 +1538,12 @@ export function ChatPage() {
     if (selected()?.avatar !== character.avatar) return;
     if (isCompact()) openMobileChat();
     renamingChat.set(false);
-    confirmDeleteChat.set(false);
     chatManagerOpen.set(true);
     if (mode === "rename") {
       renameDraft.set(fileStem(chat.file_name));
       renamingChat.set(true);
     } else if (mode === "delete") {
-      confirmDeleteChat.set(true);
+      await beginDeleteChat();
     }
   }
 
@@ -1555,15 +1552,35 @@ export function ChatPage() {
     if (!chat) return;
     renameDraft.set(fileStem(chat.file_name));
     renamingChat.set(true);
-    confirmDeleteChat.set(false);
     chatManagerOpen.set(true);
   }
 
-  function beginDeleteChat() {
-    if (!currentChat()) return;
+  async function beginDeleteChat() {
+    if (!currentChat() || sending()) return;
     renamingChat.set(false);
-    confirmDeleteChat.set(true);
     chatManagerOpen.set(true);
+    if (currentChildCount() > 0) {
+      const result = await AlertDialog.show({
+        title: "删除聊天",
+        description: `当前聊天有 ${currentChildCount()} 个子分支，请选择删除方式。`,
+        actions: [
+          { id: "cancel", label: "取消", role: "cancel" },
+          { id: "promote", label: "仅删除当前分支", role: "destructive" },
+          { id: "tree", label: "删除整个分支树", role: "destructive" },
+        ],
+      });
+      if (result.action === "promote") deleteCurrentChat("promote");
+      else if (result.action === "tree") deleteCurrentChat("tree");
+      else closeChatManager();
+      return;
+    }
+    const ok = await confirmDestructiveDelete({
+      title: "删除聊天",
+      description: "删除后无法恢复，确定删除当前聊天吗？",
+      confirmLabel: "确认删除",
+    });
+    if (ok) deleteCurrentChat("simple");
+    else closeChatManager();
   }
 
   function messageActionItems(
@@ -2063,7 +2080,7 @@ export function ChatPage() {
       checkpoints: () => void openCheckpointsDialog(-1),
       "export-json": exportCurrentChat,
       "export-txt": exportCurrentChatTxt,
-      delete: beginDeleteChat,
+      delete: () => void beginDeleteChat(),
     };
     actions[id]?.();
   }
@@ -2151,7 +2168,7 @@ export function ChatPage() {
         contextOpen.set(false);
         showPage("library");
         librarySection.set("groups");
-        librarySubpage.set(false);
+        setLibrarySubpage("groups", false);
       },
     },
     ...(selected()
@@ -3716,7 +3733,7 @@ export function ChatPage() {
               testID="checkpoint-name-input"
               accessibilityLabel="检查点名称"
               value={checkpointName()}
-              placeholder="检查点名称（留空自动命名）"
+              placeholder="检查点名称"
               onChange={(event: { value: string }) =>
                 checkpointName.set(event.value)
               }
@@ -3868,58 +3885,6 @@ export function ChatPage() {
                 />
               </View>
             </View>
-          ) : confirmDeleteChat() ? (
-            currentChildCount() > 0 ? (
-              <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
-                <Text class="text-xs text-muted-foreground">
-                  当前聊天有 {currentChildCount()} 个子分支，请选择删除方式：
-                </Text>
-                <ActionButton
-                  testID="confirm-delete-chat"
-                  label="仅删除当前分支（子分支上移）"
-                  tone="destructive"
-                  disabled={sending()}
-                  onPress={() => deleteCurrentChat("promote")}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID="confirm-delete-chat-tree"
-                  label="删除整个分支树"
-                  tone="destructive"
-                  disabled={sending()}
-                  onPress={() => deleteCurrentChat("tree")}
-                  class="w-full"
-                />
-                <ActionButton
-                  testID="cancel-delete-chat"
-                  label="取消"
-                  tone="outline"
-                  onPress={closeChatManager}
-                  class="w-full"
-                />
-              </View>
-            ) : (
-              <View class="gap-2 rounded-xl border border-destructive bg-background p-2.5">
-                <Text class="text-xs text-muted-foreground">
-                  删除后无法恢复，确定删除当前聊天吗？
-                </Text>
-                <View class="flex-row justify-end gap-2">
-                  <ActionButton
-                    testID="confirm-delete-chat"
-                    label="确认删除"
-                    tone="destructive"
-                    disabled={sending()}
-                    onPress={() => deleteCurrentChat("simple")}
-                  />
-                  <ActionButton
-                    testID="cancel-delete-chat"
-                    label="取消"
-                    tone="outline"
-                    onPress={closeChatManager}
-                  />
-                </View>
-              </View>
-            )
           ) : null}
         </AppDialog>
       ) : null}

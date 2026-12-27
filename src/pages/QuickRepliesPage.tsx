@@ -16,7 +16,7 @@ import {
   type QuickReplyItem,
   type QuickReplySet,
 } from "../quickReplies";
-import { PageScaffold, SwitchControl } from "../components/ui";
+import { confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { searchAction, type HeaderAction } from "../headerActions";
@@ -39,7 +39,6 @@ export function QuickRepliesPage() {
   const draftName = signal("");
   const draftItems = signal<QuickReplyItem[]>([]);
   const savedSnapshot = signal("");
-  const confirmDeleteSet = signal(false);
   const userEditing = signal(false);
   type Route = { kind: "list" } | { kind: "editor" };
   const stack = createNavStack<Route>(
@@ -67,7 +66,6 @@ export function QuickRepliesPage() {
       draftItems.set([]);
       savedSnapshot.set("");
     }
-    confirmDeleteSet.set(false);
   }
 
   async function refresh(selectName?: string) {
@@ -82,7 +80,6 @@ export function QuickRepliesPage() {
     userEditing.set(true);
     showRoute({ kind: "editor" });
     selectedQuickReplySet.set("");
-    confirmDeleteSet.set(false);
     const items: QuickReplyItem[] = [
       { id: "1", label: "", message: "", enabled: true },
     ];
@@ -99,11 +96,17 @@ export function QuickRepliesPage() {
     draftName.set(set.name);
     draftItems.set(set.items.map((item) => ({ ...item })));
     savedSnapshot.set(quickReplySnapshot(set.name, set.items));
-    confirmDeleteSet.set(false);
   }
 
   async function removeSelectedSet() {
-    await deleteQuickReplySet(selectedQuickReplySet());
+    const name = selectedQuickReplySet();
+    if (!name) return;
+    const ok = await confirmDelete({
+      title: "删除快捷回复集",
+      description: `删除「${name}」后无法恢复。`,
+    });
+    if (!ok) return;
+    await deleteQuickReplySet(name);
     userEditing.set(false);
     syncDraftFromSelected();
     if (isCompact()) stack.popToRoot();
@@ -242,9 +245,7 @@ export function QuickRepliesPage() {
           quickRepliesLoading() ? (
             <Text class="px-2 py-2 text-xs text-muted-foreground">读取中…</Text>
           ) : (
-            <Text class="px-2 py-3 text-xs text-muted-foreground">
-              还没有快捷回复集
-            </Text>
+            <Text class="px-2 py-3 text-xs text-muted-foreground">还没有快捷回复集</Text>
           )
         }
       >
@@ -284,7 +285,7 @@ export function QuickRepliesPage() {
                 testID="quick-reply-set-name"
                 accessibilityLabel="快捷回复集名称"
                 value={draftName()}
-                placeholder="例如：常用开场白"
+                placeholder="快捷回复集名称"
                 onChange={(event: { value: string }) => draftName.set(event.value)}
                 class="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
               />
@@ -318,7 +319,7 @@ export function QuickRepliesPage() {
                       testID={`quick-reply-label-${index()}`}
                       accessibilityLabel="快捷回复名称"
                       value={item().label}
-                      placeholder="例如：打招呼"
+                      placeholder="按钮名称"
                       onChange={(event: { value: string }) =>
                         updateItem(index(), { label: event.value })
                       }
@@ -343,7 +344,7 @@ export function QuickRepliesPage() {
                     accessibilityLabel="快捷回复内容"
                     value={item().message}
                     multiline
-                    placeholder="点击后填入聊天输入框的内容"
+                    placeholder="回复内容"
                     onChange={(event: { value: string }) =>
                       updateItem(index(), { message: event.value })
                     }
@@ -388,56 +389,16 @@ export function QuickRepliesPage() {
           </Each>
 
           <View class="flex-row items-center gap-2 border-t border-border pt-4">
-            <Button
-              testID="quick-reply-reload"
-              onPress={() => {
-                if (saveTimer) {
-                  clearTimeout(saveTimer);
-                  saveTimer = undefined;
-                }
-                userEditing.set(false);
-                void refresh();
-              }}
-              class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
-              style={{ backgroundColor: token("muted") }}
-            >
-              <Text class="text-sm font-medium text-muted-foreground">重新读取</Text>
-            </Button>
             <View class="flex-1" />
             {selectedQuickReplySet() ? (
-              confirmDeleteSet() ? (
-                <View class="flex-row items-center gap-2">
-                  <Button
-                    testID="quick-reply-confirm-delete-set"
-                    onPress={() => void removeSelectedSet()}
-                    class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
-                    style={{ backgroundColor: token("destructive") }}
-                  >
-                    <Text
-                      class="text-sm font-medium"
-                      style={{ color: token("primary-foreground") }}
-                    >
-                      确认删除
-                    </Text>
-                  </Button>
-                  <Button
-                    onPress={() => confirmDeleteSet.set(false)}
-                    class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
-                    style={{ backgroundColor: token("muted") }}
-                  >
-                    <Text class="text-sm font-medium text-muted-foreground">取消</Text>
-                  </Button>
-                </View>
-              ) : (
-                <Button
-                  testID="quick-reply-delete-set"
-                  onPress={() => confirmDeleteSet.set(true)}
-                  class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
-                  style={{ backgroundColor: token("muted") }}
-                >
-                  <Text class="text-sm font-medium text-destructive">删除这一组</Text>
-                </Button>
-              )
+              <Button
+                testID="quick-reply-delete-set"
+                onPress={() => void removeSelectedSet()}
+                class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
+                style={{ backgroundColor: token("muted") }}
+              >
+                <Text class="text-sm font-medium text-destructive">删除这一组</Text>
+              </Button>
             ) : null}
           </View>
     </PageScaffold>
@@ -486,7 +447,7 @@ export function QuickRepliesPage() {
         )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];
-          syncLibrarySubpage(top?.kind);
+          syncLibrarySubpage("quickreplies", top?.kind);
           if (top?.kind !== "editor") void flushPendingSave();
         }}
       />

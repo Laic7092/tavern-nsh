@@ -504,10 +504,7 @@ export function ExtensionsSettingsPage() {
   return (
     <SettingsFrame route="extensions">
     <PageScaffold testID="extensions-panel" maxWidth={820}>
-      <View class="flex-row flex-wrap items-center justify-between gap-3">
-        <Text class="text-sm font-semibold text-card-foreground">
-          {t("settings.extensions.title")}
-        </Text>
+      <View class="flex-row flex-wrap items-center justify-end gap-3">
         <ActionButton
           testID="extensions-import"
           label={
@@ -536,7 +533,9 @@ export function ExtensionsSettingsPage() {
       ) : (
         <View class="gap-2">
           <Each of={extensionPackages()} key={(pkg) => pkg.id}>
-            {(pkg) => (
+            {(pkg) => {
+              const summary = () => packageSummary(pkg());
+              return (
               <View
                 testID={`extension-package-${pkg().id}`}
                 class="gap-3 rounded-2xl border border-border bg-card p-4"
@@ -554,9 +553,11 @@ export function ExtensionsSettingsPage() {
                     <Text class="text-xs text-muted-foreground">
                       {pkg().description || pkg().id}
                     </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {packageSummary(pkg())}
-                    </Text>
+                    {summary() ? (
+                      <Text class="text-xs text-muted-foreground">
+                        {summary()}
+                      </Text>
+                    ) : null}
                   </View>
                   <View class="flex-row items-center gap-2">
                     <SwitchControl
@@ -582,7 +583,8 @@ export function ExtensionsSettingsPage() {
                   </View>
                 </View>
               </View>
-            )}
+              );
+            }}
           </Each>
         </View>
       )}

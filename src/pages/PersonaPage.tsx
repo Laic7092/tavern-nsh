@@ -8,7 +8,7 @@ import {
   setActivePersona,
 } from "../store";
 import type { Persona, PersonaLibrary } from "../types";
-import { ActionButton, Field, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, confirmDelete, Field, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { notify, toastSignal } from "../toast";
 
@@ -227,6 +227,11 @@ export function PersonaPage() {
   }
 
   async function removePersona(persona: Persona) {
+    const ok = await confirmDelete({
+      title: "删除人设",
+      description: `删除人设「${persona.name || "未命名"}」后无法恢复。`,
+    });
+    if (!ok) return;
     await persist(true);
     try {
       const next = await deletePersona(persona.id);
@@ -335,7 +340,7 @@ export function PersonaPage() {
           label="用户人设"
           testID="persona-content"
           value={description()}
-          placeholder="例如：一名游历四方的旅人，随身带着一本旧笔记。"
+          placeholder="用户人设描述"
           multiline
           minHeight={120}
           onChange={(value) => description.set(value)}
