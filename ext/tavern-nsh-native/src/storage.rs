@@ -825,6 +825,34 @@ impl AppState {
         Ok(card_to_dto(&merged, avatar, false))
     }
 
+    pub async fn set_character_avatar(
+        &self,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<CharacterDto, String> {
+        let (path, card) = self.read_character_with_path(name).await?;
+        let final_png = embed_card_in_png(bytes, &card)?;
+        let target = if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            let png_path = path.with_extension("png");
+            atomic_write(&png_path, &final_png).await?;
+            let _ = tokio::fs::remove_file(&path).await;
+            png_path
+        } else {
+            atomic_write(&path, &final_png).await?;
+            path
+        };
+        let avatar = target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_string();
+        Ok(card_to_dto(&card, avatar, false))
+    }
+
     pub async fn rename_character(
         &self,
         old_name: &str,

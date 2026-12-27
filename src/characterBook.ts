@@ -8,6 +8,7 @@ import {
   selected,
 } from "./store";
 import type { CharacterItem } from "./types";
+import type { HeaderAction } from "./headerActions";
 
 export interface CharacterBookEntry {
   id: string;
@@ -132,4 +133,16 @@ export async function saveCharacterBook(): Promise<boolean> {
   } finally {
     bookSaving.set(false);
   }
+}
+
+/** The page action shared by the book editor button and the iOS native header. */
+export function characterBookSaveAction(): HeaderAction {
+  return {
+    key: "save-character-book",
+    testID: "save-character-book",
+    label: bookSaving() ? "保存中…" : "保存世界书",
+    icon: "save",
+    disabled: bookSaving() || !bookDraft(),
+    onPress: () => void saveCharacterBook(),
+  };
 }

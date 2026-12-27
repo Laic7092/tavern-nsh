@@ -8,7 +8,6 @@ import {
   importPromptPreset,
   loadPromptPreviewDetail,
   messageOf,
-  page,
   promptDefaults,
   promptPresets,
   promptPresetsError,
@@ -25,9 +24,11 @@ import type {
   PromptPreviewDetail,
   RegexScript,
 } from "../types";
-import { ActionButton, Badge, bindIOSHeaderAction, ChoiceGroup, CollapsibleCard, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
-import { isCompact, usesNativeIOSHeader } from "../adaptation";
-import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
+import { PageActionButton } from "../components/PageFrame";
+import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
+import { isCompact } from "../adaptation";
+import { type HeaderAction } from "../headerActions";
 import { toastSignal } from "../toast";
 
 const LAYER_LABELS: Record<string, string> = {
@@ -635,19 +636,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     return token("muted-foreground");
   };
 
-  effect(() => {
-    if (!usesNativeIOSHeader() || page() !== "library" || !layersOpen()) return;
-    return bindIOSHeaderAction({
-      key: "save-prompt-preset",
-      label: presetSaving() ? "保存中…" : "保存预设",
-      disabled: presetSaving(),
-      onPress: () => void savePreset(),
-    });
-  });
-
-  effect(() => {
-    if (!props.embedded || !isCompact()) return;
-    const actions: HeaderAction[] = [
+  function promptListActions(): HeaderAction[] {
+    return [
       {
         key: "prompt-new-preset",
         testID: "prompt-new-preset",
@@ -689,10 +679,20 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         },
       },
     ];
-    return bindLibraryHeaderActions(actions);
-  });
+  }
 
-  return (
+  function promptSaveAction(): HeaderAction {
+    return {
+      key: "save-prompt-preset",
+      testID: "save-prompt-preset",
+      label: presetSaving() ? "保存中…" : "保存预设",
+      icon: "save",
+      disabled: presetSaving(),
+      onPress: () => void savePreset(),
+    };
+  }
+
+  const content = (
     <PageScaffold testID="prompt-panel" maxWidth={920}>
 
       <SectionCard
@@ -1036,15 +1036,11 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
-            {usesNativeIOSHeader() ? null : (
-              <ActionButton
-                testID="save-prompt-preset"
-                label={presetSaving() ? "保存中…" : "保存预设"}
-                tone="primary"
-                disabled={presetSaving()}
-                onPress={() => void savePreset()}
-              />
-            )}
+            <PageActionButton
+              action={promptSaveAction}
+              tone="primary"
+              hideOnNativeHeader
+            />
           </View>
         </View>
       </CollapsibleCard>
@@ -1449,5 +1445,16 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         </View>
       </CollapsibleCard>
     </PageScaffold>
+  );
+  if (!props.embedded) return content;
+  return (
+    <LibrarySectionFrame
+      testID="prompt"
+      title="提示词"
+      actions={promptListActions}
+      primaryAction={() => (layersOpen() ? promptSaveAction() : undefined)}
+    >
+      {content}
+    </LibrarySectionFrame>
   );
 }

@@ -2,6 +2,7 @@ import { batch, Clipboard, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
+import { invalidateAvatarCache } from "./avatarCache";
 import { createAttachmentFromBytes } from "./attachments";
 import { loadMediaSettings } from "./media";
 import { loadPreferences, preferences } from "./preferences";
@@ -1061,7 +1062,23 @@ export async function showCharacterDetail(character: CharacterItem) {
   }
 }
 
-export async function createCharacter(fields: CharacterFields): Promise<boolean> {
+async function applyCharacterAvatar(
+  character: CharacterItem,
+  avatarBytes?: Uint8Array | null,
+): Promise<CharacterItem> {
+  if (!avatarBytes) return character;
+  const id = characterId(character);
+  const updated = JSON.parse(
+    await Tavern.setCharacterAvatar(id, avatarBytes),
+  ) as CharacterItem;
+  invalidateAvatarCache(id);
+  return updated;
+}
+
+export async function createCharacter(
+  fields: CharacterFields,
+  avatarBytes?: Uint8Array | null,
+): Promise<boolean> {
   try {
     charactersError.set("");
     notice.set("");
@@ -1069,9 +1086,10 @@ export async function createCharacter(fields: CharacterFields): Promise<boolean>
       JSON.stringify(fields),
       "",
     );
-    const created = JSON.parse(
+    let created = JSON.parse(
       await Tavern.createCharacter(cardJson),
     ) as CharacterItem;
+    created = await applyCharacterAvatar(created, avatarBytes);
     await refreshCharactersInternal(created.avatar);
     await showCharacterDetail(created);
     notice.set(`已创建角色：${created.name}`);
@@ -1085,6 +1103,7 @@ export async function createCharacter(fields: CharacterFields): Promise<boolean>
 export async function updateCharacter(
   character: CharacterItem,
   fields: CharacterFields,
+  avatarBytes?: Uint8Array | null,
 ): Promise<boolean> {
   try {
     charactersError.set("");
@@ -1093,9 +1112,10 @@ export async function updateCharacter(
       JSON.stringify(fields),
       JSON.stringify(character),
     );
-    const updated = JSON.parse(
+    let updated = JSON.parse(
       await Tavern.updateCharacter(characterId(character), cardJson),
     ) as CharacterItem;
+    updated = await applyCharacterAvatar(updated, avatarBytes);
     await refreshCharactersInternal(updated.avatar);
     characterDetail.set(updated);
     if (selected()?.avatar === updated.avatar) {

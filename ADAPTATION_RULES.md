@@ -55,6 +55,19 @@
 
 ## 默认载体与预设
 
+## 页面外框归属
+
+App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部导航、全局 Dialog）；**每个页面自己拥有页面外框**：
+
+- 页面组件创建自己的 `NavStack` / `PageFrame` / `NavPage`，标题、返回、工具栏动作和主操作都由页面直接声明。
+- 不允许再往 App 或某个祖先页面“冒泡”页面头部动作（不再有全局 header action signal）。
+- `SettingsPage` 拥有设置栈，各设置子页通过 `SettingsFrame` 拥有自己的 page frame。
+- 列表详情页通过 `ListDetailLayout` 拥有 compact/split/inline 三种外框；库内的普通页面通过 `LibrarySectionFrame` 拥有 compact page frame。
+- 页面主操作只声明一次，返回 `HeaderAction`（`label` / `disabled` / `onPress` / `testID`）：
+  - `PageFrame` 的 `primaryAction`：在真实 iOS 紧凑模式放进系统导航栏 `headerRightItems`；
+  - 本地按钮通过 `PageActionButton`（或页面自己的 `SaveBar`）渲染同一份 action，并可在原生 iOS header 生效时自动隐藏。
+- 顶部工具栏动作通过 `PageFrame` 的 `actions` 声明；`searchAction()` 是所有紧凑页头共用的搜索动作。
+
 ### App 外壳
 
 - `appSidebar()`：`compact` 隐藏；`760~1039` 图标窄栏 80；`>= 1040` 展开栏 232。
@@ -70,6 +83,7 @@
   - 列表外框、边框、背景和侧栏宽度
 - 页面只提供列表内容、详情内容以及各页的 NavPage 配置，不再自己写 `usesSplitView / isCompact / inline` 三分支。
 - 所有列表页共用一套侧栏宽度：min 240 / medium 284 / expanded 304 / max 420。
+- 库分类 Tab 由 `LibraryTabs` 统一渲染：桌面在库页面顶部，紧凑模式由各 section 页面放在自己的列表/页面内容顶部；子页打开时由 `librarySubpage` 隐藏。
 - `initialListDetailRoutes(listRoute, detailRoute)`：compact 从列表开始，非 compact 从详情开始。
 - `showListDetailRoute(stack, route, { primaryKind })`：非 compact 的 primary 详情页替换详情栈，深一层页面（如角色 edit/book）保持压栈/返回关系；compact 按 kind 压栈或替换。
 
@@ -115,7 +129,9 @@
 ## 新页面/新功能检查表
 
 - 宽度/平台判断是否只通过 `src/adaptation.ts` 的语义结果？
+- 页面是否自己拥有 `NavStack` / `PageFrame` 外框，而不是把 header 动作冒泡给祖先？
 - 列表/详情页是否用 `ListDetailLayout` + `initialListDetailRoutes` + `showListDetailRoute`，而没有自己写三分支和侧栏宽度？
+- 主操作是否只声明一次（`HeaderAction`），再由 `PageFrame` 的 `primaryAction` 和本地 `PageActionButton` 共用？
 - 页面内容是否用 `PageScaffold`，双列字段是否用 `FormRow`？
 - 弹窗是否用 `AppDialog` 的 `sm / md / lg`，而不是传宽度、高度、`top` 或 `animation`？
 - 滚动内容是否用 `DialogScroll`？

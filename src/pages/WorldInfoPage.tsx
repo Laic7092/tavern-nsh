@@ -34,8 +34,10 @@ import type {
 import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, DialogScroll, FormRow } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
-import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
+import { searchAction, type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
+import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
+import { LibraryTabs } from "../components/LibraryTabs";
 
 interface EntryDraft {
   comment: string;
@@ -746,18 +748,10 @@ export function WorldInfoPage() {
     return config().active_world_books.includes(fileId);
   }
 
-  const headerStyle = {
-    backgroundColor: token("card"),
-    color: token("card-foreground"),
-    tintColor: token("primary"),
-  };
+  const headerStyle = pageHeaderStyle();
 
-  effect(() => {
-    if (!isCompact()) return;
-    const routes = stack.routes();
-    const top = routes[routes.length - 1];
-    if (top && top.kind !== "list") return;
-    const actions: HeaderAction[] = [
+  function worldListActions(): HeaderAction[] {
+    return [
       {
         key: "world-import",
         testID: "world-import",
@@ -781,11 +775,22 @@ export function WorldInfoPage() {
         onSelect: () => void importWorldBookFromUrl(),
       },
     ];
-    return bindLibraryHeaderActions(actions);
-  });
+  }
+
+  function worldEntrySaveAction(): HeaderAction {
+    return {
+      key: "save-world-entry",
+      testID: "save-world-entry",
+      label: savingEntry() ? "保存中…" : "保存条目",
+      icon: "save",
+      disabled: savingEntry(),
+      onPress: () => void saveEntry(),
+    };
+  }
 
   const listView = (
     <>
+            {isCompact() ? <LibraryTabs /> : null}
             {isCompact() ? null : (
               <View class="flex-row items-center justify-end gap-3 border-b border-border px-4 py-4">
                 <View class="flex-row items-center gap-2">
@@ -1370,30 +1375,21 @@ export function WorldInfoPage() {
           </NavPage>
         )}
         compactPage={(route, content, isList) => (
-          <NavPage
+          <PageFrame
             testID={`world-page-${route.kind}`}
             title={routeTitle(route)}
-            headerVisible={!isList}
             hidesBottomBarWhenPushed={!isList}
             headerStyle={headerStyle}
-            ios={
-              usesNativeIOSHeader() && route.kind === "detail" && editingId()
-                ? {
-                    headerRightItems: [
-                      {
-                        key: "save-world-entry",
-                        symbol: "checkmark",
-                        label: savingEntry() ? "保存中…" : "保存条目",
-                        disabled: savingEntry(),
-                        onPress: () => void saveEntry(),
-                      },
-                    ],
-                  }
-                : undefined
+            actions={isList ? () => [...worldListActions(), searchAction()] : undefined}
+            primaryAction={
+              () =>
+                route.kind === "detail" && editingId()
+                  ? worldEntrySaveAction()
+                  : undefined
             }
           >
             {content}
-          </NavPage>
+          </PageFrame>
         )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];

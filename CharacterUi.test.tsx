@@ -22,3 +22,42 @@ test("character detail groups advanced fields and guards delete", async () => {
   await app.press("id:cancel-delete-character");
   await app.waitFor("id:delete-character", { timeout: 15000 });
 });
+
+const PNG_AVATAR_BYTES = (() => {
+  const raw = atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+  );
+  const bytes = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) {
+    bytes[index] = raw.charCodeAt(index);
+  }
+  return bytes;
+})();
+
+test("character edit page uploads and saves a new avatar", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("text:Seraphina", { timeout: 30000 });
+  await app.press("id:nav-library");
+  await app.press("id:library-tab-characters");
+  await app.waitFor("id:character-detail", { timeout: 15000 });
+  await app.press("id:edit-character");
+  await app.waitFor("id:character-edit-form", { timeout: 15000 });
+  await app.waitFor("id:character-avatar-editor", { timeout: 15000 });
+
+  app.onPick(() => [
+    { name: "avatar.png", type: "image/png", data: PNG_AVATAR_BYTES },
+  ]);
+  await app.press("id:character-avatar-pick");
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("已选择：avatar.png")),
+    { timeout: 15000 },
+  );
+  await app.press("id:save-character");
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("已保存角色：Seraphina")),
+    { timeout: 15000 },
+  );
+  await app.press("id:edit-character");
+  await app.waitFor("id:character-avatar-editor", { timeout: 15000 });
+  expect(app.shows("id:character-avatar-pick")).toBe(true);
+});

@@ -3020,6 +3020,12 @@ impl Tavern {
             .map_err(|error| error.to_string())
     }
 
+    pub async fn set_character_avatar(name: String, bytes: Vec<u8>) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        serde_json::to_string(&kernel.set_character_avatar(&name, &bytes).await?)
+            .map_err(|error| error.to_string())
+    }
+
     pub async fn rename_character(old_name: String, new_name: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         serde_json::to_string(&kernel.rename_character(&old_name, &new_name).await?)

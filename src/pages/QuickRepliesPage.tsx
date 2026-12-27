@@ -19,8 +19,10 @@ import {
 import { PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
-import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
+import { searchAction, type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
+import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
+import { LibraryTabs } from "../components/LibraryTabs";
 
 function quickReplySnapshot(name: string, items: QuickReplyItem[]): string {
   return JSON.stringify({
@@ -193,11 +195,7 @@ export function QuickRepliesPage() {
     };
   });
 
-  const headerStyle = {
-    backgroundColor: token("card"),
-    color: token("card-foreground"),
-    tintColor: token("primary"),
-  };
+  const headerStyle = pageHeaderStyle();
   const newButton = () => (
     <Button
       testID="quick-reply-new"
@@ -211,12 +209,8 @@ export function QuickRepliesPage() {
     </Button>
   );
 
-  effect(() => {
-    if (!isCompact()) return;
-    const routes = stack.routes();
-    const top = routes[routes.length - 1];
-    if (top && top.kind !== "list") return;
-    const actions: HeaderAction[] = [
+  function quickReplyListActions(): HeaderAction[] {
+    return [
       {
         key: "quick-reply-new",
         testID: "quick-reply-new",
@@ -225,11 +219,11 @@ export function QuickRepliesPage() {
         onPress: () => void beginNewSet(),
       },
     ];
-    return bindLibraryHeaderActions(actions);
-  });
+  }
 
   const listView = (
     <>
+      {isCompact() ? <LibraryTabs /> : null}
       {isCompact() ? null : (
         <View
           class={`flex-row items-center justify-end border-b border-border px-4 py-3`}
@@ -471,27 +465,25 @@ export function QuickRepliesPage() {
             {content}
           </NavPage>
         )}
-        compactPage={(route, content, isList) =>
-          isList ? (
-            <NavPage
-              testID="quick-replies-list-page"
-              title="快捷回复"
-              headerVisible={false}
-              headerStyle={headerStyle}
-            >
-              {content}
-            </NavPage>
-          ) : (
-            <NavPage
-              testID="quick-replies-editor-page"
-              title="编辑快捷回复"
-              hidesBottomBarWhenPushed
-              headerStyle={headerStyle}
-            >
-              {content}
-            </NavPage>
-          )
-        }
+        compactPage={(route, content, isList) => (
+          <PageFrame
+            testID={
+              isList
+                ? "quick-replies-list-page"
+                : "quick-replies-editor-page"
+            }
+            title={isList ? "快捷回复" : "编辑快捷回复"}
+            hidesBottomBarWhenPushed={!isList}
+            headerStyle={headerStyle}
+            actions={
+              isList
+                ? () => [...quickReplyListActions(), searchAction()]
+                : undefined
+            }
+          >
+            {content}
+          </PageFrame>
+        )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];
           syncLibrarySubpage(top?.kind);

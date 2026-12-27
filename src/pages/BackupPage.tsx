@@ -13,6 +13,7 @@ import {
 import { dataRoot } from "../store";
 import { ActionButton, MENU_ITEM_CLASS, MoreMenu, PageScaffold } from "../components/ui";
 import { isCompact } from "../adaptation";
+import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
 
 function formatTime(millis: number): string {
@@ -147,8 +148,10 @@ export function BackupPage(props: { embedded?: boolean } = {}) {
     );
   }
   return (
-    <PageScaffold testID="backup-panel" maxWidth={780}>
-      <BackupContent />
-    </PageScaffold>
+    <SettingsFrame route="data">
+      <PageScaffold testID="backup-panel" maxWidth={780}>
+        <BackupContent />
+      </PageScaffold>
+    </SettingsFrame>
   );
 }

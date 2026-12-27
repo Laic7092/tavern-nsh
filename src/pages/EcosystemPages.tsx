@@ -25,6 +25,10 @@ import {
   setExtensionEnabled,
 } from "../extensions";
 import { ActionButton, ChoiceGroup, Field, FormRow, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
+import { PageActionButton } from "../components/PageFrame";
+import { usesNativeIOSHeader } from "../adaptation";
+import type { HeaderAction } from "../headerActions";
+import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
 
 export function AppearanceSettingsPage() {
@@ -62,6 +66,7 @@ export function AppearanceSettingsPage() {
   };
 
   return (
+    <SettingsFrame route="appearance">
     <PageScaffold testID="appearance-panel" maxWidth={720}>
       <SectionCard title={t("settings.appearance.language")}>
         <ChoiceGroup
@@ -165,6 +170,7 @@ export function AppearanceSettingsPage() {
         </View>
       </SectionCard>
     </PageScaffold>
+    </SettingsFrame>
   );
 }
 
@@ -250,21 +256,32 @@ export function MediaSettingsPage() {
     }
   }
 
+  function mediaSaveAction(): HeaderAction {
+    return {
+      key: "save-media-settings",
+      testID: "save-media-settings",
+      label: saving() ? "保存中…" : t("settings.media.save"),
+      icon: "save",
+      disabled: saving(),
+      onPress: () => void save(),
+    };
+  }
+
   return (
+    <SettingsFrame route="media" primaryAction={mediaSaveAction}>
     <PageScaffold
       testID="media-panel"
       maxWidth={860}
       footer={
-        <View class="flex-row justify-end">
-          <ActionButton
-            testID="save-media-settings"
-            label={saving() ? "保存中…" : t("settings.media.save")}
-            tone="primary"
-            size="lg"
-            disabled={saving()}
-            onPress={() => void save()}
-          />
-        </View>
+        usesNativeIOSHeader() ? undefined : (
+          <View class="flex-row justify-end">
+            <PageActionButton
+              action={mediaSaveAction}
+              tone="primary"
+              size="lg"
+            />
+          </View>
+        )
       }
     >
       <SectionCard title={t("settings.media.translation")}>
@@ -412,6 +429,7 @@ export function MediaSettingsPage() {
         />
       </SectionCard>
     </PageScaffold>
+    </SettingsFrame>
   );
 }
 
@@ -480,6 +498,7 @@ export function ExtensionsSettingsPage() {
   }
 
   return (
+    <SettingsFrame route="extensions">
     <PageScaffold testID="extensions-panel" maxWidth={820}>
       <View class="flex-row flex-wrap items-center justify-between gap-3">
         <Text class="text-sm font-semibold text-card-foreground">
@@ -564,5 +583,6 @@ export function ExtensionsSettingsPage() {
         </View>
       )}
     </PageScaffold>
+    </SettingsFrame>
   );
 }

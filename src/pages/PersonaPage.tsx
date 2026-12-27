@@ -9,6 +9,7 @@ import {
 } from "../store";
 import type { Persona, PersonaLibrary } from "../types";
 import { ActionButton, Field, PageScaffold, SectionCard } from "../components/ui";
+import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { notify, toastSignal } from "../toast";
 
 function initialLibrary(): PersonaLibrary {
@@ -247,6 +248,7 @@ export function PersonaPage() {
   };
 
   return (
+    <LibrarySectionFrame testID="persona" title="用户人设">
     <PageScaffold testID="persona-panel" maxWidth={860}>
       <SectionCard
         title="人设库"
@@ -336,5 +338,6 @@ export function PersonaPage() {
         />
       </SectionCard>
     </PageScaffold>
+    </LibrarySectionFrame>
   );
 }

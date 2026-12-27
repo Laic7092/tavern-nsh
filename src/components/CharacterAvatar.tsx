@@ -1,19 +1,9 @@
-import { resource } from "nsh";
+import { computed, resource } from "nsh";
 import { Avatar } from "nsh/base";
-import { Tavern } from "tavern-nsh-native";
 import { characterId } from "../store";
+import { avatarRevision, loadAvatar } from "../avatarCache";
 import { avatarShapeClass } from "../preferences";
 import type { CharacterItem } from "../types";
-
-const avatarCache = new Map<string, Promise<string>>();
-
-function loadAvatar(id: string): Promise<string> {
-  const cached = avatarCache.get(id);
-  if (cached) return cached;
-  const pending = Tavern.characterAvatar(id).catch(() => "");
-  avatarCache.set(id, pending);
-  return pending;
-}
 
 export function CharacterAvatar(props: {
   character: CharacterItem;
@@ -29,30 +19,25 @@ export function CharacterAvatar(props: {
   const fallback =
     props.fallbackClass ??
     "bg-secondary text-secondary-foreground text-sm font-semibold";
-  if (props.character.group_id) {
-    return (
-      <Avatar
-        src={null}
-        name={props.character.name}
-        class={`shrink-0 overflow-hidden ${shape}`}
-        style={{ width: size, height: size }}
-        imageClass="h-full w-full"
-        fallbackClass={fallback}
-      />
-    );
-  }
-  const source = resource(
-    () => characterId(props.character),
+  const source = resource<string, string>(
+    () => {
+      avatarRevision();
+      if (props.character.group_id) return undefined;
+      return characterId(props.character);
+    },
     (id) => loadAvatar(id),
   );
-  const src =
-    props.overrideSrc && props.overrideSrc.trim() !== ""
-      ? props.overrideSrc
-      : source();
+  const src = computed(() => {
+    if (props.character.group_id) return null;
+    if (props.overrideSrc && props.overrideSrc.trim() !== "") {
+      return props.overrideSrc;
+    }
+    return source() ?? null;
+  });
   return (
     <Avatar
       testID={props.testID}
-      src={src || null}
+      src={src()}
       name={props.character.name}
       accessibilityLabel={props.accessibilityLabel}
       class={`shrink-0 overflow-hidden ${shape}`}

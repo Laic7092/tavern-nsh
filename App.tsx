@@ -1,33 +1,26 @@
-import { boot, characters, characterDetail, config, librarySection, mountedPages, openSettings, page, settingsSection, settingsStack, showCharacterDetail, showPage, type LibrarySection, type Page, type SettingsSection } from "./src/store";
+import { boot, characters, characterDetail, config, librarySection, mountedPages, openSettings, page, settingsSection, settingsStack, showCharacterDetail, showPage, type LibrarySection, type Page } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, token, View } from "nsh";
 import {
   Button,
   Command,
-  createNavStack,
   Input,
-  NavPage,
-  NavStack,
   Tab,
   Tabs,
 } from "nsh/base";
 import { Icon, TabBar } from "nsh/mobile";
 import { ChatPage } from "./src/pages/ChatPage";
 import { LibraryPage } from "./src/pages/LibraryPage";
-import { ModelSettingsPage, MyPage } from "./src/pages/SettingsPage";
-import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./src/pages/EcosystemPages";
-import { BackupPage } from "./src/pages/BackupPage";
+import { SettingsPage } from "./src/pages/SettingsPage";
 import { SearchPage } from "./src/pages/SearchPage";
-import { AppDialog, DesktopNavHeader, iosHeaderAction, iosSaveHeaderItems, ToastHost } from "./src/components/ui";
+import { AppDialog, ToastHost } from "./src/components/ui";
 import {
   appSidebar,
   isCompact,
   isIOS,
   keyboardHeight,
   keyboardOpen,
-  usesNativeIOSHeader,
   usesNativeTabBar,
 } from "./src/adaptation";
-import { HeaderToolbar, headerItems, libraryHeaderActions, type HeaderAction } from "./src/headerActions";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
 import { chatMobilePane, commandPaletteOpen, librarySubpage, searchOpen } from "./src/uiState";
 import { applyAccentTheme, preferences } from "./src/preferences";
@@ -41,7 +34,6 @@ const TABS: TabEntry[] = [
   { id: "settings", icon: "👤", labelKey: "nav.settings", detailKey: "nav.settingsDetail" },
 ];
 
-const libraryStack = createNavStack(["library"]);
 const TAB_SVGS = [
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/></svg>',
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M5 3h4v18H5zM11 3h3v18h-3zM16 4l4 1-4 16-3-1z"/></svg>',
@@ -101,15 +93,6 @@ function openLibrary(section: LibrarySection) {
     librarySubpage.set(false);
   }
   openTab("library");
-}
-
-function settingsTitle(section: SettingsSection): string {
-  if (section === "home") return t("settings.home.title");
-  if (section === "model") return t("settings.model.title");
-  if (section === "appearance") return t("settings.appearance.title");
-  if (section === "media") return t("settings.media.title");
-  if (section === "extensions") return t("settings.extensions.title");
-  return t("settings.data.title");
 }
 
 const COMMAND_ENTRIES = [
@@ -356,37 +339,6 @@ function App() {
   const modelReady = () => config().base_url !== "" && config().model !== "";
   const sidebar = appSidebar;
 
-  const appHeaderStyle = {
-    backgroundColor: token("card"),
-    color: token("card-foreground"),
-    tintColor: token("primary"),
-  };
-  const searchHeaderActions = (): HeaderAction[] => [
-    {
-      key: "open-search",
-      testID: "open-search",
-      label: "搜索全部内容",
-      icon: "search",
-      onPress: () => searchOpen.set(true),
-    },
-  ];
-  const mobileHeaderRight = <HeaderToolbar actions={searchHeaderActions} />;
-  const libraryHeaderRight = (
-    <HeaderToolbar
-      actions={() => [...libraryHeaderActions(), ...searchHeaderActions()]}
-    />
-  );
-
-  const iosMobileHeaderItems = () => {
-    const items = headerItems(searchHeaderActions());
-    const save = iosSaveHeaderItems(iosHeaderAction());
-    return save ? [...save, ...items] : items;
-  };
-  const iosLibraryHeaderItems = () => [
-    ...iosMobileHeaderItems(),
-    ...headerItems(libraryHeaderActions()),
-  ];
-
   keymap.bind("mod+k", () => commandPaletteOpen.update((value) => !value), {
     when: "always",
   });
@@ -600,103 +552,12 @@ function App() {
         ) : null}
         {mountedPages.library() ? (
           <View style={tabPanelStyle("library")}>
-            {isCompact() ? (
-              <NavStack
-                testID="library-nav"
-                class="flex-1"
-                state={libraryStack}
-              >
-                {(_route) => (
-                  <NavPage
-                    testID="library-page"
-                    title="库"
-                    headerStyle={appHeaderStyle}
-                    headerVisible={!librarySubpage()}
-                    headerRight={usesNativeIOSHeader() ? undefined : libraryHeaderRight}
-                    ios={
-                      usesNativeIOSHeader()
-                        ? { headerRightItems: iosLibraryHeaderItems() }
-                        : undefined
-                    }
-                  >
-                    <LibraryPage />
-                  </NavPage>
-                )}
-              </NavStack>
-            ) : (
-              <LibraryPage />
-            )}
+            <LibraryPage />
           </View>
         ) : null}
         {mountedPages.settings() ? (
           <View style={tabPanelStyle("settings")}>
-            <NavStack
-              testID="settings-nav"
-              class="flex-1"
-              state={settingsStack}
-              onChange={(event) => {
-                const routes = event.routes;
-                settingsSection.set(routes[routes.length - 1] ?? "home");
-              }}
-            >
-              {(route) => (
-                <NavPage
-                  testID={
-                    route === "home" ? "settings-page" : `settings-page-${route}`
-                  }
-                  title={settingsTitle(route)}
-                  header={
-                    isCompact() ? undefined : (
-                      <DesktopNavHeader
-                        title={settingsTitle(route)}
-                        onBack={
-                          route === "home"
-                            ? undefined
-                            : () => {
-                                settingsSection.set("home");
-                                settingsStack.pop();
-                              }
-                        }
-                        backTestID="settings-back"
-                        testID="settings-header"
-                      />
-                    )
-                  }
-                  headerStyle={appHeaderStyle}
-                  hidesBottomBarWhenPushed={isCompact() && route !== "home"}
-                  headerRight={
-                    isCompact() && !usesNativeIOSHeader()
-                      ? mobileHeaderRight
-                      : undefined
-                  }
-                  ios={
-                    isCompact() && usesNativeIOSHeader()
-                      ? { headerRightItems: iosMobileHeaderItems() }
-                      : undefined
-                  }
-                >
-                  {route === "home" ? (
-                    <MyPage
-                      onOpenModel={() => openSettings("model")}
-                      onOpenAppearance={() => openSettings("appearance")}
-                      onOpenMedia={() => openSettings("media")}
-                      onOpenExtensions={() => openSettings("extensions")}
-                      onOpenData={() => openSettings("data")}
-                    />
-                  ) : route === "model" ? (
-                    <ModelSettingsPage />
-                  ) : route === "appearance" ? (
-                    <AppearanceSettingsPage />
-                  ) : route === "media" ? (
-                    <MediaSettingsPage />
-                  ) : route === "extensions" ? (
-                    <ExtensionsSettingsPage />
-                  ) : (
-                    <BackupPage />
-                  )}
-                </NavPage>
-              )}
-            </NavStack>
+            <SettingsPage />
           </View>
         ) : null}
 

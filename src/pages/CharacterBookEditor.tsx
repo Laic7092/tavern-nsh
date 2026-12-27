@@ -1,21 +1,20 @@
-import { computed, effect, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import {
   bookCharacter,
   bookDraft,
   bookError,
   bookLoading,
   bookNotice,
-  bookSaving,
   bookWorld,
   closeCharacterBook,
+  characterBookSaveAction,
   nextBookEntryId,
-  saveCharacterBook,
   type CharacterBookDraft,
   type CharacterBookEntry,
 } from "../characterBook";
-import { ActionButton, AppDialog, Badge, bindIOSHeaderAction, ChoiceGroup, EmptyState, Field, SwitchControl, DialogScroll, FormRow, PageScaffold } from "../components/ui";
-import { isCompact, usesNativeIOSHeader } from "../adaptation";
-import { page } from "../store";
+import { ActionButton, AppDialog, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, DialogScroll, FormRow, PageScaffold } from "../components/ui";
+import { PageActionButton } from "../components/PageFrame";
+import { isCompact } from "../adaptation";
 import { toastSignal } from "../toast";
 
 function parseKeys(raw: string): string[] {
@@ -305,16 +304,6 @@ export function CharacterBookEditor() {
 
   toastSignal(() => bookError(), () => bookError.set(""), { tone: "error", testID: "book-error" });
 
-  effect(() => {
-    if (!usesNativeIOSHeader() || page() !== "library" || !bookDraft()) return;
-    return bindIOSHeaderAction({
-      key: "save-character-book",
-      label: bookSaving() ? "保存中…" : "保存世界书",
-      disabled: bookSaving() || !bookDraft(),
-      onPress: () => void saveCharacterBook(),
-    });
-  });
-
   return (
     <View class="flex-1 flex-col bg-background">
       <PageScaffold testID="character-book-editor" maxWidth={900}>
@@ -334,16 +323,12 @@ export function CharacterBookEditor() {
                 disabled={editingNew() || !bookDraft()}
                 onPress={beginCreateEntry}
               />
-              {usesNativeIOSHeader() ? null : (
-                <ActionButton
-                  testID="save-character-book"
-                  label={bookSaving() ? "保存中…" : "保存世界书"}
-                  tone="primary"
-                  size="md"
-                  disabled={bookSaving() || !bookDraft()}
-                  onPress={() => void saveCharacterBook()}
-                />
-              )}
+              <PageActionButton
+                action={characterBookSaveAction}
+                tone="primary"
+                size="md"
+                hideOnNativeHeader
+              />
             </View>
           </View>
 

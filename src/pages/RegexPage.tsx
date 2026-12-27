@@ -1,4 +1,4 @@
-import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
+import { computed, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, NavPage } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
@@ -15,10 +15,12 @@ import {
   type RegexTarget,
 } from "../regexScripts";
 import { ActionButton, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
-import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
+import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
-import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
+import { searchAction, type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
+import { PageActionButton, PageFrame, pageHeaderStyle } from "../components/PageFrame";
+import { LibraryTabs } from "../components/LibraryTabs";
 
 function targetLabel(target: RegexTarget): string {
   if (target === "user") return "用户输入";
@@ -160,11 +162,7 @@ export function RegexPage() {
     draftTarget.set(target);
   }
 
-  const headerStyle = {
-    backgroundColor: token("card"),
-    color: token("card-foreground"),
-    tintColor: token("primary"),
-  };
+  const headerStyle = pageHeaderStyle();
   const newButton = () => (
     <ActionButton
       testID="regex-new"
@@ -174,12 +172,8 @@ export function RegexPage() {
     />
   );
 
-  effect(() => {
-    if (!isCompact()) return;
-    const routes = stack.routes();
-    const top = routes[routes.length - 1];
-    if (top && top.kind !== "list") return;
-    const actions: HeaderAction[] = [
+  function regexListActions(): HeaderAction[] {
+    return [
       {
         key: "regex-new",
         testID: "regex-new",
@@ -188,11 +182,21 @@ export function RegexPage() {
         onPress: beginNew,
       },
     ];
-    return bindLibraryHeaderActions(actions);
-  });
+  }
+
+  function regexSaveAction(): HeaderAction {
+    return {
+      key: "regex-save",
+      testID: "regex-save",
+      label: "保存脚本",
+      icon: "save",
+      onPress: () => void save(),
+    };
+  }
 
   const listView = (
     <>
+      {isCompact() ? <LibraryTabs /> : null}
       {isCompact() ? null : (
         <View class="flex-row items-center justify-end border-b border-border px-4 py-3">
           {newButton()}
@@ -285,15 +289,12 @@ export function RegexPage() {
                 />
               )
             ) : null}
-            {usesNativeIOSHeader() ? null : (
-              <ActionButton
-                testID="regex-save"
-                label="保存脚本"
-                tone="primary"
-                size="md"
-                onPress={() => void save()}
-              />
-            )}
+            <PageActionButton
+              action={regexSaveAction}
+              tone="primary"
+              size="md"
+              hideOnNativeHeader
+            />
           </View>
         </View>
 
@@ -443,41 +444,28 @@ export function RegexPage() {
             {content}
           </NavPage>
         )}
-        compactPage={(route, content, isList) =>
-          isList ? (
-            <NavPage
-              testID="regex-list-page"
-              title="正则脚本"
-              headerVisible={false}
-              headerStyle={headerStyle}
-            >
-              {content}
-            </NavPage>
-          ) : (
-            <NavPage
-              testID="regex-editor-page"
-              title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-              hidesBottomBarWhenPushed
-              headerStyle={headerStyle}
-              ios={
-                usesNativeIOSHeader()
-                  ? {
-                      headerRightItems: [
-                        {
-                          key: "regex-save",
-                          symbol: "checkmark",
-                          label: "保存脚本",
-                          onPress: () => void save(),
-                        },
-                      ],
-                    }
-                  : undefined
-              }
-            >
-              {content}
-            </NavPage>
-          )
-        }
+        compactPage={(route, content, isList) => (
+          <PageFrame
+            testID={isList ? "regex-list-page" : "regex-editor-page"}
+            title={
+              isList
+                ? "正则脚本"
+                : selectedId()
+                  ? "编辑正则脚本"
+                  : "新建正则脚本"
+            }
+            hidesBottomBarWhenPushed={!isList}
+            headerStyle={headerStyle}
+            actions={
+              isList
+                ? () => [...regexListActions(), searchAction()]
+                : undefined
+            }
+            primaryAction={isList ? undefined : regexSaveAction}
+          >
+            {content}
+          </PageFrame>
+        )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];
           syncLibrarySubpage(top?.kind);

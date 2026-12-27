@@ -1,5 +1,5 @@
-import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { computed, Scroll, signal, Text, untracked, View } from "nsh";
+import { Button, Input, NavStack } from "nsh/base";
 import {
   activateConnectionProfile,
   config,
@@ -14,6 +14,8 @@ import {
   page,
   saveModelSettings,
   settingsError,
+  settingsSection,
+  settingsStack,
   testProviderConnection,
 } from "../store";
 import { t } from "../i18n";
@@ -23,7 +25,12 @@ import type {
   ProviderCatalogEntry,
   ProviderProbeRequest,
 } from "../types";
-import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, bindIOSHeaderAction, Field, ChoiceGroup, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
+import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, Field, ChoiceGroup, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
+import { PageActionButton } from "../components/PageFrame";
+import { SettingsFrame } from "./settingsFrame";
+import type { HeaderAction } from "../headerActions";
+import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./EcosystemPages";
+import { BackupPage } from "./BackupPage";
 import { isCompact, usesNativeIOSHeader } from "../adaptation";
 import { dismissToastByTestID, toastSignal } from "../toast";
 
@@ -121,14 +128,9 @@ function SettingsEntry(props: {
   );
 }
 
-export function MyPage(props: {
-  onOpenModel: () => void;
-  onOpenData: () => void;
-  onOpenAppearance: () => void;
-  onOpenMedia: () => void;
-  onOpenExtensions: () => void;
-}) {
+export function MyPage() {
   return (
+    <SettingsFrame route="home">
     <PageScaffold testID="settings-panel" maxWidth={720}>
       <View
         testID="settings-profile-card"
@@ -158,7 +160,7 @@ export function MyPage(props: {
           glyph="⚙️"
           title={t("my.entry.model")}
           detail={t("my.entry.modelDetail")}
-          onPress={props.onOpenModel}
+          onPress={() => openSettings("model")}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
@@ -166,7 +168,7 @@ export function MyPage(props: {
           glyph="🎨"
           title={t("my.entry.appearance")}
           detail={t("my.entry.appearanceDetail")}
-          onPress={props.onOpenAppearance}
+          onPress={() => openSettings("appearance")}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
@@ -174,7 +176,7 @@ export function MyPage(props: {
           glyph="🖼️"
           title={t("my.entry.media")}
           detail={t("my.entry.mediaDetail")}
-          onPress={props.onOpenMedia}
+          onPress={() => openSettings("media")}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
@@ -182,7 +184,7 @@ export function MyPage(props: {
           glyph="🧩"
           title={t("my.entry.extensions")}
           detail={t("my.entry.extensionsDetail")}
-          onPress={props.onOpenExtensions}
+          onPress={() => openSettings("extensions")}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
@@ -190,7 +192,7 @@ export function MyPage(props: {
           glyph="💾"
           title={t("my.entry.data")}
           detail={t("my.entry.dataDetail")}
-          onPress={props.onOpenData}
+          onPress={() => openSettings("data")}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
@@ -203,6 +205,7 @@ export function MyPage(props: {
         />
       </View>
     </PageScaffold>
+    </SettingsFrame>
   );
 }
 
@@ -569,17 +572,19 @@ export function ModelSettingsPage() {
     }
   }
 
-  effect(() => {
-    if (!usesNativeIOSHeader() || page() !== "settings") return;
-    return bindIOSHeaderAction({
+  function modelSaveAction(): HeaderAction {
+    return {
       key: "save-settings",
+      testID: "save-settings",
       label: saving() ? "保存中…" : "保存设置",
+      icon: "save",
       disabled: saving(),
       onPress: () => void save(),
-    });
-  });
+    };
+  }
 
   return (
+    <SettingsFrame route="model" primaryAction={modelSaveAction}>
     <View class="flex-1">
     <PageScaffold
       testID="settings-model-panel"
@@ -588,13 +593,10 @@ export function ModelSettingsPage() {
         !usesNativeIOSHeader() ? (
           <SaveBar>
             <View class="flex-1" />
-            <ActionButton
-              testID="save-settings"
-              label={saving() ? "保存中…" : "保存设置"}
+            <PageActionButton
+              action={modelSaveAction}
               tone="primary"
               size="lg"
-              disabled={saving()}
-              onPress={save}
             />
           </SaveBar>
         ) : undefined
@@ -1082,5 +1084,36 @@ export function ModelSettingsPage() {
       </AppDialog>
     ) : null}
     </View>
+    </SettingsFrame>
+  );
+}
+
+export function SettingsPage() {
+  return (
+    <NavStack
+      testID="settings-nav"
+      class="flex-1"
+      state={settingsStack}
+      onChange={(event) => {
+        const routes = event.routes;
+        settingsSection.set(routes[routes.length - 1] ?? "home");
+      }}
+    >
+      {(route) =>
+        route === "home" ? (
+          <MyPage />
+        ) : route === "model" ? (
+          <ModelSettingsPage />
+        ) : route === "appearance" ? (
+          <AppearanceSettingsPage />
+        ) : route === "media" ? (
+          <MediaSettingsPage />
+        ) : route === "extensions" ? (
+          <ExtensionsSettingsPage />
+        ) : (
+          <BackupPage />
+        )
+      }
+    </NavStack>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "../store";
 import type { CharacterItem, GroupInfo } from "../types";
 import { ActionButton, AppDialog, ChoiceGroup, Field, PageScaffold, SectionCard } from "../components/ui";
+import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { toastSignal } from "../toast";
 
 const MODE_LABELS: Record<string, string> = {
@@ -156,7 +157,8 @@ export function GroupPage() {
     characters().filter((character) => !memberIds().includes(characterId(character)));
 
   return (
-    <PageScaffold testID="groups-panel" maxWidth={860}>
+    <LibrarySectionFrame testID="groups" title="群聊">
+      <PageScaffold testID="groups-panel" maxWidth={860}>
       {editingId() === null ? (
         <View class="gap-4">
           <SectionCard
@@ -431,5 +433,6 @@ export function GroupPage() {
         </AppDialog>
       ) : null}
     </PageScaffold>
+    </LibrarySectionFrame>
   );
 }

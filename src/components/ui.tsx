@@ -1,5 +1,5 @@
 import { colorScheme, computed, List, safeArea, safeAreaInsets, Scroll, signal, Text, token, View } from "nsh";
-import type { HeaderItem, JSX, Signal } from "nsh";
+import type { JSX, Signal } from "nsh";
 import { dismissToast, toasts } from "../toast";
 import {
   Button,
@@ -26,38 +26,6 @@ import {
   type DialogSize,
 } from "../adaptation";
 
-export interface IOSHeaderAction {
-  key: string;
-  label: string;
-  symbol?: string;
-  disabled?: boolean;
-  onPress: () => void;
-}
-
-/** The save/primary action the active iOS page exposes in its native navigation bar. */
-export const iosHeaderAction = signal<IOSHeaderAction | null>(null);
-
-export function bindIOSHeaderAction(action: IOSHeaderAction): () => void {
-  iosHeaderAction.set(action);
-  return () => {
-    if (iosHeaderAction()?.key === action.key) iosHeaderAction.set(null);
-  };
-}
-
-export function iosSaveHeaderItems(
-  action?: IOSHeaderAction | null,
-): HeaderItem[] | undefined {
-  if (!action) return undefined;
-  return [
-    {
-      key: action.key,
-      symbol: action.symbol ?? "checkmark",
-      label: action.label,
-      disabled: action.disabled,
-      onPress: action.onPress,
-    },
-  ];
-}
 /** Shared modal surface: pageSheet on real iOS, centered dialog elsewhere. */
 export function AppDialog(props: {
   open: boolean;

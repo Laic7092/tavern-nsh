@@ -1,5 +1,5 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { Button, createNavStack, Input, MenuItem, NavPage, TextView } from "nsh/base";
+import { Avatar, Button, createNavStack, Input, MenuItem, NavPage, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
   characters,
@@ -27,13 +27,17 @@ import {
 import type { CharacterFields, CharacterItem } from "../types";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
-import { bookEditorOpen, closeCharacterBook, openCharacterBook } from "../characterBook";
+import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, DesktopNavHeader, EmptyState, Field, iosHeaderAction, iosSaveHeaderItems, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
-import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
+import { PageActionButton, PageFrame, pageHeaderStyle } from "../components/PageFrame";
+import { LibraryTabs } from "../components/LibraryTabs";
+import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
+import { avatarShapeClass } from "../preferences";
+import { pickFile } from "../filePicker";
 import { renderMacros } from "../macros";
-import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
+import { searchAction, type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
@@ -41,6 +45,24 @@ function parseTags(raw: string): string[] {
     .split(/[,，\n]/)
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index]);
+  }
+  return btoa(binary);
+}
+
+function isPngBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  );
 }
 
 
@@ -308,6 +330,10 @@ export function CharactersPage() {
   const editing = signal(false);
   const editingIsNew = signal(false);
   const editingAvatar = signal("");
+  const avatarBytes = signal<Uint8Array | null>(null);
+  const avatarPreview = signal("");
+  const avatarFileName = signal("");
+  const avatarPicking = signal(false);
   const saving = signal(false);
   type Route =
     | { kind: "list" }
@@ -393,6 +419,45 @@ export function CharactersPage() {
     charactersError.set("");
   }
 
+  const editingCharacter = computed(() => {
+    const avatar = editingAvatar();
+    if (!avatar) return null;
+    const detail = characterDetail();
+    if (detail?.avatar === avatar) return detail;
+    return characters().find((character) => character.avatar === avatar) ?? null;
+  });
+
+  function resetAvatarDraft() {
+    avatarBytes.set(null);
+    avatarPreview.set("");
+    avatarFileName.set("");
+    avatarPicking.set(false);
+  }
+
+  async function chooseCharacterAvatar() {
+    if (avatarPicking()) return;
+    try {
+      avatarPicking.set(true);
+      clearEditError();
+      const picked = await pickFile({
+        title: "选择角色头像",
+        filters: [{ name: "PNG 图片", extensions: ["png"] }],
+      });
+      if (!picked) return;
+      if (!isPngBytes(picked.bytes)) {
+        charactersError.set("角色头像仅支持 PNG 图片");
+        return;
+      }
+      avatarBytes.set(picked.bytes);
+      avatarPreview.set(`data:image/png;base64,${bytesToBase64(picked.bytes)}`);
+      avatarFileName.set(picked.name);
+    } catch (error) {
+      charactersError.set(`选择头像失败：${messageOf(error)}`);
+    } finally {
+      avatarPicking.set(false);
+    }
+  }
+
   function beginCreate() {
     closeCharacterBook();
     clearEditError();
@@ -400,6 +465,7 @@ export function CharactersPage() {
     confirmDelete.set(false);
     editingIsNew.set(true);
     editingAvatar.set("");
+    resetAvatarDraft();
     name.set("");
     description.set("");
     personality.set("");
@@ -422,6 +488,7 @@ export function CharactersPage() {
     confirmDelete.set(false);
     editingIsNew.set(false);
     editingAvatar.set(character.avatar);
+    resetAvatarDraft();
     name.set(character.name);
     description.set(character.description);
     personality.set(character.personality);
@@ -488,7 +555,7 @@ export function CharactersPage() {
     clearEditError();
     try {
       if (editingIsNew()) {
-        const ok = await createCharacter(fields);
+        const ok = await createCharacter(fields, avatarBytes());
         if (ok) {
           editing.set(false);
           if (isCompact()) {
@@ -509,7 +576,7 @@ export function CharactersPage() {
           charactersError.set("找不到要编辑的角色");
           return;
         }
-        const ok = await updateCharacter(existing, fields);
+        const ok = await updateCharacter(existing, fields, avatarBytes());
         if (ok) {
           editing.set(false);
           stack.replace({ kind: "detail" });
@@ -531,18 +598,10 @@ export function CharactersPage() {
     }
   }
 
-  const headerStyle = {
-    backgroundColor: token("card"),
-    color: token("card-foreground"),
-    tintColor: token("primary"),
-  };
+  const headerStyle = pageHeaderStyle();
 
-  effect(() => {
-    if (!isCompact()) return;
-    const routes = stack.routes();
-    const top = routes[routes.length - 1];
-    if (top && top.kind !== "list") return;
-    const actions: HeaderAction[] = [
+  function charactersListActions(): HeaderAction[] {
+    return [
       {
         key: "characters-import",
         testID: "characters-import",
@@ -572,11 +631,22 @@ export function CharactersPage() {
         },
       },
     ];
-    return bindLibraryHeaderActions(actions);
-  });
+  }
+
+  function characterEditSaveAction(): HeaderAction {
+    return {
+      key: "save-character",
+      testID: "save-character",
+      label: saving() ? "保存中…" : "保存角色",
+      icon: "save",
+      disabled: saving(),
+      onPress: () => void saveEdit(),
+    };
+  }
 
   const listView = (
     <>
+            {isCompact() ? <LibraryTabs /> : null}
             <View class={isCompact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
               {!isCompact() ? (
                 <View class="flex-row items-center justify-end gap-3">
@@ -769,22 +839,73 @@ export function CharactersPage() {
               onPress={cancelEdit}
               class={isCompact() ? "flex-1" : ""}
             />
-            {usesNativeIOSHeader() ? null : (
-              <ActionButton
-                testID="save-character"
-                label={saving() ? "保存中…" : "保存角色"}
-                tone="primary"
-                size="md"
-                disabled={saving()}
-                onPress={() => void saveEdit()}
-                class={isCompact() ? "flex-1" : ""}
-              />
-            )}
+            <PageActionButton
+              action={characterEditSaveAction}
+              tone="primary"
+              size="md"
+              hideOnNativeHeader
+              class={isCompact() ? "flex-1" : ""}
+            />
           </View>
         </SaveBar>
       }
     >
       <SectionCard title="基础资料">
+                      <View
+                        testID="character-avatar-editor"
+                        class="flex-row flex-wrap items-center gap-4 rounded-xl border border-border bg-background p-3"
+                      >
+                        {editingIsNew() ? (
+                          <Avatar
+                            testID="character-avatar-preview"
+                            src={avatarPreview() || null}
+                            name={name() || "新角色"}
+                            class={`shrink-0 overflow-hidden ${avatarShapeClass()}`}
+                            style={{ width: 72, height: 72 }}
+                            imageClass="h-full w-full"
+                            fallbackClass="bg-secondary text-secondary-foreground text-2xl font-semibold"
+                          />
+                        ) : editingCharacter() ? (
+                          <CharacterAvatar
+                            testID="character-avatar-preview"
+                            character={editingCharacter()!}
+                            overrideSrc={avatarPreview() || null}
+                            size={72}
+                            fallbackClass="bg-secondary text-secondary-foreground text-2xl font-semibold"
+                          />
+                        ) : null}
+                        <View class="flex-1 gap-1.5" style={{ minWidth: 180 }}>
+                          <Text class="text-xs font-medium text-muted-foreground">
+                            角色头像
+                          </Text>
+                          <Text class="text-xs text-muted-foreground">
+                            {avatarFileName()
+                              ? `已选择：${avatarFileName()}（保存后生效）`
+                              : "支持 PNG 图片，保存时更新"}
+                          </Text>
+                          <View class="flex-row flex-wrap items-center gap-2">
+                            <ActionButton
+                              testID="character-avatar-pick"
+                              label={avatarPicking() ? "选择中…" : "上传头像"}
+                              tone="outline"
+                              disabled={avatarPicking()}
+                              onPress={() => void chooseCharacterAvatar()}
+                            />
+                            {avatarBytes() ? (
+                              <ActionButton
+                                testID="character-avatar-reset"
+                                label="取消更换"
+                                tone="ghost"
+                                onPress={() => {
+                                  avatarBytes.set(null);
+                                  avatarPreview.set("");
+                                  avatarFileName.set("");
+                                }}
+                              />
+                            ) : null}
+                          </View>
+                        </View>
+                      </View>
                       <FormRow gap="lg">
                         <View class="flex-1">
                           <Field
@@ -1042,42 +1163,33 @@ export function CharactersPage() {
           </NavPage>
         )}
         compactPage={(route, content, isList) => (
-          <NavPage
+          <PageFrame
             testID={`characters-page-${route.kind}`}
             title={routeTitle(route)}
-            headerVisible={!isList}
             hidesBottomBarWhenPushed={!isList}
             popOnBack={!(route.kind === "edit" && !editingIsNew())}
             onBackPress={() => {
               if (route.kind === "edit" && !editingIsNew()) cancelEdit();
             }}
             headerStyle={headerStyle}
-            ios={
-              usesNativeIOSHeader()
-                ? {
-                    headerRightItems:
-                      route.kind === "edit"
-                        ? [
-                            {
-                              key: "save-character",
-                              symbol: "checkmark",
-                              label: saving() ? "保存中…" : "保存角色",
-                              disabled: saving(),
-                              onPress: () => void saveEdit(),
-                            },
-                          ]
-                        : route.kind === "book"
-                          ? iosSaveHeaderItems(iosHeaderAction())
-                          : undefined,
-                  }
+            actions={
+              isList
+                ? () => [...charactersListActions(), searchAction()]
                 : undefined
+            }
+            primaryAction={
+              route.kind === "edit"
+                ? characterEditSaveAction
+                : route.kind === "book"
+                  ? characterBookSaveAction
+                  : undefined
             }
             onDismiss={() => {
               if (route.kind === "book") closeCharacterBook();
             }}
           >
             {content}
-          </NavPage>
+          </PageFrame>
         )}
         onCompactChange={(routes) => {
           const top = routes[routes.length - 1];

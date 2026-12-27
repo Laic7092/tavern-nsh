@@ -1,6 +1,7 @@
-import { Image, signal, Text, token, untracked, View } from "nsh";
+import { Image, Text, token, View } from "nsh";
 import type { HeaderItem, JSX } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
+import { searchOpen } from "./uiState";
 
 /** One semantic icon set: SF Symbols for native bars, matching line icons as fallback. */
 export const HEADER_ICONS = {
@@ -84,15 +85,14 @@ export interface HeaderAction {
   onSelect?: (id: string) => void;
 }
 
-/** Right toolbar actions of the active compact library section. */
-export const libraryHeaderActions = signal<HeaderAction[]>([]);
-
-export function bindLibraryHeaderActions(actions: HeaderAction[]): () => void {
-  untracked(() => libraryHeaderActions.set(actions));
-  return () => {
-    untracked(() => {
-      if (libraryHeaderActions() === actions) libraryHeaderActions.set([]);
-    });
+/** Shared search action exposed by compact page headers. */
+export function searchAction(): HeaderAction {
+  return {
+    key: "open-search",
+    testID: "open-search",
+    label: "搜索全部内容",
+    icon: "search",
+    onPress: () => searchOpen.set(true),
   };
 }
 
