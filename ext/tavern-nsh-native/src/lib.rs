@@ -638,6 +638,10 @@ async fn resolve_prompt_target(
         let (character_dto, member) =
             groups::group_character_for_speaker(state, &group, Some(&member.character)).await?;
         let _ = member;
+        bindings::add_world_book(
+            &mut config.active_world_books,
+            bindings::linked_world_of_character(&character_dto).as_deref(),
+        );
         Ok(ResolvedPromptTarget {
             character: character_dto,
             config,
@@ -647,6 +651,10 @@ async fn resolve_prompt_target(
         })
     } else {
         let character_dto = state.get_character(character).await?;
+        bindings::add_world_book(
+            &mut config.active_world_books,
+            bindings::linked_world_of_character(&character_dto).as_deref(),
+        );
         Ok(ResolvedPromptTarget {
             character: character_dto,
             config,
@@ -2791,7 +2799,13 @@ impl Tavern {
         let mut bindings = bindings::load_bindings(&kernel, &character, &file).await?;
         bindings.chat_lore = Some(imported);
         bindings::write_bindings(&kernel, &character, &file, &bindings).await?;
-        let view = bindings::build_view(&config, &bindings);
+        let linked_world = kernel
+            .get_character(&character)
+            .await
+            .ok()
+            .as_ref()
+            .and_then(bindings::linked_world_of_character);
+        let view = bindings::build_view(&config, &bindings, linked_world.as_deref());
         serde_json::to_string(&view).map_err(|error| error.to_string())
     }
 

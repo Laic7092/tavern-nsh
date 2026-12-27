@@ -457,6 +457,38 @@ fn set_linked_world(card: &mut Value, world: &str) {
     }
 }
 
+fn card_character_book(card: &Value) -> Option<Value> {
+    card.pointer("/data/character_book")
+        .filter(|value| !value.is_null())
+        .or_else(|| card.get("character_book").filter(|value| !value.is_null()))
+        .cloned()
+}
+
+fn character_world_name(card: &Value, book: &Value) -> Option<String> {
+    character_book::linked_world_name(card)
+        .or_else(|| {
+            book.get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            let name = card_string(card, "name").trim().to_string();
+            if name.is_empty() {
+                None
+            } else {
+                Some(format!("{name} 世界书"))
+            }
+        })
+}
+
+fn clean_world_name(raw: &str) -> String {
+    let stem = raw.trim();
+    let stem = stem.strip_suffix(".json").unwrap_or(stem);
+    safe_stem(stem, "world")
+}
+
 async fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent)
@@ -979,9 +1011,10 @@ impl AppState {
         paths.sort();
         let mut characters = Vec::new();
         for path in paths {
-            let Ok(card) = self.read_card_at(&path).await else {
+            let Ok(mut card) = self.read_card_at(&path).await else {
                 continue;
             };
+            self.sync_character_book_at(&path, &mut card).await;
             let avatar = path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -1027,7 +1060,7 @@ impl AppState {
             .file_stem()
             .and_then(|value| value.to_str())
             .unwrap_or("character");
-        let (base_png, card) = if extension == "png" {
+        let (base_png, mut card) = if extension == "png" {
             let card = normalize_card(extract_card_from_png(bytes)?)?;
             (bytes.to_vec(), card)
         } else {
@@ -1036,6 +1069,7 @@ impl AppState {
             let card = normalize_card(value)?;
             (DEFAULT_CHARACTER_PNG.to_vec(), card)
         };
+        let _ = self.materialize_character_book(&mut card).await;
         let path = self.unique_character_path(stem).await;
         let final_png = embed_card_in_png(&base_png, &card)?;
         atomic_write(&path, &final_png).await?;
@@ -1062,6 +1096,7 @@ impl AppState {
                     data.insert("create_date".to_string(), json!(now_iso_date()));
                 });
         }
+        let _ = self.materialize_character_book(&mut card).await;
         let path = self.unique_character_path(&name).await;
         let final_png = embed_card_in_png(DEFAULT_CHARACTER_PNG, &card)?;
         atomic_write(&path, &final_png).await?;
@@ -1102,6 +1137,7 @@ impl AppState {
         } else {
             merged = incoming;
         }
+        let _ = self.materialize_character_book(&mut merged).await;
         let base_png = tokio::fs::read(&path)
             .await
             .map_err(|error| error.to_string())?;
@@ -1314,7 +1350,87 @@ impl AppState {
         serde_json::to_string(&card_to_dto(&card, avatar, false)).map_err(|error| error.to_string())
     }
 
+    async fn write_character_card(&self, path: &Path, card: &Value) -> Result<(), String> {
+        if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            let raw = serde_json::to_string_pretty(card).map_err(|error| error.to_string())?;
+            return atomic_write(path, raw.as_bytes()).await;
+        }
+        let base_png = tokio::fs::read(path)
+            .await
+            .map_err(|error| error.to_string())?;
+        let final_png = embed_card_in_png(&base_png, card)?;
+        atomic_write(path, &final_png).await
+    }
+
+    /// Materialize an embedded card book into the worlds directory and link it to the card.
+    async fn materialize_character_book(&self, card: &mut Value) -> Result<(), String> {
+        let Some(book) = card_character_book(card) else {
+            return Ok(());
+        };
+        let Ok(normalized) = character_book::normalize_character_book(&book) else {
+            return Ok(());
+        };
+        let Some(raw_name) = character_world_name(card, &normalized) else {
+            return Ok(());
+        };
+        let world_name = clean_world_name(&raw_name);
+        if world_name.is_empty() {
+            return Ok(());
+        }
+        let linked = character_book::linked_world_name(card);
+        if linked.as_deref() != Some(world_name.as_str()) {
+            set_linked_world(card, &world_name);
+        }
+        let world_path = world_book_path(&self.root, &world_name)?;
+        if !world_path.exists() {
+            let document = character_book::book_to_world_document(&normalized, None)?;
+            let raw =
+                serde_json::to_string_pretty(&document).map_err(|error| error.to_string())?;
+            atomic_write(&world_path, raw.as_bytes()).await?;
+        }
+        Ok(())
+    }
+
+    async fn sync_character_book_at(&self, path: &Path, card: &mut Value) {
+        if card_character_book(card).is_none() {
+            return;
+        }
+        let before = card.clone();
+        if self.materialize_character_book(card).await.is_ok() && *card != before {
+            let _ = self.write_character_card(path, card).await;
+        }
+    }
+
+    async fn sync_all_character_books(&self) {
+        let dir = self.characters_dir();
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            return;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            if !path.is_file()
+                || !path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("png") || ext.eq_ignore_ascii_case("json")
+                    })
+            {
+                continue;
+            }
+            let Ok(mut card) = self.read_card_at(&path).await else {
+                continue;
+            };
+            self.sync_character_book_at(&path, &mut card).await;
+        }
+    }
+
     pub async fn list_world_books(&self) -> Result<String, String> {
+        self.sync_all_character_books().await;
         let dir = self.root.join("default-user").join("worlds");
         let mut entries = match tokio::fs::read_dir(&dir).await {
             Ok(entries) => entries,

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use crate::chat_ops::chat_file_path;
 use crate::chat_store::{read_chat_lines, write_chat_lines};
 use crate::config::{LlmConfig, parse_world_book_list};
+use crate::model::CharacterDto;
 use crate::storage::AppState;
 
 const BINDINGS_KEY: &str = "tavern_nsh_bindings";
@@ -89,21 +90,53 @@ pub async fn load_bindings(
     Ok(bindings_from_header(&header))
 }
 
-pub fn build_view(config: &LlmConfig, bindings: &ChatBindings) -> ChatBindingsView {
+pub fn linked_world_of_character(character: &CharacterDto) -> Option<String> {
+    character
+        .extensions
+        .as_ref()
+        .and_then(|extensions| extensions.get("world"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+pub fn add_world_book(books: &mut Vec<String>, value: Option<&str>) {
+    if let Some(book) = value.map(str::trim).filter(|value| !value.is_empty())
+        && !books.iter().any(|existing| existing == book)
+    {
+        books.push(book.to_string());
+    }
+}
+
+async fn character_linked_world(state: &AppState, character: &str) -> Option<String> {
+    state
+        .get_character(character)
+        .await
+        .ok()
+        .as_ref()
+        .and_then(linked_world_of_character)
+}
+
+pub fn build_view(
+    config: &LlmConfig,
+    bindings: &ChatBindings,
+    linked_world: Option<&str>,
+) -> ChatBindingsView {
     let global_books = config.active_world_books.clone();
     let mut effective_books = bindings
         .active_world_books
         .clone()
         .unwrap_or_else(|| global_books.clone());
-    if let Some(lore) = bindings
-        .chat_lore
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        && !effective_books.iter().any(|book| book == lore)
-    {
-        effective_books.push(lore.to_string());
-    }
+    add_world_book(
+        &mut effective_books,
+        bindings
+            .chat_lore
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+    );
+    add_world_book(&mut effective_books, linked_world);
     let global_preset_id = config.active_prompt_preset_id.clone();
     let (effective_preset_id, effective_preset_name) = match bindings
         .prompt_preset_id
@@ -166,7 +199,8 @@ pub async fn get_chat_bindings(
     file: &str,
 ) -> Result<ChatBindingsView, String> {
     let bindings = load_bindings(state, character, file).await?;
-    Ok(build_view(config, &bindings))
+    let linked_world = character_linked_world(state, character).await;
+    Ok(build_view(config, &bindings, linked_world.as_deref()))
 }
 
 fn normalized_optional_text(value: Option<&Value>) -> Option<String> {
@@ -215,7 +249,8 @@ pub async fn save_chat_bindings(
         bindings.prompt_override = normalized_optional_text(Some(value));
     }
     write_bindings(state, character, file, &bindings).await?;
-    Ok(build_view(config, &bindings))
+    let linked_world = character_linked_world(state, character).await;
+    Ok(build_view(config, &bindings, linked_world.as_deref()))
 }
 
 pub async fn write_bindings(

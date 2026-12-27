@@ -1023,6 +1023,7 @@ export function ChatPage() {
   const editingText = signal("");
   const contextOpen = signal(false);
   const sidebarCollapsed = signal(false);
+  const collapsedCharacter = signal("");
   const quickTrayOpen = signal(false);
   const messageMenu = signal(-1);
   const followOutput = signal(true);
@@ -2321,7 +2322,13 @@ export function ChatPage() {
 
   function focusCharacter(character: CharacterItem) {
     if (sending()) return;
-    if (selected()?.avatar === character.avatar) return;
+    if (selected()?.avatar === character.avatar) {
+      collapsedCharacter.update((current) =>
+        current === character.avatar ? "" : character.avatar,
+      );
+      return;
+    }
+    collapsedCharacter.set("");
     editingIndex.set(-1);
     messageMenu.set(-1);
     if (isCompact()) contextOpen.set(false);
@@ -2545,6 +2552,9 @@ export function ChatPage() {
                 {(character) => {
                   const active = () =>
                     selected()?.avatar === character().avatar;
+                  const expanded = () =>
+                    active() &&
+                    collapsedCharacter() !== character().avatar;
                   const count = () =>
                     characterChatCounts().get(character().avatar) ?? 0;
                   return (
@@ -2555,7 +2565,7 @@ export function ChatPage() {
                         accessibilityLabel={`角色 ${character().name}，${count()} 个会话`}
                         accessibilityState={{
                           selected: active(),
-                          expanded: active(),
+                          expanded: expanded(),
                         }}
                         onPress={() => focusCharacter(character())}
                         class={`flex-row items-center gap-3 rounded-xl px-2 py-2 active:opacity-80 ${
@@ -2607,11 +2617,11 @@ export function ChatPage() {
                           </View>
                         ) : null}
                         <Text class="text-xs text-muted-foreground">
-                          {active() ? "▾" : "▸"}
+                          {expanded() ? "▾" : "▸"}
                         </Text>
                       </View>
 
-                      {active() ? (
+                      {expanded() ? (
                         <View
                           testID={`character-sessions-${character().name}`}
                           class="ml-4 gap-1 border-l border-border pl-2"
