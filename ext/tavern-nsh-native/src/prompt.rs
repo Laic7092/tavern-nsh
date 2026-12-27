@@ -42,6 +42,12 @@ pub struct PromptLayer {
     pub content: Option<String>,
     #[serde(default = "default_section")]
     pub section: String,
+    /// SillyTavern Prompt Manager absolute injection (`1`) vs relative (`0`).
+    #[serde(default)]
+    pub injection_position: Option<i32>,
+    /// Depth used when `injection_position == 1` (0 = latest message).
+    #[serde(default)]
+    pub injection_depth: Option<i32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -65,18 +71,21 @@ fn default_layer(id: &str, section: &str) -> PromptLayer {
         role: "system".to_string(),
         content: None,
         section: section.to_string(),
+        injection_position: None,
+        injection_depth: None,
     }
 }
 
 pub fn default_layers() -> Vec<PromptLayer> {
     vec![
         default_layer("system_prompt", "prefix"),
+        default_layer("world_info", "prefix"),
         default_layer("persona", "prefix"),
         default_layer("description", "prefix"),
         default_layer("personality", "prefix"),
         default_layer("scenario", "prefix"),
+        default_layer("world_info_after", "prefix"),
         default_layer("mes_example", "prefix"),
-        default_layer("world_info", "prefix"),
         default_layer("dynamic_world_info", "tail"),
         default_layer("post_history", "tail"),
     ]
@@ -110,16 +119,25 @@ pub fn effective_layers_for_preset(preset: Option<&PromptPreset>) -> Vec<PromptL
         .collect();
     layers
         .iter()
-        .map(|layer| PromptLayer {
-            id: layer.id.clone(),
-            enabled: layer.enabled && !disabled.contains(layer.id.as_str()),
-            role: normalize_role(&layer.role).to_string(),
-            content: layer.content.clone(),
-            section: if normalize_section(&layer.section) {
-                "tail".to_string()
-            } else {
-                "prefix".to_string()
-            },
+        .map(|layer| {
+            let injection_position = layer.injection_position.filter(|value| (0..=1).contains(value));
+            let injection_depth = layer.injection_depth.filter(|value| *value >= 0);
+            let absolute = injection_position == Some(1);
+            PromptLayer {
+                id: layer.id.clone(),
+                enabled: layer.enabled && !disabled.contains(layer.id.as_str()),
+                role: normalize_role(&layer.role).to_string(),
+                content: layer.content.clone(),
+                section: if absolute {
+                    "prefix".to_string()
+                } else if normalize_section(&layer.section) {
+                    "tail".to_string()
+                } else {
+                    "prefix".to_string()
+                },
+                injection_position,
+                injection_depth,
+            }
         })
         .collect()
 }
@@ -297,13 +315,22 @@ fn build_stable_context(
     String,
     String,
 ) {
-    let char_name = character.name.trim();
+    let display_name = character.name.trim();
+    let char_name = if character.nickname.trim().is_empty() {
+        display_name
+    } else {
+        character.nickname.trim()
+    };
     let mut ctx = MacroContext::default();
     ctx.set("user", user_name.trim());
     ctx.set("char", char_name);
+    ctx.set("charactername", display_name);
     ctx.set("model", model.trim());
     ctx.set("group", "");
+    ctx.set("groupnotmuted", "");
     ctx.set("notchar", "");
+    ctx.set("ismobile", "false");
+    ctx.set("original", "");
     ctx.set_variables(variables.clone());
     ctx.set_global_variables(global_variables.clone());
     let expand_names = |text: &str| ctx.render(text);
@@ -358,6 +385,11 @@ fn build_stable_context(
     ctx.set("greeting", first_message.clone());
     ctx.set("firstmessage", first_message.clone());
     ctx.set("charfirstmessage", first_message);
+    ctx.set("charcreatornotes", creator_notes.clone());
+    ctx.set("chardescription", description.clone());
+    ctx.set("charpersonality", personality.clone());
+    ctx.set("charscenario", scenario.clone());
+    ctx.set("charmodel", model.trim());
     ctx.set_alternate_greetings(alternate_greetings);
 
     (
@@ -376,20 +408,40 @@ fn runtime_context(
     history: &[ChatMessageDto],
     character_name: &str,
 ) -> Vec<(&'static str, String)> {
-    let last = history
+    let last_index = history
         .iter()
+        .enumerate()
         .rev()
-        .find(|message| !message.mes.trim().is_empty());
+        .find(|(_, message)| !message.mes.trim().is_empty())
+        .map(|(index, _)| index);
     let last_user = history
         .iter()
+        .enumerate()
         .rev()
-        .find(|message| message.is_user && !message.mes.trim().is_empty());
+        .find(|(_, message)| message.is_user && !message.mes.trim().is_empty());
     let last_char = history
         .iter()
+        .enumerate()
         .rev()
-        .find(|message| !message.is_user && !message.is_system && !message.mes.trim().is_empty());
+        .find(|(_, message)| !message.is_user && !message.is_system && !message.mes.trim().is_empty());
+    let swipe_id = |message: &ChatMessageDto| -> i64 {
+        message
+            .extra
+            .get("swipe_id")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    };
+    let swipe_count = |message: &ChatMessageDto| -> i64 {
+        message
+            .extra
+            .get("swipes")
+            .and_then(Value::as_array)
+            .map(|items| items.len().saturating_sub(1) as i64)
+            .unwrap_or_else(|| swipe_id(message))
+    };
     let mut values = Vec::new();
-    if let Some(message) = last {
+    if let Some(index) = last_index {
+        let message = &history[index];
         values.push(("lastmessage", message.mes.clone()));
         values.push((
             "lastmessagename",
@@ -403,14 +455,34 @@ fn runtime_context(
                 message.name.clone()
             },
         ));
+        values.push(("lastmessageid", index.to_string()));
+        values.push(("currentswipeid", swipe_id(message).to_string()));
+        values.push(("lastswipeid", swipe_count(message).to_string()));
     }
-    if let Some(message) = last_user {
+    if let Some((index, message)) = last_user {
         values.push(("lastusermessage", message.mes.clone()));
+        values.push(("lastusermessageid", index.to_string()));
     }
-    if let Some(message) = last_char {
+    if let Some((index, message)) = last_char {
         values.push(("lastcharmessage", message.mes.clone()));
+        values.push(("lastcharmessageid", index.to_string()));
+    }
+    if !history.is_empty() {
+        values.push(("firstincludedmessageid", "0".to_string()));
+        values.push(("firstdisplayedmessageid", "0".to_string()));
+        values.push(("allchatrange", format!("0-{}", history.len() - 1)));
     }
     values
+}
+
+#[derive(Clone, Debug)]
+struct RenderedEntry {
+    role: String,
+    content: String,
+    order: f64,
+    position: i32,
+    depth: i32,
+    legacy_tail: bool,
 }
 
 fn render_entries(
@@ -418,7 +490,7 @@ fn render_entries(
     ctx: &MacroContext,
     settings: &WorldInfoSettings,
     scripts: &[RegexScript],
-) -> Vec<(String, String)> {
+) -> Vec<RenderedEntry> {
     let mut output = Vec::new();
     for entry in entries {
         let expanded = ctx.render(&entry.content);
@@ -439,15 +511,22 @@ fn render_entries(
             continue;
         }
         let role = normalize_role(&entry.role).to_string();
-        output.push((role, rendered));
+        output.push(RenderedEntry {
+            role,
+            content: rendered,
+            order: entry.order,
+            position: entry.position,
+            depth: entry.depth.max(0),
+            legacy_tail: entry.legacy_tail,
+        });
     }
     output
 }
 
-fn join_entries(entries: &[(String, String)], separator: &str) -> String {
+fn join_rendered(entries: &[RenderedEntry], separator: &str) -> String {
     entries
         .iter()
-        .map(|(_, content)| content.as_str())
+        .map(|entry| entry.content.as_str())
         .collect::<Vec<_>>()
         .join(separator)
 }
@@ -557,6 +636,9 @@ fn resolve_builtin_layer(
     scenario: &str,
     mes_example: &str,
     static_world: &str,
+    world_after: &str,
+    em_top: &str,
+    em_bottom: &str,
     dynamic_world: &str,
     is_tail: bool,
 ) -> Option<(String, String)> {
@@ -602,17 +684,30 @@ fn resolve_builtin_layer(
             }
         }
         "mes_example" => {
-            if mes_example.trim().is_empty() {
-                String::new()
-            } else {
-                format!("Example dialogue:\n{}", mes_example.trim())
+            let mut parts: Vec<String> = Vec::new();
+            if !em_top.trim().is_empty() {
+                parts.push(em_top.trim().to_string());
             }
+            if !mes_example.trim().is_empty() {
+                parts.push(format!("Example dialogue:\n{}", mes_example.trim()));
+            }
+            if !em_bottom.trim().is_empty() {
+                parts.push(em_bottom.trim().to_string());
+            }
+            parts.join("\n")
         }
         "world_info" => {
             if static_world.trim().is_empty() {
                 String::new()
             } else {
                 format!("World Info:\n{}", static_world.trim())
+            }
+        }
+        "world_info_after" => {
+            if world_after.trim().is_empty() {
+                String::new()
+            } else {
+                format!("World Info:\n{}", world_after.trim())
             }
         }
         "dynamic_world_info" => {
@@ -664,18 +759,6 @@ pub fn assemble_prompt(
         preset,
         &PromptModules::default(),
     )
-}
-
-fn insert_at_depth(messages: &mut Vec<Value>, depth: usize, role: &str, content: &str) {
-    let content = content.trim();
-    if content.is_empty() {
-        return;
-    }
-    let index = messages.len().saturating_sub(depth);
-    messages.insert(
-        index,
-        json!({ "role": normalize_role(role), "content": content }),
-    );
 }
 
 fn render_instruct_content(
@@ -816,10 +899,10 @@ pub fn assemble_prompt_with_modules(
     let activation = activate(books, &activation_context, world_settings);
     let static_rendered =
         render_entries(&activation.static_entries, &stable_ctx, world_settings, scripts);
-    let static_world = join_entries(&static_rendered, &world_settings.separator);
-    stable_ctx.set("world", static_world.clone());
-    stable_ctx.set("worldinfo", static_world.clone());
-    stable_ctx.set("staticworld", static_world.clone());
+    let static_world_all = join_rendered(&static_rendered, &world_settings.separator);
+    stable_ctx.set("world", static_world_all.clone());
+    stable_ctx.set("worldinfo", static_world_all.clone());
+    stable_ctx.set("staticworld", static_world_all.clone());
 
     let mut full_ctx = stable_ctx.clone();
     for (name, value) in runtime_context(history, &character.name) {
@@ -827,16 +910,74 @@ pub fn assemble_prompt_with_modules(
     }
     let dynamic_rendered =
         render_entries(&activation.dynamic_entries, &full_ctx, world_settings, scripts);
-    let dynamic_blocks = group_dynamic_blocks(&dynamic_rendered, &world_settings.separator);
-    let dynamic_world = dynamic_blocks
+    let dynamic_world_all = join_rendered(&dynamic_rendered, &world_settings.separator);
+    full_ctx.set("dynamicworld", dynamic_world_all.clone());
+    full_ctx.set("dynamicworldinfo", dynamic_world_all.clone());
+    stable_ctx.set("dynamicworld", dynamic_world_all.clone());
+    stable_ctx.set("dynamicworldinfo", dynamic_world_all.clone());
+
+    let mut combined: Vec<RenderedEntry> = static_rendered
+        .iter()
+        .chain(dynamic_rendered.iter())
+        .cloned()
+        .collect();
+    combined.sort_by(|left, right| {
+        left.order
+            .partial_cmp(&right.order)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut before_parts: Vec<String> = Vec::new();
+    let mut after_parts: Vec<String> = Vec::new();
+    let mut em_top_parts: Vec<String> = Vec::new();
+    let mut em_bottom_parts: Vec<String> = Vec::new();
+    let mut an_top_parts: Vec<String> = Vec::new();
+    let mut an_bottom_parts: Vec<String> = Vec::new();
+    let mut legacy_parts: Vec<(String, String)> = Vec::new();
+    let mut grouped_depth: Vec<(usize, String, String)> = Vec::new();
+    for entry in combined {
+        if entry.legacy_tail {
+            legacy_parts.push((entry.role, entry.content));
+            continue;
+        }
+        match entry.position {
+            1 => after_parts.push(entry.content),
+            2 => an_top_parts.push(entry.content),
+            3 => an_bottom_parts.push(entry.content),
+            4 => {
+                let depth = entry.depth as usize;
+                if let Some((_, _, existing)) = grouped_depth
+                    .iter_mut()
+                    .find(|(item_depth, role, _)| {
+                        *item_depth == depth && role == &entry.role
+                    })
+                {
+                    if !existing.is_empty() {
+                        existing.push('\n');
+                    }
+                    existing.push_str(&entry.content);
+                } else {
+                    grouped_depth.push((depth, entry.role, entry.content));
+                }
+            }
+            5 => em_top_parts.push(entry.content),
+            6 => em_bottom_parts.push(entry.content),
+            7 => {}
+            _ => before_parts.push(entry.content),
+        }
+    }
+    let separator = &world_settings.separator;
+    let world_before = before_parts.join(separator);
+    let world_after = after_parts.join(separator);
+    let em_top_text = em_top_parts.join("\n");
+    let em_bottom_text = em_bottom_parts.join("\n");
+    let an_top_text = an_top_parts.join("\n");
+    let an_bottom_text = an_bottom_parts.join("\n");
+    let legacy_blocks = group_dynamic_blocks(&legacy_parts, separator);
+    let legacy_world = legacy_blocks
         .iter()
         .map(|(_, content)| content.as_str())
         .collect::<Vec<_>>()
-        .join(&world_settings.separator);
-    full_ctx.set("dynamicworld", dynamic_world.clone());
-    full_ctx.set("dynamicworldinfo", dynamic_world.clone());
-    stable_ctx.set("dynamicworld", dynamic_world.clone());
-    stable_ctx.set("dynamicworldinfo", dynamic_world.clone());
+        .join(separator);
 
     let layers = preset
         .and_then(|preset| preset.layers.clone())
@@ -844,20 +985,35 @@ pub fn assemble_prompt_with_modules(
     let disabled: HashSet<String> = preset
         .map(|preset| preset.disabled_layers.iter().cloned().collect())
         .unwrap_or_default();
+    let has_world_after_layer = layers.iter().any(|layer| {
+        layer.enabled && !disabled.contains(&layer.id) && layer.id == "world_info_after"
+    });
 
     let mut prefix_messages: Vec<Value> = Vec::new();
     let mut tail_messages: Vec<Value> = Vec::new();
+    let mut depth_injections = grouped_depth;
+    let mut world_after_handled = false;
+    let mut legacy_handled = false;
     for layer in layers {
         if !layer.enabled || disabled.contains(&layer.id) {
             continue;
         }
         let is_tail = normalize_section(&layer.section);
-        if layer.content.is_none() && layer.id == "dynamic_world_info" && is_tail {
-            for (role, content) in &dynamic_blocks {
+        let is_absolute = layer.injection_position == Some(1);
+        if layer.content.is_none() && layer.id == "dynamic_world_info" && is_tail && !is_absolute {
+            for (role, content) in &legacy_blocks {
                 if content.trim().is_empty() {
                     continue;
                 }
                 tail_messages.push(json!({ "role": role, "content": content }));
+            }
+            legacy_handled = true;
+            if !has_world_after_layer && !world_after.trim().is_empty() {
+                tail_messages.push(json!({
+                    "role": "system",
+                    "content": format!("World Info:\n{}", world_after.trim())
+                }));
+                world_after_handled = true;
             }
             continue;
         }
@@ -875,13 +1031,19 @@ pub fn assemble_prompt_with_modules(
             &personality,
             &scenario,
             &mes_example,
-            &static_world,
-            &dynamic_world,
+            &world_before,
+            &world_after,
+            &em_top_text,
+            &em_bottom_text,
+            &legacy_world,
             is_tail,
         );
         let Some((role, mut content)) = resolved else {
             continue;
         };
+        if layer.id == "world_info_after" {
+            world_after_handled = true;
+        }
         let placement = match role.as_str() {
             "user" => Some(PLACEMENT_USER_INPUT),
             "assistant" => Some(PLACEMENT_AI_OUTPUT),
@@ -894,14 +1056,78 @@ pub fn assemble_prompt_with_modules(
         if content.trim().is_empty() {
             continue;
         }
+        if is_absolute {
+            depth_injections.push((
+                layer.injection_depth.unwrap_or(0).max(0) as usize,
+                role,
+                content,
+            ));
+            continue;
+        }
         if is_tail {
             tail_messages.push(json!({ "role": role, "content": content }));
         } else {
             push_prefix_message(&mut prefix_messages, &role, &content);
         }
     }
+    if !world_after_handled && !world_after.trim().is_empty() {
+        push_prefix_message(
+            &mut prefix_messages,
+            "system",
+            &format!("World Info:\n{}", world_after.trim()),
+        );
+    }
+    if !legacy_handled && !legacy_blocks.is_empty() {
+        for (role, content) in &legacy_blocks {
+            if !content.trim().is_empty() {
+                tail_messages.push(json!({ "role": role, "content": content }));
+            }
+        }
+    }
 
-    let mut history_messages: Vec<Value> = Vec::new();
+    if modules.author_note.enabled {
+        let base_content = full_ctx.render(modules.author_note.content.trim());
+        let mut pieces: Vec<&str> = Vec::new();
+        if !an_top_text.trim().is_empty() {
+            pieces.push(an_top_text.trim());
+        }
+        let base_trimmed = base_content.trim();
+        if !base_trimmed.is_empty() {
+            pieces.push(base_trimmed);
+        }
+        if !an_bottom_text.trim().is_empty() {
+            pieces.push(an_bottom_text.trim());
+        }
+        let mut content = pieces.join("\n");
+        let role = normalize_role(&modules.author_note.role);
+        let placement = match role {
+            "user" => Some(PLACEMENT_USER_INPUT),
+            "assistant" => Some(PLACEMENT_AI_OUTPUT),
+            _ => None,
+        };
+        if let Some(placement) = placement {
+            content = regex_scripts::apply_prompt_scripts(scripts, &content, placement, None);
+        }
+        if !content.trim().is_empty() {
+            depth_injections.push((
+                modules.author_note.depth.max(0) as usize,
+                role.to_string(),
+                content,
+            ));
+        }
+    }
+    if modules.summary.enabled {
+        let summary = full_ctx.render(modules.summary_text.trim());
+        if !summary.trim().is_empty() {
+            depth_injections.push((
+                modules.summary.depth.max(0) as usize,
+                "system".to_string(),
+                format!("Chat Summary:\n{}", summary.trim()),
+            ));
+        }
+    }
+
+    let mut chat_messages: Vec<Value> = Vec::new();
     for message in history {
         let content = message.mes.as_str();
         let has_images = message.is_user && !image_attachment_urls(&message.extra).is_empty();
@@ -920,39 +1146,24 @@ pub fn assemble_prompt_with_modules(
         } else {
             json!(content)
         };
-        history_messages.push(json!({ "role": role, "content": content_value }));
+        chat_messages.push(json!({ "role": role, "content": content_value }));
     }
-    if modules.author_note.enabled {
-        let content = full_ctx.render(modules.author_note.content.trim());
-        let mut content = content.trim().to_string();
-        let role = normalize_role(&modules.author_note.role);
-        let placement = match role {
-            "user" => Some(PLACEMENT_USER_INPUT),
-            "assistant" => Some(PLACEMENT_AI_OUTPUT),
-            _ => None,
-        };
-        if let Some(placement) = placement {
-            content = regex_scripts::apply_prompt_scripts(scripts, &content, placement, None);
-        }
-        if !content.trim().is_empty() {
-            insert_at_depth(
-                &mut history_messages,
-                modules.author_note.depth as usize,
-                role,
-                &content,
-            );
-        }
+    // Depth injections are positioned relative to the chat messages (depth 0
+    // after the latest chat message, depth 1 before it, etc.), independent of
+    // other injected layers.
+    let chat_len = chat_messages.len();
+    let mut slots: Vec<Vec<(String, String)>> = vec![Vec::new(); chat_len + 1];
+    for (depth, role, content) in &depth_injections {
+        let index = chat_len.saturating_sub(*depth);
+        slots[index].push((role.clone(), content.clone()));
     }
-    if modules.summary.enabled {
-        let summary = full_ctx.render(modules.summary_text.trim());
-        if !summary.trim().is_empty() {
-            let content = format!("Chat Summary:\n{}", summary.trim());
-            insert_at_depth(
-                &mut history_messages,
-                modules.summary.depth as usize,
-                "system",
-                &content,
-            );
+    let mut history_messages: Vec<Value> = Vec::new();
+    for (index, slot) in slots.into_iter().enumerate() {
+        for (role, content) in slot {
+            history_messages.push(json!({ "role": role, "content": content }));
+        }
+        if index < chat_len {
+            history_messages.push(chat_messages[index].clone());
         }
     }
     let history_len = history_messages.len();
@@ -1009,6 +1220,15 @@ mod tests {
             extensions: None,
             character_book: None,
             json_data: None,
+            spec: "chara_card_v2".to_string(),
+            spec_version: "2.0".to_string(),
+            nickname: String::new(),
+            creator_notes_multilingual: HashMap::new(),
+            source: Vec::new(),
+            group_only_greetings: Vec::new(),
+            assets: Vec::new(),
+            creation_date: None,
+            modification_date: None,
         }
     }
 
@@ -1252,6 +1472,8 @@ mod tests {
                     enabled: true,
                     role: "system".to_string(),
                     content: Some("Custom: {{description}}".to_string()),
+                    injection_position: None,
+                    injection_depth: None,
                     section: "prefix".to_string(),
                 },
                 PromptLayer {
@@ -1259,6 +1481,8 @@ mod tests {
                     enabled: true,
                     role: "user".to_string(),
                     content: Some("Tail sees {{lastMessage}}".to_string()),
+                    injection_position: None,
+                    injection_depth: None,
                     section: "tail".to_string(),
                 },
             ]),
@@ -1348,6 +1572,8 @@ mod tests {
                     enabled: true,
                     role: "system".to_string(),
                     content: Some("Main prompt".to_string()),
+                    injection_position: None,
+                    injection_depth: None,
                     section: "prefix".to_string(),
                 },
                 PromptLayer {
@@ -1355,6 +1581,8 @@ mod tests {
                     enabled: true,
                     role: "system".to_string(),
                     content: None,
+                    injection_position: None,
+                    injection_depth: None,
                     section: "prefix".to_string(),
                 },
                 PromptLayer {
@@ -1362,6 +1590,8 @@ mod tests {
                     enabled: true,
                     role: "user".to_string(),
                     content: Some("TAILWORD".to_string()),
+                    injection_position: None,
+                    injection_depth: None,
                     section: "tail".to_string(),
                 },
             ]),
@@ -1640,4 +1870,115 @@ mod tests {
         assert_eq!(layers[1].role, "user");
     }
 
+
+    #[test]
+    fn world_info_explicit_positions_depth_em_an_and_absolute_layers_apply() {
+        let mut character = character();
+        character.mes_example = "EXAMPLE_DIALOGUE".to_string();
+        let world_books = books(json!({
+            "0": { "uid": 0, "comment": "before", "key": [], "constant": true, "position": 0, "content": "BEFORE_LORE" },
+            "1": { "uid": 1, "comment": "after", "key": [], "constant": true, "position": 1, "content": "AFTER_LORE" },
+            "2": { "uid": 2, "comment": "an_top", "key": [], "constant": true, "position": 2, "content": "AN_TOP" },
+            "3": { "uid": 3, "comment": "em_top", "key": [], "constant": true, "position": 5, "content": "EM_TOP" },
+            "4": { "uid": 4, "comment": "em_bottom", "key": [], "constant": true, "position": 6, "content": "EM_BOTTOM" },
+            "5": { "uid": 5, "comment": "depth", "key": [], "constant": true, "position": 4, "depth": 1, "role": "user", "content": "DEPTH_LORE" },
+            "6": { "uid": 6, "comment": "legacy", "key": ["trigger"], "constant": false, "content": "LEGACY_TAIL" }
+        }));
+        let settings = WorldInfoSettings {
+            activation: "keyword".to_string(),
+            ..Default::default()
+        };
+        let layers = default_layers();
+        let mut custom_layers = layers.clone();
+        custom_layers.push(PromptLayer {
+            id: "custom_absolute".to_string(),
+            enabled: true,
+            role: "assistant".to_string(),
+            content: Some("ABS_LAYER {{user}}".to_string()),
+            section: "prefix".to_string(),
+            injection_position: Some(1),
+            injection_depth: Some(0),
+        });
+        let preset = PromptPreset {
+            name: "positions".to_string(),
+            layers: Some(custom_layers),
+            disabled_layers: Vec::new(),
+            post_history_instructions: None,
+            regex_scripts: Vec::new(),
+        };
+        let modules = PromptModules {
+            author_note: AuthorNoteSettings {
+                enabled: true,
+                content: "NOTE".to_string(),
+                role: "system".to_string(),
+                depth: 0,
+            },
+            ..PromptModules::default()
+        };
+        let history = vec![
+            chat_message("User", true, "trigger first"),
+            chat_message("Seraphina", false, "second"),
+        ];
+        let assembly = assemble_prompt_with_modules(
+            &character,
+            "人设",
+            "User",
+            "",
+            &history,
+            &world_books,
+            &settings,
+            Some(&preset),
+            &modules,
+        );
+        let contents: Vec<String> = assembly
+            .messages
+            .iter()
+            .map(|message| {
+                message
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect();
+        let system = contents.first().cloned().unwrap_or_default();
+        assert!(system.contains("BEFORE_LORE"));
+        assert!(system.contains("AFTER_LORE"));
+        assert!(system.find("BEFORE_LORE") < system.find("Description:"));
+        assert!(system.find("Description:") < system.find("AFTER_LORE"));
+        assert!(system.find("EM_TOP") < system.find("EXAMPLE_DIALOGUE"));
+        assert!(system.find("EXAMPLE_DIALOGUE") < system.find("EM_BOTTOM"));
+        let depth_index = contents
+            .iter()
+            .position(|text| text.contains("DEPTH_LORE"))
+            .expect("depth lore message");
+        assert_eq!(assembly.messages[depth_index]["role"], "user");
+        let first_chat = contents
+            .iter()
+            .position(|text| text.starts_with("trigger first"))
+            .expect("first chat");
+        let second_chat = contents
+            .iter()
+            .position(|text| text == "second")
+            .expect("second chat");
+        assert!(first_chat < depth_index && depth_index < second_chat);
+        let legacy_tail = contents
+            .iter()
+            .position(|text| text.contains("LEGACY_TAIL"))
+            .expect("legacy tail");
+        assert!(legacy_tail > second_chat);
+        let note = contents
+            .iter()
+            .position(|text| text.contains("NOTE"))
+            .expect("author note");
+        let note_text = &contents[note];
+        assert!(note_text.contains("AN_TOP"));
+        assert!(note_text.find("AN_TOP") < note_text.find("NOTE"));
+        let abs = contents
+            .iter()
+            .position(|text| text == "ABS_LAYER User")
+            .expect("absolute layer");
+        assert!(abs > second_chat);
+        assert_eq!(assembly.messages[abs]["role"], "assistant");
+    }
 }

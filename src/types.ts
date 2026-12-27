@@ -1,3 +1,10 @@
+export interface CharacterAsset {
+  type: string;
+  uri: string;
+  name: string;
+  ext: string;
+}
+
 export interface CharacterItem {
   shallow: boolean;
   name: string;
@@ -19,6 +26,15 @@ export interface CharacterItem {
   fav?: boolean;
   talkativeness?: number;
   create_date?: string;
+  spec?: string;
+  spec_version?: string;
+  nickname?: string;
+  creator_notes_multilingual?: Record<string, string>;
+  source?: string[];
+  group_only_greetings?: string[];
+  assets?: CharacterAsset[];
+  creation_date?: number | null;
+  modification_date?: number | null;
   /** Present only on virtual group-chat targets constructed in the UI. */
   group_id?: string;
   group_members?: number;
@@ -37,6 +53,12 @@ export interface CharacterFields {
   tags: string[];
   alternate_greetings?: string[];
   fav?: boolean;
+  nickname?: string;
+  creator_notes_multilingual?: Record<string, string>;
+  source?: string[];
+  group_only_greetings?: string[];
+  assets?: CharacterAsset[];
+  spec?: string;
 }
 
 export type MessageVisibility = "visible" | "hidden" | "prompt_only";
@@ -174,6 +196,8 @@ export interface PromptLayer {
   role: string;
   content: string | null;
   section: string;
+  injection_position?: number | null;
+  injection_depth?: number | null;
 }
 
 export interface PromptPreset {
@@ -244,7 +268,7 @@ export interface GroupMember {
   muted: boolean;
 }
 
-export type GroupSpeakerMode = "manual" | "round_robin" | "random";
+export type GroupSpeakerMode = "natural" | "manual" | "round_robin" | "random";
 
 export interface GroupInfo {
   id: string;
@@ -254,6 +278,17 @@ export interface GroupInfo {
   greeting: string;
   active_speaker?: string | null;
   created_at: number;
+  activation_strategy: number;
+  generation_mode: number;
+  disabled_members: string[];
+  chat_id: string;
+  chats: string[];
+  allow_self_responses: boolean;
+  auto_mode_delay: number;
+  generation_mode_join_prefix: string;
+  generation_mode_join_suffix: string;
+  avatar_url: string;
+  fav: boolean;
 }
 
 export interface ChatBindingsView {
@@ -470,6 +505,7 @@ export interface WorldEntryItem {
   role: string;
   ignore_budget: boolean;
   use_probability: boolean;
+  position_explicit?: boolean;
 }
 
 export interface WorldEntryPatch {
@@ -512,10 +548,13 @@ export interface PromptActivatedEntry {
   content: string;
   keys: string[];
   order: number;
+  position: number;
+  depth: number;
   role: string;
   reason: string;
   recursion_depth: number;
   probability: number;
+  legacy_tail?: boolean;
 }
 
 export interface PromptInactiveEntry {

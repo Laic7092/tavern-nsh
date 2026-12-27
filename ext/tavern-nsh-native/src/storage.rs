@@ -9,7 +9,7 @@ use crate::config::{
     ensure_connection_profiles, ensure_personas, normalize_api_format, normalize_cache_ttl,
     normalize_provider, profile_secret_key, provider_secret_key,
 };
-use crate::model::CharacterDto;
+use crate::model::{CharacterAsset, CharacterDto};
 use crate::png_card::{embed_card_in_png, extract_card_from_png};
 use crate::world_info::world_book_path;
 
@@ -207,6 +207,98 @@ fn card_string_list(card: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn card_i64(card: &Value, key: &str) -> Option<i64> {
+    let value = card_data(card)
+        .get(key)
+        .or_else(|| card_root(card).get(key))?;
+    match value {
+        Value::Number(number) => number.as_i64().or_else(|| number.as_f64().map(|v| v as i64)),
+        Value::String(text) => text.trim().parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+fn card_string_map(card: &Value, key: &str) -> std::collections::HashMap<String, String> {
+    card_data(card)
+        .get(key)
+        .or_else(|| card_root(card).get(key))
+        .and_then(Value::as_object)
+        .map(|object| {
+            object
+                .iter()
+                .filter_map(|(locale, value)| {
+                    value.as_str().map(|text| (locale.clone(), text.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn card_assets(card: &Value) -> Vec<CharacterAsset> {
+    card_data(card)
+        .get("assets")
+        .or_else(|| card_root(card).get("assets"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let object = item.as_object()?;
+                    let asset_type = object
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let uri = object
+                        .get("uri")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if asset_type.is_empty() || uri.is_empty() {
+                        return None;
+                    }
+                    Some(CharacterAsset {
+                        asset_type,
+                        uri,
+                        name: object
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        ext: object
+                            .get("ext")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn is_v3_card(card: &Value) -> bool {
+    let spec = card_root(card)
+        .get("spec")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if spec == "chara_card_v3" {
+        return true;
+    }
+    let version = card_root(card)
+        .get("spec_version")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    version.starts_with('3')
+        || card_data(card)
+            .get("spec")
+            .and_then(Value::as_str)
+            .is_some_and(|value| value == "chara_card_v3")
+}
+
 pub fn card_to_dto(card: &Value, avatar: String, shallow: bool) -> CharacterDto {
     let extensions = card_data(card)
         .get("extensions")
@@ -232,8 +324,31 @@ pub fn card_to_dto(card: &Value, avatar: String, shallow: bool) -> CharacterDto 
         .unwrap_or(false);
     let create_date = card_data(card)
         .get("create_date")
+        .or_else(|| card_root(card).get("create_date"))
+        .and_then(|value| match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(number) => Some(number.to_string()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let creator_notes_multilingual = card_string_map(card, "creator_notes_multilingual");
+    let mut creator_notes = card_string(card, "creator_notes");
+    if creator_notes.trim().is_empty() && !creator_notes_multilingual.is_empty() {
+        creator_notes = creator_notes_multilingual
+            .get("zh")
+            .or_else(|| creator_notes_multilingual.get("en"))
+            .or_else(|| creator_notes_multilingual.values().next())
+            .cloned()
+            .unwrap_or_default();
+    }
+    let spec = card_root(card)
+        .get("spec")
         .and_then(Value::as_str)
-        .or_else(|| card_root(card).get("create_date").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
+    let spec_version = card_root(card)
+        .get("spec_version")
+        .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
     CharacterDto {
@@ -247,7 +362,7 @@ pub fn card_to_dto(card: &Value, avatar: String, shallow: bool) -> CharacterDto 
         avatar,
         chat: String::new(),
         creator: card_string(card, "creator"),
-        creator_notes: card_string(card, "creator_notes"),
+        creator_notes,
         character_version: card_string(card, "character_version"),
         tags: card_string_list(card, "tags"),
         create_date,
@@ -263,6 +378,16 @@ pub fn card_to_dto(card: &Value, avatar: String, shallow: bool) -> CharacterDto 
         extensions,
         character_book,
         json_data: None,
+        spec,
+        spec_version,
+        nickname: card_string(card, "nickname"),
+        creator_notes_multilingual,
+        source: card_string_list(card, "source"),
+        group_only_greetings: card_string_list(card, "group_only_greetings"),
+        assets: card_assets(card),
+        creation_date: card_i64(card, "creation_date")
+            .or_else(|| card_i64(card, "create_date")),
+        modification_date: card_i64(card, "modification_date"),
     }
 }
 
@@ -278,6 +403,26 @@ fn normalize_card(mut card: Value) -> Result<Value, String> {
         object.insert("spec".to_string(), json!("chara_card_v2"));
         object.insert("spec_version".to_string(), json!("2.0"));
         object.insert("data".to_string(), Value::Object(data));
+    }
+    let is_v3 = object
+        .get("spec")
+        .and_then(Value::as_str)
+        .is_some_and(|value| value == "chara_card_v3")
+        || object
+            .get("spec_version")
+            .and_then(Value::as_str)
+            .is_some_and(|value| value.trim().starts_with('3'));
+    if is_v3 {
+        object
+            .entry("spec".to_string())
+            .or_insert_with(|| json!("chara_card_v3"));
+        if !object.contains_key("spec_version") {
+            object.insert("spec_version".to_string(), json!("3.0"));
+        }
+        if let Some(data) = object.get_mut("data").and_then(Value::as_object_mut) {
+            data.entry("group_only_greetings".to_string())
+                .or_insert_with(|| json!([]));
+        }
     }
     let name = card_string(&card, "name").trim().to_string();
     if name.is_empty() {
@@ -369,8 +514,41 @@ pub fn card_from_fields(fields: &Value, base: Option<&Value>) -> Result<Value, S
         .as_object()
         .ok_or_else(|| "角色字段需要是对象".to_string())?;
     let base_object = base.and_then(Value::as_object);
-    let extensions = base_object
-        .and_then(|object| object.get("extensions"))
+    let base_data = base_object
+        .and_then(|object| object.get("data"))
+        .and_then(Value::as_object);
+    let base_value = |key: &str| -> Option<&Value> {
+        base_data
+            .and_then(|object| object.get(key))
+            .or_else(|| base_object.and_then(|object| object.get(key)))
+    };
+    let base_string = |key: &str| -> String {
+        base_value(key)
+            .and_then(|value| match value {
+                Value::String(text) => Some(text.clone()),
+                Value::Number(number) => Some(number.to_string()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    let base_string_list = |key: &str| -> Vec<String> {
+        base_value(key)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let base_object_value = |key: &str| -> Option<Value> {
+        base_value(key)
+            .filter(|value| value.is_object())
+            .cloned()
+    };
+    let extensions = base_value("extensions")
         .filter(|value| value.is_object())
         .cloned()
         .unwrap_or_else(|| json!({}));
@@ -412,9 +590,7 @@ pub fn card_from_fields(fields: &Value, base: Option<&Value>) -> Result<Value, S
     let alternate_greetings = if fields.contains_key("alternate_greetings") {
         fields_string_list(fields, "alternate_greetings")
     } else {
-        base_object
-            .map(|object| fields_string_list(object, "alternate_greetings"))
-            .unwrap_or_default()
+        base_string_list("alternate_greetings")
     };
     data.insert(
         "alternate_greetings".to_string(),
@@ -427,17 +603,13 @@ pub fn card_from_fields(fields: &Value, base: Option<&Value>) -> Result<Value, S
     data.insert(
         "creator".to_string(),
         json!(
-            base_object
-                .map(|object| fields_string(object, "creator"))
-                .unwrap_or_default()
+            base_string("creator")
         ),
     );
     data.insert(
         "character_version".to_string(),
         json!(
-            base_object
-                .map(|object| fields_string(object, "character_version"))
-                .unwrap_or_default()
+            base_string("character_version")
         ),
     );
     let mut extensions = extensions;
@@ -447,16 +619,121 @@ pub fn card_from_fields(fields: &Value, base: Option<&Value>) -> Result<Value, S
         object.insert("fav".to_string(), json!(fav));
     }
     data.insert("extensions".to_string(), extensions);
-    if let Some(book) = base_object
-        .and_then(|object| object.get("character_book"))
-        .filter(|value| !value.is_null())
-    {
+    if let Some(book) = base_value("character_book").filter(|value| !value.is_null()) {
         data.insert("character_book".to_string(), book.clone());
     }
+
+    let fields_has = |key: &str| fields.contains_key(key);
+    let fields_non_empty_list = |key: &str| {
+        fields
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+    };
+    let fields_non_empty_string = |key: &str| {
+        fields
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    let fields_non_empty_object = |key: &str| {
+        fields
+            .get(key)
+            .and_then(Value::as_object)
+            .is_some_and(|object| !object.is_empty())
+    };
+    let base_is_v3 = base.is_some_and(is_v3_card)
+        || base_object
+            .and_then(|object| object.get("spec"))
+            .and_then(Value::as_str)
+            .is_some_and(|value| value == "chara_card_v3")
+        || base_object
+            .and_then(|object| object.get("spec_version"))
+            .and_then(Value::as_str)
+            .is_some_and(|value| value.trim().starts_with('3'));
+    let fields_spec_v3 = fields
+        .get("spec")
+        .and_then(Value::as_str)
+        .is_some_and(|value| value == "chara_card_v3");
+    let fields_have_v3 = fields_non_empty_string("nickname")
+        || fields_non_empty_list("group_only_greetings")
+        || fields_non_empty_object("creator_notes_multilingual")
+        || fields_non_empty_list("source")
+        || fields_non_empty_list("assets");
+    let is_v3 = base_is_v3 || fields_spec_v3 || fields_have_v3;
+
+    if is_v3 {
+        let nickname = if fields_has("nickname") {
+            fields_string(fields, "nickname")
+        } else {
+            base_string("nickname")
+        };
+        data.insert("nickname".to_string(), json!(nickname));
+        let multilingual = if fields_has("creator_notes_multilingual") {
+            fields
+                .get("creator_notes_multilingual")
+                .filter(|value| value.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({}))
+        } else {
+            base_object_value("creator_notes_multilingual").unwrap_or_else(|| json!({}))
+        };
+        data.insert("creator_notes_multilingual".to_string(), multilingual);
+        let source = if fields_has("source") {
+            fields_string_list(fields, "source")
+        } else {
+            base_string_list("source")
+        };
+        data.insert("source".to_string(), json!(source));
+        let group_only = if fields_has("group_only_greetings") {
+            fields_string_list(fields, "group_only_greetings")
+        } else {
+            base_string_list("group_only_greetings")
+        };
+        data.insert("group_only_greetings".to_string(), json!(group_only));
+        let assets = if fields_has("assets") {
+            fields
+                .get("assets")
+                .filter(|value| value.is_array())
+                .cloned()
+                .unwrap_or_else(|| json!([]))
+        } else {
+            base_value("assets")
+                .filter(|value| value.is_array())
+                .cloned()
+                .unwrap_or_else(|| json!([]))
+        };
+        data.insert("assets".to_string(), assets);
+        let now = now_millis() as i64;
+        let creation = base_value("creation_date")
+            .and_then(|value| match value {
+                Value::Number(number) => number.as_i64(),
+                Value::String(text) => text.trim().parse::<i64>().ok(),
+                _ => None,
+            })
+            .or_else(|| {
+                base_object.and_then(|object| object.get("creation_date")).and_then(|value| match value {
+                    Value::Number(number) => number.as_i64(),
+                    Value::String(text) => text.trim().parse::<i64>().ok(),
+                    _ => None,
+                })
+            })
+            .or_else(|| {
+                base_value("create_date").and_then(|value| match value {
+                    Value::Number(number) => number.as_i64(),
+                    Value::String(text) => text.trim().parse::<i64>().ok(),
+                    _ => None,
+                })
+            })
+            .unwrap_or(now);
+        data.insert("creation_date".to_string(), json!(creation));
+        data.insert("modification_date".to_string(), json!(now));
+    }
+
     Ok(json!({
         "name": name,
-        "spec": "chara_card_v2",
-        "spec_version": "2.0",
+        "spec": if is_v3 { "chara_card_v3" } else { "chara_card_v2" },
+        "spec_version": if is_v3 { "3.0" } else { "2.0" },
         "data": Value::Object(data),
     }))
 }
@@ -813,6 +1090,15 @@ impl AppState {
             for (key, value) in incoming_data {
                 existing_data.insert(key.clone(), value.clone());
             }
+            if let Some(existing_root) = merged.as_object_mut()
+                && let Some(incoming_root) = incoming.as_object()
+            {
+                for key in ["spec", "spec_version"] {
+                    if let Some(value) = incoming_root.get(key) {
+                        existing_root.insert(key.to_string(), value.clone());
+                    }
+                }
+            }
         } else {
             merged = incoming;
         }
@@ -1127,5 +1413,91 @@ impl AppState {
         tokio::fs::remove_file(path)
             .await
             .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn v3_fields_assets_and_multilingual_notes_roundtrip() {
+        let base = json!({
+            "name": "甲",
+            "avatar": "a.png",
+            "description": "旧简介",
+            "personality": "",
+            "scenario": "",
+            "first_mes": "",
+            "mes_example": "",
+            "creator_notes": "",
+            "character_version": "1.0",
+            "tags": [],
+            "system_prompt": "",
+            "post_history_instructions": "",
+            "alternate_greetings": [],
+            "character_book": null,
+            "extensions": {},
+            "spec": "chara_card_v3",
+            "spec_version": "3.0",
+            "nickname": "小甲",
+            "creator_notes_multilingual": { "zh": "中文备注" },
+            "source": ["https://example.com/card"],
+            "group_only_greetings": ["群聊你好"],
+            "assets": [{ "type": "icon", "uri": "embeded://icon.png", "name": "main", "ext": "png" }],
+            "creation_date": 1700000000000_i64,
+            "modification_date": 1700000001000_i64
+        });
+        let fields = json!({
+            "name": "甲",
+            "description": "新简介",
+            "personality": "",
+            "scenario": "",
+            "first_mes": "",
+            "mes_example": "",
+            "system_prompt": "",
+            "post_history_instructions": "",
+            "creator_notes": "中文备注",
+            "tags": [],
+            "alternate_greetings": [],
+            "fav": false
+        });
+        let card = card_from_fields(&fields, Some(&base)).expect("build v3 card");
+        assert_eq!(card["spec"], "chara_card_v3");
+        assert_eq!(card["spec_version"], "3.0");
+        assert_eq!(card["data"]["nickname"], "小甲");
+        assert_eq!(card["data"]["group_only_greetings"], json!(["群聊你好"]));
+        assert_eq!(card["data"]["creator_notes_multilingual"]["zh"], "中文备注");
+        assert_eq!(card["data"]["source"][0], "https://example.com/card");
+        assert_eq!(card["data"]["assets"][0]["uri"], "embeded://icon.png");
+        assert_eq!(card["data"]["creation_date"], 1700000000000_i64);
+        assert_eq!(card["data"]["description"], "新简介");
+
+        let dto = card_to_dto(&card, "a.png".to_string(), false);
+        assert_eq!(dto.spec, "chara_card_v3");
+        assert_eq!(dto.nickname, "小甲");
+        assert_eq!(dto.group_only_greetings, vec!["群聊你好".to_string()]);
+        assert_eq!(dto.assets.len(), 1);
+        assert_eq!(dto.assets[0].asset_type, "icon");
+        assert_eq!(dto.creator_notes_multilingual.get("zh").map(String::as_str), Some("中文备注"));
+
+        let new_card = card_from_fields(&fields, None).expect("build v2 card");
+        assert_eq!(new_card["spec"], "chara_card_v2");
+        assert!(new_card["data"].get("assets").is_none());
+
+        let new_v3 = card_from_fields(
+            &json!({
+                "name": "乙",
+                "nickname": "小乙",
+                "group_only_greetings": ["群聊乙"],
+                "description": "简介"
+            }),
+            None,
+        )
+        .expect("new v3 card");
+        assert_eq!(new_v3["spec"], "chara_card_v3");
+        assert_eq!(new_v3["data"]["nickname"], "小乙");
+        assert!(new_v3["data"]["creation_date"].as_i64().unwrap_or(0) > 0);
     }
 }

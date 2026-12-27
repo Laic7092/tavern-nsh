@@ -13,7 +13,7 @@ import {
 } from "../store";
 import type { CharacterItem, GroupInfo, GroupSpeakerMode } from "../types";
 import { speakerModeLabel } from "../groupPresentation";
-import { ActionButton, ChoiceGroup, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, ChoiceGroup, confirmDelete, Field, FormRow, MoreMenu, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { toastSignal } from "../toast";
 
@@ -38,6 +38,11 @@ export function GroupPage() {
   const activeSpeaker = signal("");
   const memberIds = signal<string[]>([]);
   const mutedIds = signal<string[]>([]);
+  const generationMode = signal(0);
+  const allowSelfResponses = signal(false);
+  const autoModeDelay = signal("5");
+  const joinPrefix = signal("");
+  const joinSuffix = signal("");
 
   toastSignal(() => groupError(), () => groupError.set(""), {
     tone: "error",
@@ -58,6 +63,11 @@ export function GroupPage() {
     activeSpeaker.set("");
     memberIds.set([]);
     mutedIds.set([]);
+    generationMode.set(0);
+    allowSelfResponses.set(false);
+    autoModeDelay.set("5");
+    joinPrefix.set("");
+    joinSuffix.set("");
   }
 
   function beginEdit(group: GroupInfo) {
@@ -70,6 +80,11 @@ export function GroupPage() {
     mutedIds.set(
       group.members.filter((member) => member.muted).map((member) => member.character),
     );
+    generationMode.set(group.generation_mode ?? 0);
+    allowSelfResponses.set(group.allow_self_responses ?? false);
+    autoModeDelay.set(String(group.auto_mode_delay ?? 5));
+    joinPrefix.set(group.generation_mode_join_prefix ?? "");
+    joinSuffix.set(group.generation_mode_join_suffix ?? "");
   }
 
   function toggleMember(id: string) {
@@ -117,6 +132,20 @@ export function GroupPage() {
       greeting: greeting(),
       speaker_mode: speakerMode(),
       active_speaker: activeSpeaker() || null,
+      generation_mode: generationMode(),
+      disabled_members: ids.filter((id) => mutedIds().includes(id)),
+      allow_self_responses: allowSelfResponses(),
+      auto_mode_delay: Math.max(
+        1,
+        Number.parseInt(autoModeDelay() || "5", 10) || 5,
+      ),
+      generation_mode_join_prefix: joinPrefix(),
+      generation_mode_join_suffix: joinSuffix(),
+      chat_id: existing?.chat_id ?? "",
+      chats: [...(existing?.chats ?? [])],
+      avatar_url: existing?.avatar_url ?? "",
+      fav: existing?.fav ?? false,
+      activation_strategy: existing?.activation_strategy ?? 2,
       members: ids.map((id) => ({
         character: id,
         name:
@@ -262,6 +291,11 @@ export function GroupPage() {
               <ChoiceGroup
                 accessibilityLabel="群聊发言模式"
                 items={[
+                  {
+                    value: "natural",
+                    label: "自然触发",
+                    testID: "group-mode-natural",
+                  },
                   { value: "manual", label: "手动指定", testID: "group-mode-manual" },
                   {
                     value: "round_robin",
@@ -273,6 +307,66 @@ export function GroupPage() {
                 value={speakerMode()}
                 onChange={(value) => speakerMode.set(value as GroupSpeakerMode)}
               />
+            </View>
+
+            <View class="gap-2 rounded-xl border border-border bg-background p-3">
+              <Text class="text-xs font-medium text-muted-foreground">
+                提示词拼接（Generation Mode）
+              </Text>
+              <ChoiceGroup
+                accessibilityLabel="群聊提示词拼接模式"
+                items={[
+                  {
+                    value: 0,
+                    label: "仅当前角色卡 (SWAP)",
+                    testID: "group-generation-mode-0",
+                  },
+                  {
+                    value: 1,
+                    label: "合并启用成员 (APPEND)",
+                    testID: "group-generation-mode-1",
+                  },
+                  {
+                    value: 2,
+                    label: "合并全部成员 (APPEND_DISABLED)",
+                    testID: "group-generation-mode-2",
+                  },
+                ]}
+                value={generationMode()}
+                onChange={(value) => generationMode.set(value as number)}
+              />
+              <SwitchControl
+                testID="group-allow-self"
+                checked={allowSelfResponses()}
+                label="允许连续自我回复"
+                onChange={(checked) => allowSelfResponses.set(checked)}
+              />
+              <FormRow gap="md">
+                <View class="flex-1">
+                  <Field
+                    label="自动模式间隔（秒）"
+                    testID="group-auto-delay"
+                    value={autoModeDelay()}
+                    onChange={(value) => autoModeDelay.set(value)}
+                  />
+                </View>
+                <View class="flex-1">
+                  <Field
+                    label="拼接前缀（支持 <FIELDNAME>）"
+                    testID="group-join-prefix"
+                    value={joinPrefix()}
+                    onChange={(value) => joinPrefix.set(value)}
+                  />
+                </View>
+                <View class="flex-1">
+                  <Field
+                    label="拼接后缀（支持 <FIELDNAME>）"
+                    testID="group-join-suffix"
+                    value={joinSuffix()}
+                    onChange={(value) => joinSuffix.set(value)}
+                  />
+                </View>
+              </FormRow>
             </View>
 
             <View class="gap-2">

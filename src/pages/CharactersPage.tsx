@@ -118,6 +118,17 @@ function Detail(props: {
                     ? ` · v${props.character.character_version}`
                     : ""}
                 </Text>
+                {props.character.nickname?.trim() ? (
+                  <Text
+                    testID="character-detail-nickname"
+                    class="text-xs text-muted-foreground"
+                  >
+                    昵称：{props.character.nickname}
+                    {props.character.spec_version
+                      ? ` · 角色卡 V${props.character.spec_version.split(".")[0]}`
+                      : ""}
+                  </Text>
+                ) : null}
               </View>
             </View>
             <View class="flex-row flex-wrap items-center gap-2">
@@ -145,6 +156,35 @@ function Detail(props: {
 
           {props.character.tags.length > 0 ? (
             <TagList tags={props.character.tags} />
+          ) : null}
+
+          {props.character.assets && props.character.assets.length > 0 ? (
+            <CollapsibleCard
+              title={`角色卡资产（${props.character.assets.length}）`}
+              toggleTestID="toggle-character-assets"
+            >
+              <View testID="character-card-assets" class="gap-2">
+                <Each
+                  of={props.character.assets}
+                  key={(asset) => `${asset.type}-${asset.name}-${asset.uri}`}
+                >
+                  {(asset, index) => (
+                    <View class="gap-1 rounded-xl border border-border bg-background p-3">
+                      <Text class="text-xs font-medium text-card-foreground">
+                        {asset().type} · {asset().name || `asset-${index() + 1}`} ·{" "}
+                        {asset().ext || "bin"}
+                      </Text>
+                      <Text
+                        class="text-xs text-muted-foreground"
+                        style={{ numberOfLines: 2 }}
+                      >
+                        {asset().uri}
+                      </Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </CollapsibleCard>
           ) : null}
 
           <View class="gap-3 border-t border-border pt-4">
@@ -261,6 +301,37 @@ function Detail(props: {
               </Each>
             </View>
           ) : null}
+          {props.character.group_only_greetings &&
+          props.character.group_only_greetings.length > 0 ? (
+            <View class="gap-3 rounded-2xl border border-border bg-card p-5">
+              <Text class="text-sm font-semibold text-card-foreground">
+                群聊专用开场白
+              </Text>
+              <Each
+                of={props.character.group_only_greetings}
+                key="index"
+              >
+                {(greeting, index) => (
+                  <View
+                    testID={`group-only-greeting-${index()}`}
+                    class="rounded-xl border border-border bg-background p-3"
+                  >
+                    <Text class="text-xs font-medium text-muted-foreground">
+                      群聊开场白 {index() + 1}
+                    </Text>
+                    <TextView
+                      class="text-sm"
+                      markdown={characterMacroText(
+                        greeting(),
+                        props.character.nickname?.trim() || props.character.name,
+                      )}
+                      selectable
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+          ) : null}
           {hasText(props.character.mes_example) ? (
             <CharacterSection
               title="示例对话"
@@ -338,6 +409,8 @@ export function CharactersPage() {
   const systemPrompt = signal("");
   const postHistory = signal("");
   const creatorNotes = signal("");
+  const nickname = signal("");
+  const groupOnlyGreetings = signal<string[]>([]);
   const tags = signal("");
   const alternateGreetings = signal<string[]>([]);
   const tagFilter = signal("all");
@@ -439,6 +512,8 @@ export function CharactersPage() {
     systemPrompt.set("");
     postHistory.set("");
     creatorNotes.set("");
+    nickname.set("");
+    groupOnlyGreetings.set([]);
     tags.set("");
     alternateGreetings.set([]);
     editing.set(true);
@@ -461,6 +536,8 @@ export function CharactersPage() {
     systemPrompt.set(character.system_prompt);
     postHistory.set(character.post_history_instructions);
     creatorNotes.set(character.creator_notes);
+    nickname.set(character.nickname ?? "");
+    groupOnlyGreetings.set([...(character.group_only_greetings ?? [])]);
     tags.set((character.tags ?? []).join(", "));
     alternateGreetings.set([...(character.alternate_greetings ?? [])]);
     editing.set(true);
@@ -510,6 +587,10 @@ export function CharactersPage() {
       creator_notes: creatorNotes(),
       tags: parseTags(tags()),
       alternate_greetings: alternateGreetings()
+        .map((greeting) => greeting.trim())
+        .filter((greeting) => greeting.length > 0),
+      nickname: nickname().trim(),
+      group_only_greetings: groupOnlyGreetings()
         .map((greeting) => greeting.trim())
         .filter((greeting) => greeting.length > 0),
       fav: existing?.fav === true,
@@ -869,6 +950,13 @@ export function CharactersPage() {
                         </View>
                       </FormRow>
                       <Field
+                        label="昵称（可选，V3 宏 {{char}} 优先使用）"
+                        testID="character-edit-nickname"
+                        value={nickname()}
+                        placeholder="留空则使用名称"
+                        onChange={(value) => nickname.set(value)}
+                      />
+                      <Field
                         label="简介"
                         testID="character-edit-description"
                         value={description()}
@@ -959,6 +1047,62 @@ export function CharactersPage() {
                                   tone="ghost"
                                   onPress={() =>
                                     alternateGreetings.update((list) =>
+                                      list.filter(
+                                        (_, current) => current !== index(),
+                                      ),
+                                    )
+                                  }
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                      <View testID="character-group-greetings-editor" class="gap-2">
+                        <View class="flex-row items-center justify-between gap-2">
+                          <Text class="text-xs font-medium text-muted-foreground">
+                            群聊专用开场白（V3）
+                          </Text>
+                          <ActionButton
+                            testID="character-add-group-greeting"
+                            label="新增群聊开场白"
+                            tone="outline"
+                            onPress={() =>
+                              groupOnlyGreetings.update((list) => [...list, ""])
+                            }
+                          />
+                        </View>
+                        {groupOnlyGreetings().length === 0 ? (
+                          <Text class="text-xs text-muted-foreground">
+                            还没有群聊专用开场白
+                          </Text>
+                        ) : null}
+                        <Each of={groupOnlyGreetings()} key="index">
+                          {(greeting, index) => (
+                            <View
+                              testID={`character-group-greeting-row-${index()}`}
+                              class="gap-2 rounded-xl border border-border bg-background p-2.5"
+                            >
+                              <Field
+                                label={`群聊开场白 ${index() + 1}`}
+                                testID={`character-edit-group-greeting-${index()}`}
+                                value={greeting()}
+                                multiline
+                                onChange={(value) =>
+                                  groupOnlyGreetings.update((list) =>
+                                    list.map((item, current) =>
+                                      current === index() ? value : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <View class="flex-row justify-end">
+                                <ActionButton
+                                  testID={`character-remove-group-greeting-${index()}`}
+                                  label="删除这条"
+                                  tone="ghost"
+                                  onPress={() =>
+                                    groupOnlyGreetings.update((list) =>
                                       list.filter(
                                         (_, current) => current !== index(),
                                       ),

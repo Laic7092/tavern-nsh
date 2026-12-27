@@ -726,6 +726,10 @@ fn apply_message_speaker(message: &mut Value, speaker: Option<&SpeakerInfo>) {
     };
     if let Some(object) = message.as_object_mut() {
         object.insert("name".to_string(), json!(speaker.name));
+        object.insert(
+            "original_avatar".to_string(),
+            json!(groups::st_avatar_name(&speaker.id)),
+        );
         let extra = object.entry("extra").or_insert_with(|| json!({}));
         if !extra.is_object() {
             *extra = json!({});
@@ -2627,6 +2631,53 @@ impl Tavern {
         chat_meta::clear_variables(&kernel, &character, &file).await
     }
 
+    /// Applies a domain-owned variable operation to chat variables and returns
+    /// `{ chat, result }` where `result` carries value/exists/changed flags.
+    pub async fn apply_chat_variable_op(
+        character: String,
+        file: String,
+        op: String,
+        args_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        chat_meta::apply_variable_op(&kernel, &character, &file, &op, &args_json).await
+    }
+
+    /// Applies a domain-owned variable operation to global variables and
+    /// returns `{ config, result }`.
+    pub async fn apply_global_variable_op(
+        op: String,
+        args_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let mut config = kernel.read_config().await;
+        let variables_json =
+            serde_json::to_string(&config.global_variables).map_err(|error| error.to_string())?;
+        let result_json = slash::apply_variable_op(&op, &variables_json, &args_json)?;
+        let result: Value =
+            serde_json::from_str(&result_json).map_err(|error| error.to_string())?;
+        if result.get("changed").and_then(Value::as_bool).unwrap_or(false) {
+            let updated = result
+                .get("variables")
+                .and_then(Value::as_object)
+                .map(|object| {
+                    object
+                        .iter()
+                        .filter_map(|(key, value)| {
+                            value.as_str().map(|text| (key.clone(), text.to_string()))
+                        })
+                        .collect::<std::collections::BTreeMap<String, String>>()
+                })
+                .unwrap_or_default();
+            config.global_variables = updated;
+            prepare_config_for_write(&mut config);
+            kernel.write_config(&config).await?;
+        }
+        let view = build_config_view(&kernel, config).await?;
+        serde_json::to_string(&json!({ "config": view, "result": result }))
+            .map_err(|error| error.to_string())
+    }
+
     pub async fn get_global_variables() -> Result<String, String> {
         let kernel = current_kernel().await?;
         let config = kernel.read_config().await;
@@ -3260,9 +3311,37 @@ impl Tavern {
         )
     }
 
+    /// Evaluates a STscript condition using the macro engine (`.var`, `$var`,
+    /// `{{macro}}` and truthiness rules live in Rust).
+    pub fn evaluate_slash_condition(
+        condition: String,
+        chat_vars_json: String,
+        global_vars_json: String,
+        user_name: String,
+        char_name: String,
+    ) -> bool {
+        slash::evaluate_condition(
+            &condition,
+            &chat_vars_json,
+            &global_vars_json,
+            &user_name,
+            &char_name,
+        )
+    }
+
     /// Rolls `/roll` expressions and returns `{ total, detail }` JSON.
     pub fn roll_dice(expression: String) -> Result<String, String> {
         slash::roll_dice(&expression)
+    }
+
+    /// Returns a random integer in the inclusive range for `/random`.
+    pub fn random_integer(min: i64, max: i64) -> Result<i64, String> {
+        slash::random_range(min, max)
+    }
+
+    /// Picks one random option for `/pick`.
+    pub fn pick_slash_option(raw: String) -> Result<String, String> {
+        slash::pick_option(&raw)
     }
 
     /// Normalizes and creates a local attachment with inferred MIME/data URL.
@@ -3634,6 +3713,15 @@ mod tests {
             extensions: None,
             character_book: None,
             json_data: None,
+            spec: "chara_card_v2".to_string(),
+            spec_version: "2.0".to_string(),
+            nickname: String::new(),
+            creator_notes_multilingual: HashMap::new(),
+            source: Vec::new(),
+            group_only_greetings: Vec::new(),
+            assets: Vec::new(),
+            creation_date: None,
+            modification_date: None,
         }
     }
 
@@ -3652,7 +3740,7 @@ mod tests {
     #[test]
     fn prompt_defaults_expose_stable_layers_and_jailbreak() {
         let defaults = crate::prompt::prompt_defaults();
-        assert_eq!(defaults["layers"].as_array().map(Vec::len), Some(9));
+        assert_eq!(defaults["layers"].as_array().map(Vec::len), Some(10));
         assert_eq!(defaults["jailbreak"]["name"], "内置破限");
         assert!(
             defaults["jailbreak"]["post_history_instructions"]
@@ -3661,7 +3749,7 @@ mod tests {
         );
         assert_eq!(
             defaults["jailbreak"]["layers"].as_array().map(Vec::len),
-            Some(9)
+            Some(10)
         );
     }
 
@@ -4774,6 +4862,7 @@ mod tests {
                     {"character": second_id, "muted": false}
                 ],
                 "speaker_mode": "manual",
+                "generation_mode": 1,
                 "greeting": "群聊开始 {{user}} 与 {{char}}"
             })
             .to_string(),

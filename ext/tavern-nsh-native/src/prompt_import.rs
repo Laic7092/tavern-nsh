@@ -7,7 +7,7 @@ use crate::regex_scripts::RegexScript;
 
 type JsonObject = Map<String, Value>;
 
-const BUILTIN_IDS: [&str; 9] = [
+const BUILTIN_IDS: [&str; 10] = [
     "system_prompt",
     "persona",
     "description",
@@ -15,6 +15,7 @@ const BUILTIN_IDS: [&str; 9] = [
     "scenario",
     "mes_example",
     "world_info",
+    "world_info_after",
     "dynamic_world_info",
     "post_history",
 ];
@@ -31,7 +32,8 @@ fn mapped_identifier(identifier: &str) -> Option<&'static str> {
         "scenario" => "scenario",
         "dialogueExamples" | "mes_example" => "mes_example",
         "worldInfoBefore" | "world_info" => "world_info",
-        "worldInfoAfter" | "dynamic_world_info" => "dynamic_world_info",
+        "worldInfoAfter" | "world_info_after" => "world_info_after",
+        "dynamic_world_info" => "dynamic_world_info",
         "personaDescription" | "persona" => "persona",
         "jailbreak" | "post_history" => "post_history",
         _ => return None,
@@ -119,6 +121,8 @@ struct SourcePrompt {
     name: String,
     role: String,
     content: Option<String>,
+    injection_position: Option<i32>,
+    injection_depth: Option<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +145,14 @@ fn read_source_prompts(source: &JsonObject) -> Vec<SourcePrompt> {
         if identifier.is_empty() && name.is_empty() {
             continue;
         }
+        let injection_position = prompt
+            .get("injection_position")
+            .and_then(Value::as_i64)
+            .map(|value| value as i32);
+        let injection_depth = prompt
+            .get("injection_depth")
+            .and_then(Value::as_i64)
+            .map(|value| value as i32);
         prompts.push(SourcePrompt {
             identifier: if identifier.is_empty() {
                 name.clone()
@@ -154,6 +166,8 @@ fn read_source_prompts(source: &JsonObject) -> Vec<SourcePrompt> {
             },
             role: normalize_role(prompt.get("role")),
             content: content_of(prompt.get("content")),
+            injection_position,
+            injection_depth,
         });
     }
     prompts
@@ -229,6 +243,14 @@ fn normalize_layers(value: Option<&Value>) -> Option<Vec<PromptLayer>> {
                     } else {
                         "prefix".to_string()
                     },
+                    injection_position: layer
+                        .get("injection_position")
+                        .and_then(Value::as_i64)
+                        .map(|value| value as i32),
+                    injection_depth: layer
+                        .get("injection_depth")
+                        .and_then(Value::as_i64)
+                        .map(|value| value as i32),
                 }
             })
             .collect(),
@@ -384,6 +406,8 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
                 role: def.role.clone(),
                 content,
                 section: section.to_string(),
+                injection_position: def.injection_position,
+                injection_depth: def.injection_depth,
             });
             continue;
         }
@@ -398,6 +422,8 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
             role: def.role.clone(),
             content: def.content.clone(),
             section: if after_history { "tail" } else { "prefix" }.to_string(),
+            injection_position: def.injection_position,
+            injection_depth: def.injection_depth,
         });
     }
 
@@ -411,6 +437,8 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
             role: "system".to_string(),
             content: None,
             section: if is_tail_id(id) { "tail" } else { "prefix" }.to_string(),
+            injection_position: None,
+            injection_depth: None,
         });
     }
 

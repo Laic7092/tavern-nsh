@@ -2,6 +2,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct CharacterAsset {
+    #[serde(rename = "type", default)]
+    pub asset_type: String,
+    #[serde(default)]
+    pub uri: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub ext: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct CharacterDto {
     #[serde(default)]
     pub shallow: bool,
@@ -55,6 +67,24 @@ pub struct CharacterDto {
     pub character_book: Option<Value>,
     #[serde(default)]
     pub json_data: Option<Value>,
+    #[serde(default)]
+    pub spec: String,
+    #[serde(default)]
+    pub spec_version: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(default)]
+    pub creator_notes_multilingual: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub source: Vec<String>,
+    #[serde(default)]
+    pub group_only_greetings: Vec<String>,
+    #[serde(default)]
+    pub assets: Vec<CharacterAsset>,
+    #[serde(default)]
+    pub creation_date: Option<i64>,
+    #[serde(default)]
+    pub modification_date: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

@@ -1868,6 +1868,8 @@ export function characterFieldsOf(character: CharacterItem): CharacterFields {
     tags: [...(character.tags ?? [])],
     alternate_greetings: [...(character.alternate_greetings ?? [])],
     fav: character.fav === true,
+    nickname: character.nickname ?? "",
+    group_only_greetings: [...(character.group_only_greetings ?? [])],
   };
 }
 

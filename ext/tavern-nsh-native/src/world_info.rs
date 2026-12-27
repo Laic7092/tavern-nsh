@@ -196,6 +196,7 @@ pub struct WorldEntry {
     pub order: f64,
     pub position: i32,
     pub depth: i32,
+    pub position_explicit: bool,
     pub probability: f64,
     pub use_probability: bool,
     pub selective: bool,
@@ -253,10 +254,14 @@ pub struct ActivatedEntry {
     pub content: String,
     pub keys: Vec<String>,
     pub order: f64,
+    pub position: i32,
+    pub depth: i32,
     pub role: String,
     pub reason: String,
     pub recursion_depth: usize,
     pub probability: f64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_tail: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -365,6 +370,9 @@ fn parse_position(value: Option<&Value>) -> i32 {
             "before_an" | "author_note_top" | "top" => 2,
             "after_an" | "author_note_bottom" | "bottom" => 3,
             "at_depth" | "depth" => 4,
+            "before_examples" | "em_top" | "example_top" => 5,
+            "after_examples" | "em_bottom" | "example_bottom" => 6,
+            "outlet" => 7,
             other => other.parse::<f64>().map(|value| value as i32).unwrap_or(0),
         },
         _ => 0,
@@ -431,7 +439,9 @@ pub fn parse_world_entries(document: &Value, file_id: &str) -> Vec<WorldEntry> {
         let constant = field_bool(object, &["constant"]).unwrap_or(false);
         let order =
             field_f64(object, &["order", "insertion_order", "insertionOrder"]).unwrap_or(0.0);
-        let position = parse_position(field(object, &["position"]));
+        let position_field = field(object, &["position"]);
+        let position_explicit = position_field.is_some();
+        let position = parse_position(position_field);
         let depth = field_f64(object, &["depth"]).unwrap_or(4.0).round() as i32;
         let probability = field_f64(object, &["probability"])
             .unwrap_or(100.0)
@@ -515,6 +525,7 @@ pub fn parse_world_entries(document: &Value, file_id: &str) -> Vec<WorldEntry> {
             order,
             position,
             depth,
+            position_explicit,
             probability,
             use_probability,
             selective,
@@ -553,6 +564,7 @@ pub struct WorldEntryItemView {
     pub order: f64,
     pub position: i32,
     pub depth: i32,
+    pub position_explicit: bool,
     pub probability: f64,
     pub secondary_keys: Vec<String>,
     pub selective: bool,
@@ -695,6 +707,7 @@ pub fn parse_world_entry_items(raw: &str) -> Vec<WorldEntryItemView> {
         let scan_depth = item_optional_number(field(entry, &["scanDepth", "scan_depth"]))
             .filter(|value| *value >= 0.0)
             .map(|value| value.trunc() as i64);
+        let position_field = field(entry, &["position"]);
         output.push(WorldEntryItemView {
             id,
             comment: item_text(field(entry, &["comment", "name"])),
@@ -706,8 +719,9 @@ pub fn parse_world_entry_items(raw: &str) -> Vec<WorldEntryItemView> {
                 field(entry, &["order", "insertion_order", "insertionOrder"]),
                 0.0,
             ),
-            position: item_number(field(entry, &["position"]), 0.0).trunc() as i32,
+            position: parse_position(position_field),
             depth: item_number(field(entry, &["depth"]), 4.0).trunc() as i32,
+            position_explicit: position_field.is_some(),
             probability,
             secondary_keys: item_keys(secondary),
             selective: item_bool(field(entry, &["selective"]), false),
@@ -1051,7 +1065,12 @@ fn entry_role(entry: &WorldEntry) -> String {
     }
 }
 
-fn activated_entry(entry: &WorldEntry, reason: &str, recursion_depth: usize) -> ActivatedEntry {
+fn activated_entry(
+    entry: &WorldEntry,
+    reason: &str,
+    recursion_depth: usize,
+    legacy_tail: bool,
+) -> ActivatedEntry {
     ActivatedEntry {
         book: entry.book.clone(),
         uid: entry.uid.clone(),
@@ -1059,10 +1078,13 @@ fn activated_entry(entry: &WorldEntry, reason: &str, recursion_depth: usize) -> 
         content: entry.content.clone(),
         keys: entry.keys.clone(),
         order: entry.order,
+        position: entry.position,
+        depth: entry.depth,
         role: entry_role(entry),
         reason: reason.to_string(),
         recursion_depth,
         probability: entry.probability,
+        legacy_tail,
     }
 }
 
@@ -1294,7 +1316,8 @@ pub fn activate(
         } else {
             reasons[index].as_str()
         };
-        let activated = activated_entry(entry, reason, reasons_depth[index]);
+        let legacy_tail = !entry.position_explicit && !is_static;
+        let activated = activated_entry(entry, reason, reasons_depth[index], legacy_tail);
         if is_static {
             static_entries.push(activated);
         } else {
@@ -2238,7 +2261,7 @@ mod tests {
         assert_eq!(entry.keys, vec!["a", "b"]);
         assert!(entry.disabled);
         assert_eq!(entry.order, 12.0);
-        assert_eq!(entry.position, 0);
+        assert_eq!(entry.position, 1);
         assert_eq!(entry.depth, 5);
         assert_eq!(entry.probability, 100.0);
         assert_eq!(entry.role, "user");

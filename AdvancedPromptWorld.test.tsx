@@ -141,15 +141,15 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   await app.press("id:toggle-prompt-layers");
 
   await app.press("id:prompt-add-tail-layer");
-  await app.waitFor("id:prompt-layer-9", { timeout: 15000 });
-  await app.type("id:prompt-layer-content-9", "动态尾部：{{lastMessage}}");
-  await app.press("id:prompt-layer-role-9-user");
+  await app.waitFor("id:prompt-layer-10", { timeout: 15000 });
+  await app.type("id:prompt-layer-content-10", "动态尾部：{{lastMessage}}");
+  await app.press("id:prompt-layer-role-10-user");
 
   await app.press("id:prompt-add-prefix-layer");
-  await app.waitFor("id:prompt-layer-10", { timeout: 15000 });
-  await app.type("id:prompt-layer-content-10", "临时前缀层");
-  await app.press("id:prompt-delete-layer-10");
-  await app.waitUntil(() => !app.shows("id:prompt-layer-10"), { timeout: 15000 });
+  await app.waitFor("id:prompt-layer-11", { timeout: 15000 });
+  await app.type("id:prompt-layer-content-11", "临时前缀层");
+  await app.press("id:prompt-delete-layer-11");
+  await app.waitUntil(() => !app.shows("id:prompt-layer-11"), { timeout: 15000 });
 
   await app.clear("id:prompt-preset-name");
   await app.type("id:prompt-preset-name", "缓存测试预设");
@@ -178,11 +178,11 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
     true,
   );
 
-  if (!app.shows("id:prompt-layer-content-9")) {
-    await app.press("id:prompt-layer-expand-9");
+  if (!app.shows("id:prompt-layer-content-10")) {
+    await app.press("id:prompt-layer-expand-10");
   }
-  await app.clear("id:prompt-layer-content-9");
-  await app.type("id:prompt-layer-content-9", "动态尾部第二版：{{lastMessage}}");
+  await app.clear("id:prompt-layer-content-10");
+  await app.type("id:prompt-layer-content-10", "动态尾部第二版：{{lastMessage}}");
   await app.press("id:save-prompt-preset");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("提示词预设已保存")),
@@ -201,12 +201,12 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   await app.press("id:reload-prompt-preset");
   await app.waitFor("text:已恢复已保存的提示词预设", { timeout: 15000 });
   expect(app.value("id:prompt-preset-name")).toBe("缓存测试预设");
-  expect(app.value("id:prompt-layer-content-9")).toBe(
+  expect(app.value("id:prompt-layer-content-10")).toBe(
     "动态尾部第二版：{{lastMessage}}",
   );
 
   await app.press("id:reset-prompt-preset");
-  await app.waitUntil(() => !app.shows("id:prompt-layer-9"), { timeout: 15000 });
+  await app.waitUntil(() => !app.shows("id:prompt-layer-10"), { timeout: 15000 });
   expect(app.value("id:prompt-preset-name")).toBe("默认预设");
 
   await app.press("id:prompt-preset-use-default");

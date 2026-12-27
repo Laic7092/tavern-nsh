@@ -40,8 +40,9 @@ const LAYER_LABELS: Record<string, string> = {
   personality: "角色性格",
   scenario: "场景",
   mes_example: "对话示例",
-  world_info: "静态世界书",
-  dynamic_world_info: "动态世界书",
+  world_info: "世界书（角色前）",
+  world_info_after: "世界书（角色后）",
+  dynamic_world_info: "动态世界书（兼容尾部）",
   post_history: "历史后指令",
 };
 
@@ -814,7 +815,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                       {index() + 1}. {layerLabel(layer())}
                     </Text>
                     <Text class="text-xs text-muted-foreground">
-                      {sectionLabel(layer().section)} · {roleLabel(layer().role)}
+                      {layer().injection_position === 1
+                        ? `深度注入 ${layer().injection_depth ?? 0}`
+                        : sectionLabel(layer().section)}{" "}
+                      · {roleLabel(layer().role)}
                       {layer().enabled ? "" : " · 已停用"}
                     </Text>
                   </View>
@@ -906,6 +910,44 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                         updateLayer(index(), { content: value })
                       }
                     />
+                    <View class="flex-row flex-wrap items-center gap-2">
+                      <ActionButton
+                        testID={`prompt-layer-injection-${index()}`}
+                        label={
+                          layer().injection_position === 1
+                            ? "改为相对前缀/尾部"
+                            : "改为深度注入"
+                        }
+                        tone="outline"
+                        onPress={() =>
+                          updateLayer(index(), {
+                            injection_position:
+                              layer().injection_position === 1 ? 0 : 1,
+                            injection_depth:
+                              layer().injection_position === 1
+                                ? null
+                                : (layer().injection_depth ?? 0),
+                          })
+                        }
+                      />
+                      {layer().injection_position === 1 ? (
+                        <View style={{ width: 130 }}>
+                          <Field
+                            label="注入深度 depth"
+                            testID={`prompt-layer-depth-${index()}`}
+                            value={String(layer().injection_depth ?? 0)}
+                            onChange={(value) =>
+                              updateLayer(index(), {
+                                injection_depth: Math.max(
+                                  0,
+                                  Number.parseInt(value || "0", 10) || 0,
+                                ),
+                              })
+                            }
+                          />
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
                 ) : null}
               </View>

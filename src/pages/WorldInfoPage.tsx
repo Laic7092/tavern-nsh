@@ -94,6 +94,17 @@ const LOGIC_OPTIONS = [
   { value: 3, label: "全部 (AND_ALL)" },
 ];
 
+const POSITION_OPTIONS = [
+  { value: 0, label: "角色前" },
+  { value: 1, label: "角色后" },
+  { value: 2, label: "作者注前" },
+  { value: 3, label: "作者注后" },
+  { value: 4, label: "指定深度" },
+  { value: 5, label: "示例前" },
+  { value: 6, label: "示例后" },
+  { value: 7, label: "Outlet" },
+];
+
 const WORLD_INFO_EDITOR_DEFAULTS = JSON.parse(
   Tavern.worldInfoEditorDefaults(),
 ) as {
@@ -447,6 +458,21 @@ function EntryEditor(props: {
             checked={props.draft.groupOverride}
             label="分组覆盖"
             onChange={(checked) => props.onChange({ groupOverride: checked })}
+          />
+        </View>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Text class="text-xs text-muted-foreground">注入位置</Text>
+          <ChoiceGroup
+            accessibilityLabel="注入位置"
+            items={POSITION_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+              testID: `world-edit-position-${option.value}`,
+            }))}
+            value={props.draft.position}
+            onChange={(value) =>
+              props.onChange({ position: value as number })
+            }
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">

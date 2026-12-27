@@ -164,6 +164,23 @@ fn clear_variables_in_header(header: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+fn replace_variables_in_header(
+    header: &mut Value,
+    variables: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let namespace = namespace_mut(header)?;
+    if variables.is_empty() {
+        namespace.remove("variables");
+    } else {
+        let value = variables
+            .iter()
+            .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+            .collect::<Map<String, Value>>();
+        namespace.insert("variables".to_string(), Value::Object(value));
+    }
+    Ok(())
+}
+
 fn message_text_preview(line: &str) -> String {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return String::new();
@@ -563,6 +580,47 @@ pub async fn clear_variables(
     lines[0] = serde_json::to_string(&header).map_err(|error| error.to_string())?;
     write_chat_lines(&path, &lines).await?;
     serde_json::to_string(&read_chat_value(state, character, file).await?)
+        .map_err(|error| error.to_string())
+}
+
+pub async fn apply_variable_op(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    op: &str,
+    args_json: &str,
+) -> Result<String, String> {
+    let path = chat_file_path(&state.root, character, file)?;
+    let mut lines = read_chat_lines(&path).await?;
+    if lines.is_empty() {
+        return Err("聊天文件为空".to_string());
+    }
+    let mut header: Value =
+        serde_json::from_str(&lines[0]).map_err(|error| format!("聊天文件格式无效：{error}"))?;
+    let meta = prompt_meta_from_header(&header);
+    let variables_json = serde_json::to_string(&meta.variables).map_err(|error| error.to_string())?;
+    let result_json = crate::slash::apply_variable_op(op, &variables_json, args_json)?;
+    let result: Value =
+        serde_json::from_str(&result_json).map_err(|error| error.to_string())?;
+    if result.get("changed").and_then(Value::as_bool).unwrap_or(false) {
+        let updated = result
+            .get("variables")
+            .and_then(Value::as_object)
+            .map(|object| {
+                object
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        value.as_str().map(|text| (key.clone(), text.to_string()))
+                    })
+                    .collect::<BTreeMap<String, String>>()
+            })
+            .unwrap_or_default();
+        replace_variables_in_header(&mut header, &updated)?;
+        lines[0] = serde_json::to_string(&header).map_err(|error| error.to_string())?;
+        write_chat_lines(&path, &lines).await?;
+    }
+    let chat = read_chat_value(state, character, file).await?;
+    serde_json::to_string(&json!({ "chat": chat, "result": result }))
         .map_err(|error| error.to_string())
 }
 

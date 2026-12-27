@@ -69,6 +69,21 @@ pub fn interpolate_text(
     ctx.render(text)
 }
 
+pub fn evaluate_condition(
+    condition: &str,
+    chat_vars_json: &str,
+    global_vars_json: &str,
+    user_name: &str,
+    char_name: &str,
+) -> bool {
+    let mut ctx = MacroContext::default();
+    ctx.set("user", if user_name.trim().is_empty() { "User" } else { user_name });
+    ctx.set("char", if char_name.trim().is_empty() { "角色" } else { char_name });
+    ctx.set_variables(parse_var_map(chat_vars_json));
+    ctx.set_global_variables(parse_var_map(global_vars_json));
+    ctx.evaluate_condition(condition)
+}
+
 fn next_random() -> u64 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -94,6 +109,181 @@ fn roll_inclusive(sides: u64) -> u64 {
 fn dice_result(total: i64, detail: String) -> String {
     serde_json::to_string(&json!({ "total": total, "detail": detail }))
         .unwrap_or_else(|_| "{}".to_string())
+}
+
+fn format_number(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn json_or_string(value: &str) -> Value {
+    serde_json::from_str::<Value>(value).unwrap_or_else(|_| Value::String(value.to_string()))
+}
+
+/// Applies a SillyTavern variable operation (`get`/`has`/`set`/`add`/`inc`/
+/// `dec`/`delete`/`setkey`/`getkey`) to a JSON string map and returns the
+/// updated map plus the operation's output value.
+pub fn apply_variable_op(op: &str, variables_json: &str, args_json: &str) -> Result<String, String> {
+    let mut variables: HashMap<String, String> =
+        serde_json::from_str(variables_json).unwrap_or_default();
+    let args: Vec<String> = serde_json::from_str(args_json).unwrap_or_default();
+    let op = op.trim().to_ascii_lowercase();
+    if !matches!(
+        op.as_str(),
+        "get" | "has" | "set" | "add" | "inc" | "dec" | "delete" | "getkey" | "setkey"
+    ) {
+        return Err(format!("不支持的变量操作：{op}"));
+    }
+    let name = args.first().map(|value| value.trim().to_string()).unwrap_or_default();
+    let mut changed = false;
+    let mut deleted = false;
+    let mut value = String::new();
+    let mut exists = variables.contains_key(&name);
+    let current = variables.get(&name).cloned();
+    if !name.is_empty() || matches!(op.as_str(), "get" | "has" | "delete") {
+        match op.as_str() {
+            "get" => value = current.unwrap_or_default(),
+            "has" => value = if exists { "true".to_string() } else { "false".to_string() },
+            "set" => {
+                if name.is_empty() {
+                    return Err("变量名不能为空".to_string());
+                }
+                value = args.get(1).cloned().unwrap_or_default();
+                variables.insert(name.clone(), value.clone());
+                changed = true;
+                exists = true;
+            }
+            "add" => {
+                if name.is_empty() {
+                    return Err("变量名不能为空".to_string());
+                }
+                let addition = args.get(1).cloned().unwrap_or_default();
+                let next = match current.as_deref() {
+                    Some(existing) => {
+                        match (existing.trim().parse::<f64>(), addition.trim().parse::<f64>()) {
+                            (Ok(left), Ok(right)) => format_number(left + right),
+                            _ => format!("{existing}{addition}"),
+                        }
+                    }
+                    None => addition,
+                };
+                variables.insert(name.clone(), next.clone());
+                value = next;
+                changed = true;
+                exists = true;
+            }
+            "inc" | "dec" => {
+                if name.is_empty() {
+                    return Err("变量名不能为空".to_string());
+                }
+                let direction = if op == "inc" { 1.0 } else { -1.0 };
+                let amount = args
+                    .get(1)
+                    .and_then(|item| item.trim().parse::<f64>().ok())
+                    .unwrap_or(1.0);
+                let base = current
+                    .as_deref()
+                    .and_then(|item| item.trim().parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let next = format_number(base + direction * amount);
+                variables.insert(name.clone(), next.clone());
+                value = next;
+                changed = true;
+                exists = true;
+            }
+            "delete" => {
+                if name.is_empty() {
+                    return Err("变量名不能为空".to_string());
+                }
+                deleted = variables.remove(&name).is_some();
+                changed = deleted;
+                exists = false;
+            }
+            "getkey" => {
+                let key = args.get(1).cloned().unwrap_or_default();
+                let Some(raw) = current else {
+                    value = String::new();
+                    return Ok(json!({
+                        "variables": variables, "name": name, "value": value,
+                        "exists": false, "changed": false, "deleted": false
+                    }).to_string());
+                };
+                let parsed: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+                let found = match parsed {
+                    Value::Object(map) => map.get(&key).cloned(),
+                    Value::Array(items) => key
+                        .trim()
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|index| items.get(index).cloned()),
+                    _ => None,
+                };
+                value = match found {
+                    Some(Value::String(text)) => text,
+                    Some(other) => other.to_string(),
+                    None => String::new(),
+                };
+                exists = !value.is_empty();
+            }
+            "setkey" => {
+                if name.is_empty() {
+                    return Err("变量名不能为空".to_string());
+                }
+                let key = args.get(1).cloned().unwrap_or_default();
+                let new_value = args.get(2).cloned().unwrap_or_default();
+                let mut container = current
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                    .unwrap_or_else(|| {
+                        if key.trim().parse::<usize>().is_ok() {
+                            json!([])
+                        } else {
+                            json!({})
+                        }
+                    });
+                match &mut container {
+                    Value::Object(map) => {
+                        map.insert(key, json_or_string(&new_value));
+                    }
+                    Value::Array(items) => {
+                        if let Ok(index) = key.trim().parse::<usize>() {
+                            if items.len() <= index {
+                                items.resize(index + 1, Value::Null);
+                            }
+                            items[index] = json_or_string(&new_value);
+                        }
+                    }
+                    _ => {
+                        container = if let Ok(index) = key.trim().parse::<usize>() {
+                            let mut items = vec![Value::Null; index + 1];
+                            items[index] = json_or_string(&new_value);
+                            json!(items)
+                        } else {
+                            json!({ key: json_or_string(&new_value) })
+                        };
+                    }
+                }
+                let serialized = container.to_string();
+                variables.insert(name.clone(), serialized);
+                changed = true;
+                exists = true;
+            }
+            _ => return Err(format!("不支持的变量操作：{op}")),
+        }
+    }
+    Ok(json!({
+        "variables": variables,
+        "name": name,
+        "value": value,
+        "exists": exists,
+        "changed": changed,
+        "deleted": deleted,
+    })
+    .to_string())
 }
 
 /// Parses `/roll` expressions and returns `{ total, detail }`.
@@ -157,9 +347,32 @@ pub fn roll_dice(expression: &str) -> Result<String, String> {
     Ok(dice_result(value as i64, format!("1d{sides}={value}")))
 }
 
+/// Returns a random integer in the inclusive range `[min, max]`.
+pub fn random_range(min: i64, max: i64) -> Result<i64, String> {
+    if min > max {
+        return Err("随机数范围无效：最小值不能大于最大值".to_string());
+    }
+    let span = (max - min) as u64 + 1;
+    Ok(min + (next_random() % span) as i64)
+}
+
+/// Picks one random option from comma/newline separated text.
+pub fn pick_option(raw: &str) -> Result<String, String> {
+    let options: Vec<&str> = raw
+        .split([',', '\n', '，'])
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .collect();
+    if options.is_empty() {
+        return Err("用法：/pick <选项1,选项2>".to_string());
+    }
+    let index = (next_random() % options.len() as u64) as usize;
+    Ok(options[index].to_string())
+}
+
 /// Canonical slash-command help text (declared once in Rust).
 pub fn help_text() -> &'static str {
-    "可用命令：/help、/send <文本>、/sys <文本>、/comment <文本>、/pass <文本>、/continue、/regenerate、/impersonate、/stop、/persona [name <名称>|人设]、/char <角色名>、/reset、/setvar <名> <值>、/getvar <名>、/setglobalvar <名> <值>、/getglobalvar <名>、/roll [NdM 或面数]。支持 {{getvar::名}}、{{getglobalvar::名}}、{{user}}、{{char}}。"
+    "可用命令：/help、/echo <文本>、/send <文本>、/sys <文本>、/narrate <文本>、/comment <文本>、/pass <文本>、/continue、/regenerate、/impersonate、/stop、/persona [name <名称>|人设]、/char <角色名>、/reset [global]、/setvar、/getvar、/addvar、/incvar、/decvar、/hasvar、/delvar、/setvarkey、/getvarkey，以及对应的 setglobalvar/getglobalvar/addglobalvar/incglobalvar/decglobalvar/hasglobalvar/delglobalvar/setglobalvarkey/getglobalvarkey；/roll [NdM±修正]、/random <最小> <最大>、/pick <选项1,选项2>。支持 {{getvar::名}}、{{getglobalvar::名}}、{{if 条件}}...{{else}}...{{/if}}、{{random::a::b}}、{{pick::a::b}}、{{roll::1d20}}、{{time}} 等宏。"
 }
 
 /// Parses a slash-command line into `{ is_command, command, raw_args }`.
@@ -228,6 +441,31 @@ mod tests {
         let single: Value = serde_json::from_str(&roll_dice("").expect("default roll")).expect("json");
         assert!(single["total"].as_i64().unwrap_or(0) >= 1);
     }
+    #[test]
+    fn applies_variable_operations_with_numeric_and_key_semantics() {
+        let base = r#"{"hp":"3"}"#;
+        let state = |result: &str| -> String {
+            let value: Value = serde_json::from_str(result).expect("json");
+            value["variables"].to_string()
+        };
+        let set = apply_variable_op("add", base, r#"["hp","2"]"#).expect("add");
+        let value: Value = serde_json::from_str(&set).expect("json");
+        assert_eq!(value["value"], "5");
+        assert_eq!(value["variables"]["hp"], "5");
+        let inc = apply_variable_op("inc", &state(&set), r#"["hp"]"#).expect("inc");
+        let value: Value = serde_json::from_str(&inc).expect("json");
+        assert_eq!(value["value"], "6");
+        let key = apply_variable_op("setkey", &state(&inc), r#"["bag","key","值"]"#).expect("setkey");
+        let keyed = apply_variable_op("getkey", &state(&key), r#"["bag","key"]"#).expect("getkey");
+        let value: Value = serde_json::from_str(&keyed).expect("json");
+        assert_eq!(value["value"], "值");
+        let deleted = apply_variable_op("delete", &state(&keyed), r#"["bag"]"#).expect("delete");
+        let value: Value = serde_json::from_str(&deleted).expect("json");
+        assert_eq!(value["deleted"], true);
+        assert!(value["variables"].get("bag").is_none());
+        assert!(apply_variable_op("bogus", base, "[]").is_err());
+    }
+
     #[test]
     fn parses_slash_invocations() {
         let invocation = parse_invocation("  /SETVAR hero 阿明  ");

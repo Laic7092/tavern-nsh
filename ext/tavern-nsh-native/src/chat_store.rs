@@ -528,6 +528,12 @@ async fn add_message_with_speaker_inner(
     if let Some((speaker_id, speaker_name)) = speaker
         && !is_user
     {
+        if let Some(object) = message.as_object_mut() {
+            object.insert(
+                "original_avatar".to_string(),
+                json!(crate::groups::st_avatar_name(speaker_id)),
+            );
+        }
         if let Some(extra) = message.get_mut("extra").and_then(Value::as_object_mut) {
             extra.insert("tavern_nsh_speaker".to_string(), json!(speaker_id));
             extra.insert("tavern_nsh_speaker_name".to_string(), json!(speaker_name));
