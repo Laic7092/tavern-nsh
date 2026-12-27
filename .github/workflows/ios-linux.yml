@@ -78,6 +78,13 @@ jobs:
             echo "macOS: $(sw_vers -productVersion)"
             echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
             echo "iPhoneOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+            IOS_SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+            echo "iPhoneOS SDK path: $IOS_SDKROOT"
+            # Inside iDroid, bindgen's libclang is the Xcode toolchain clang and
+            # does not infer the iOS sysroot on its own (it is not invoked via
+            # xcrun). Keep this target-specific so host build scripts still use
+            # the macOS SDK.
+            export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios="--sysroot=$IOS_SDKROOT"
             df -h /
 
             # Install Rust (aarch64-apple-darwin) + iOS device target inside the guest.
