@@ -131,6 +131,15 @@ const COMMAND_ENTRIES = [
     run: () => openLibrary("characters"),
   },
   {
+    id: "page-library-groups",
+    icon: "👥",
+    label: "库 · 群聊",
+    detail: "多角色群聊与发言顺序",
+    group: "页面",
+    keywords: ["group", "群聊", "多人"],
+    run: () => openLibrary("groups"),
+  },
+  {
     id: "page-library-persona",
     icon: "🙋",
     label: "库 · 用户人设",

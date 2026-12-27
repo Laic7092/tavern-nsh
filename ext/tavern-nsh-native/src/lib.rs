@@ -9,11 +9,13 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
 mod backup;
+mod bindings;
 mod catalog;
 mod character_book;
 mod chat_ops;
 mod chat_store;
 mod config;
+mod groups;
 mod macros;
 mod model;
 mod png_card;
@@ -34,13 +36,16 @@ use crate::chat_ops::{
 };
 use crate::chat_store::{read_chat_lines, write_chat_lines};
 use crate::config::{
-    CustomHeaderEntry, LlmConfig, LlmConfigView, activate_prompt_preset_in_config,
-    active_prompt_preset, default_provider_base_url, delete_prompt_preset_from_config,
-    effective_context_window, normalize_api_format, normalize_cache_ttl, normalize_provider,
-    parse_custom_headers, parse_extra_body, parse_optional_bool, parse_optional_max_tokens,
-    parse_optional_number, parse_optional_reasoning_effort, parse_optional_u32,
-    parse_world_book_list, prompt_budget, prompt_preset_library_json, provider_api_format,
-    provider_label, provider_secret_key, provider_status_base_url, upsert_prompt_preset,
+    ConnectionProfile, CustomHeaderEntry, LlmConfig, LlmConfigView, Persona,
+    activate_prompt_preset_in_config, active_prompt_preset, default_provider_base_url,
+    delete_prompt_preset_from_config, effective_context_window, ensure_connection_profiles,
+    ensure_personas, is_local_provider, new_persona_id, new_profile_id, normalize_api_format,
+    normalize_cache_ttl, normalize_provider, parse_custom_headers, parse_extra_body,
+    parse_optional_bool, parse_optional_max_tokens, parse_optional_number,
+    parse_optional_reasoning_effort, parse_optional_u32, parse_world_book_list,
+    profile_secret_key, prompt_budget, prompt_preset_library_json, provider_api_format,
+    provider_label, provider_secret_key, provider_status_base_url,
+    sync_active_profile_from_config, sync_legacy_persona_fields, upsert_prompt_preset,
 };
 use crate::model::{CharacterDto, ChatMessageDto};
 use crate::prompt::{PromptAssembly, PromptPreset, assemble_prompt};
@@ -65,15 +70,36 @@ struct GenerationSnapshot {
 }
 
 #[derive(Clone)]
+struct SpeakerInfo {
+    id: String,
+    name: String,
+}
+
+#[derive(Clone)]
 enum GenerationTarget {
     /// Appends a new message. `is_user` selects the author (impersonate).
     Append { is_user: bool },
+    /// Appends a new message authored by a group member.
+    GroupAppend { speaker: SpeakerInfo },
     /// Adds a new candidate to an existing assistant message.
-    Swipe { message_index: usize },
+    Swipe {
+        message_index: usize,
+        speaker: Option<SpeakerInfo>,
+    },
     /// Appends generated text to an existing message (continue).
-    Continue { message_index: usize },
+    Continue {
+        message_index: usize,
+        speaker: Option<SpeakerInfo>,
+    },
     /// Returns generated user text to the input draft without saving a message.
     Draft,
+}
+
+struct ResolvedPromptTarget {
+    character: CharacterDto,
+    config: LlmConfig,
+    prompt_override: Option<String>,
+    group: Option<groups::Group>,
 }
 
 fn kernel_slot() -> &'static AsyncMutex<Option<Arc<AppState>>> {
@@ -250,7 +276,7 @@ async fn apply_provider_config_patch(
             .ok_or_else(|| "api_format 需要是字符串".to_string())?;
         config.api_format = normalize_api_format(raw)?.to_string();
     }
-    if provider == "custom" {
+    if provider == "custom" || is_local_provider(&provider) {
         let raw = match source.get("base_url") {
             Some(value) => value
                 .as_str()
@@ -259,11 +285,17 @@ async fn apply_provider_config_patch(
                 .to_string(),
             None => config.base_url.trim().to_string(),
         };
+        let raw = if raw.is_empty() && is_local_provider(&provider) {
+            default_provider_base_url(&provider)
+        } else {
+            raw
+        };
         if raw.is_empty() {
             return Err("Base URL 不能为空".to_string());
         }
         provider::validate_endpoint_url(&raw)?;
         config.base_url = raw;
+        config.api_format = normalize_api_format(&config.api_format)?.to_string();
     } else {
         config.base_url = default_provider_base_url(&provider);
         config.api_format = provider_api_format(&provider, &config.api_format)?.to_string();
@@ -289,6 +321,11 @@ async fn apply_provider_config_patch(
             state
                 .write_secret(&provider_secret_key(&provider), api_key)
                 .await?;
+            if let Some(profile_id) = config.active_connection_profile_id.as_deref() {
+                state
+                    .write_secret(&profile_secret_key(profile_id), api_key)
+                    .await?;
+            }
         }
     }
     if let Some(value) = source.get("user_name") {
@@ -407,7 +444,25 @@ fn apply_options_patch(
             Some(parsed as u32)
         };
     }
+    if source.contains_key("user_name") || source.contains_key("persona") {
+        if let Some(active_id) = config.active_persona_id.clone()
+            && let Some(persona) = config
+                .personas
+                .iter_mut()
+                .find(|persona| persona.id == active_id)
+        {
+            persona.name = config.user_name.clone();
+            persona.description = config.persona.clone();
+        }
+        sync_legacy_persona_fields(config);
+    }
     Ok(())
+}
+
+fn prepare_config_for_write(config: &mut LlmConfig) {
+    ensure_personas(config);
+    ensure_connection_profiles(config);
+    sync_active_profile_from_config(config);
 }
 
 async fn save_provider_config_impl(
@@ -420,6 +475,7 @@ async fn save_provider_config_impl(
         .ok_or_else(|| "设置数据无效".to_string())?;
     let mut config = state.read_config().await;
     apply_provider_config_patch(state, &mut config, source).await?;
+    prepare_config_for_write(&mut config);
     state.write_config(&config).await?;
     build_config_view(state, config).await
 }
@@ -431,25 +487,32 @@ async fn probe_provider_models(
     let request: ProviderProbeRequest =
         serde_json::from_str(request_json).map_err(|error| format!("连接配置无效：{error}"))?;
     let provider = normalize_provider(&request.provider)?;
+    let config = state.read_config().await;
     let api_key = if !request.api_key.trim().is_empty() {
         request.api_key.trim().to_string()
+    } else if normalize_provider(&config.provider).ok().as_deref() == Some(provider.as_str()) {
+        state.read_active_api_key(&config).await?
     } else {
         state
             .read_secret(&provider_secret_key(&provider))
             .await?
             .unwrap_or_default()
     };
-    let body = if provider == "custom" {
+    let body = if provider == "custom" || is_local_provider(&provider) {
         let format = normalize_api_format(&request.api_format)?;
-        let url = request.base_url.trim();
+        let url = if request.base_url.trim().is_empty() && is_local_provider(&provider) {
+            default_provider_base_url(&provider)
+        } else {
+            request.base_url.trim().to_string()
+        };
         if url.is_empty() {
             return Err("Base URL 不能为空".to_string());
         }
-        provider::validate_endpoint_url(url)?;
+        provider::validate_endpoint_url(&url)?;
         provider::fetch_models(
-            "custom",
+            &provider,
             format,
-            url,
+            &url,
             &api_key,
             &request.custom_headers,
         )
@@ -470,35 +533,97 @@ async fn probe_provider_models(
     Ok(provider::extract_model_ids(&body))
 }
 
-async fn assemble_raw_for_history(
+async fn resolve_prompt_target(
     state: &AppState,
-    config: &LlmConfig,
-    character_dto: &CharacterDto,
-    history: &[ChatMessageDto],
-) -> PromptAssembly {
-    let books = load_books(&state.root, &config.active_world_books).await;
-    let user_name = config.effective_user_name();
-    assemble_prompt(
-        character_dto,
-        &config.persona,
-        &user_name,
-        &config.model,
-        history,
-        &books,
-        &config.world_info,
-        active_prompt_preset(config),
-    )
+    base_config: LlmConfig,
+    character: &str,
+    file: &str,
+    requested_speaker: Option<&str>,
+) -> Result<ResolvedPromptTarget, String> {
+    let bindings = bindings::load_bindings(state, character, file)
+        .await
+        .unwrap_or_default();
+    let mut config = base_config;
+    bindings::apply_bindings_to_config(&mut config, &bindings);
+    let prompt_override = bindings::prompt_override_of(&bindings);
+    if let Ok(group) = groups::load_group(state, character).await {
+        let member = groups::choose_speaker_for_chat(state, &group, file, requested_speaker).await?;
+        let (character_dto, member) =
+            groups::group_character_for_speaker(state, &group, Some(&member.character)).await?;
+        let _ = member;
+        Ok(ResolvedPromptTarget {
+            character: character_dto,
+            config,
+            prompt_override,
+            group: Some(group),
+        })
+    } else {
+        let character_dto = state.get_character(character).await?;
+        Ok(ResolvedPromptTarget {
+            character: character_dto,
+            config,
+            prompt_override,
+            group: None,
+        })
+    }
 }
 
-async fn assemble_for_history(
+async fn assemble_for_resolved(
     state: &AppState,
-    config: &LlmConfig,
-    character_dto: &CharacterDto,
+    resolved: &ResolvedPromptTarget,
     history: &[ChatMessageDto],
+    trim: bool,
 ) -> PromptAssembly {
-    let mut assembly = assemble_raw_for_history(state, config, character_dto, history).await;
-    assembly.trim_to_budget(prompt_budget(config));
+    let books = load_books(&state.root, &resolved.config.active_world_books).await;
+    let user_name = resolved.config.effective_user_name();
+    let persona = resolved.config.effective_persona();
+    let history = if resolved.group.is_some() {
+        groups::group_history_messages(history, &resolved.character.name)
+    } else {
+        history.to_vec()
+    };
+    let mut assembly = assemble_prompt(
+        &resolved.character,
+        &persona,
+        &user_name,
+        &resolved.config.model,
+        &history,
+        &books,
+        &resolved.config.world_info,
+        active_prompt_preset(&resolved.config),
+    );
+    if let Some(override_text) = resolved
+        .prompt_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        assembly.messages.push(json!({
+            "role": "system",
+            "content": override_text
+        }));
+    }
+    if trim {
+        assembly.trim_to_budget(prompt_budget(&resolved.config));
+    }
     assembly
+}
+
+fn apply_message_speaker(message: &mut Value, speaker: Option<&SpeakerInfo>) {
+    let Some(speaker) = speaker else {
+        return;
+    };
+    if let Some(object) = message.as_object_mut() {
+        object.insert("name".to_string(), json!(speaker.name));
+        let extra = object.entry("extra").or_insert_with(|| json!({}));
+        if !extra.is_object() {
+            *extra = json!({});
+        }
+        if let Some(extra) = extra.as_object_mut() {
+            extra.insert("tavern_nsh_speaker".to_string(), json!(speaker.id));
+            extra.insert("tavern_nsh_speaker_name".to_string(), json!(speaker.name));
+        }
+    }
 }
 
 async fn commit_generated_reply(
@@ -532,7 +657,23 @@ async fn commit_generated_reply(
             .await?;
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
-        GenerationTarget::Swipe { message_index } => {
+        GenerationTarget::GroupAppend { speaker } => {
+            let chat = chat_store::add_message_with_speaker(
+                state,
+                character,
+                file,
+                false,
+                text,
+                generation_action,
+                Some((&speaker.id, &speaker.name)),
+            )
+            .await?;
+            serde_json::to_string(&chat).map_err(|error| error.to_string())
+        }
+        GenerationTarget::Swipe {
+            message_index,
+            speaker,
+        } => {
             let path = chat_file_path(&state.root, character, file)?;
             let mut lines = read_chat_lines(&path).await?;
             let line_index = message_index + 1;
@@ -541,6 +682,7 @@ async fn commit_generated_reply(
             }
             let mut message: Value =
                 serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
+            apply_message_speaker(&mut message, speaker.as_ref());
             insert_swipe_into_message(&mut message, text)?;
             lines[line_index] =
                 serde_json::to_string(&message).map_err(|error| error.to_string())?;
@@ -548,7 +690,10 @@ async fn commit_generated_reply(
             let chat = chat_store::read_chat_value(state, character, file).await?;
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
-        GenerationTarget::Continue { message_index } => {
+        GenerationTarget::Continue {
+            message_index,
+            speaker,
+        } => {
             let path = chat_file_path(&state.root, character, file)?;
             let mut lines = read_chat_lines(&path).await?;
             let line_index = message_index + 1;
@@ -557,6 +702,7 @@ async fn commit_generated_reply(
             }
             let mut message: Value =
                 serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
+            apply_message_speaker(&mut message, speaker.as_ref());
             append_to_message_content(&mut message, text)?;
             chat_store::set_generation_action(&mut message, generation_action);
             lines[line_index] =
@@ -572,18 +718,15 @@ async fn start_generation(
     state: Arc<AppState>,
     character: String,
     file: String,
-    character_dto: CharacterDto,
+    resolved: ResolvedPromptTarget,
     history: Vec<ChatMessageDto>,
-    config: LlmConfig,
     target: GenerationTarget,
     tail_instruction: Option<String>,
     generation_action: Option<String>,
 ) -> Result<String, String> {
-    let assembly = assemble_for_history(&state, &config, &character_dto, &history).await;
-    let api_key = state
-        .read_secret(&provider_secret_key(&config.provider))
-        .await?
-        .unwrap_or_default();
+    let assembly = assemble_for_resolved(&state, &resolved, &history, true).await;
+    let config = resolved.config;
+    let api_key = state.read_active_api_key(&config).await?;
     let mut wire_messages = assembly.messages;
     if let Some(instruction) = tail_instruction
         && !instruction.trim().is_empty()
@@ -722,6 +865,167 @@ fn finish_generation(stream_id: &str, status: &str, error: Option<String>, chat:
         state.error = error;
         state.chat = chat;
     });
+}
+
+fn persona_library_json(config: &LlmConfig) -> Result<String, String> {
+    serde_json::to_string(&json!({
+        "active_id": config.active_persona_id,
+        "personas": config.personas,
+    }))
+    .map_err(|error| error.to_string())
+}
+
+fn parse_default_context_window(value: &Value) -> Result<Option<u32>, String> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let parsed = value
+        .as_u64()
+        .or_else(|| {
+            value
+                .as_str()
+                .and_then(|text| text.trim().parse::<u64>().ok())
+        })
+        .ok_or_else(|| "context_window 需要是正整数".to_string())?;
+    if !(256..=1_000_000).contains(&parsed) {
+        return Err("context_window 超出范围".to_string());
+    }
+    Ok(Some(parsed as u32))
+}
+
+fn parse_profile_patch(
+    config: &LlmConfig,
+    existing: Option<&ConnectionProfile>,
+    value: &Value,
+) -> Result<(ConnectionProfile, Option<String>), String> {
+    let source = value
+        .as_object()
+        .ok_or_else(|| "连接配置数据需要是对象".to_string())?;
+    let is_new = existing.is_none();
+    let mut profile = match existing {
+        Some(existing) => existing.clone(),
+        None => ConnectionProfile::from_config(config, String::new(), "新连接".to_string()),
+    };
+    if let Some(name) = source.get("name") {
+        let name = name
+            .as_str()
+            .ok_or_else(|| "name 需要是字符串".to_string())?
+            .trim();
+        if !name.is_empty() {
+            profile.name = name.to_string();
+        }
+    }
+    if profile.name.trim().is_empty() {
+        profile.name = if is_new {
+            "新连接".to_string()
+        } else {
+            "未命名连接".to_string()
+        };
+    }
+    if let Some(value) = source.get("provider") {
+        let raw = value
+            .as_str()
+            .ok_or_else(|| "provider 需要是字符串".to_string())?;
+        profile.provider = normalize_provider(raw)?;
+    } else if profile.provider.trim().is_empty() {
+        profile.provider = "custom".to_string();
+    }
+    let provider = normalize_provider(&profile.provider)?;
+    profile.provider = provider.clone();
+    if let Some(value) = source.get("api_format") {
+        let raw = value
+            .as_str()
+            .ok_or_else(|| "api_format 需要是字符串".to_string())?;
+        profile.api_format = normalize_api_format(raw)?.to_string();
+    } else if provider == "custom" || is_local_provider(&provider) {
+        profile.api_format = normalize_api_format(&profile.api_format)?.to_string();
+    } else {
+        profile.api_format = provider_api_format(&provider, &profile.api_format)?.to_string();
+    }
+    if let Some(value) = source.get("base_url") {
+        profile.base_url = value
+            .as_str()
+            .ok_or_else(|| "base_url 需要是字符串".to_string())?
+            .trim()
+            .to_string();
+    }
+    if provider == "custom" {
+        if profile.base_url.trim().is_empty() && is_new {
+            profile.base_url = "http://localhost:11434/v1".to_string();
+        }
+        if profile.base_url.trim().is_empty() {
+            return Err("Base URL 不能为空".to_string());
+        }
+        provider::validate_endpoint_url(&profile.base_url)?;
+    } else if is_local_provider(&provider) {
+        if profile.base_url.trim().is_empty() {
+            profile.base_url = default_provider_base_url(&provider);
+        }
+        provider::validate_endpoint_url(&profile.base_url)?;
+    } else {
+        profile.base_url = default_provider_base_url(&provider);
+    }
+    if let Some(value) = source.get("model") {
+        profile.model = value
+            .as_str()
+            .ok_or_else(|| "model 需要是字符串".to_string())?
+            .trim()
+            .to_string();
+    }
+    if profile.model.trim().is_empty() && is_new {
+        profile.model = "local-model".to_string();
+    }
+    if profile.model.trim().is_empty() {
+        return Err("模型名称不能为空".to_string());
+    }
+    if let Some(value) = source.get("temperature") {
+        profile.temperature = parse_optional_number(value, "temperature", 0.0, 2.0)?;
+    }
+    if let Some(value) = source.get("max_tokens") {
+        profile.max_tokens = parse_optional_max_tokens(value)?;
+    }
+    if let Some(value) = source.get("top_p") {
+        profile.top_p = parse_optional_number(value, "top_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("frequency_penalty") {
+        profile.frequency_penalty =
+            parse_optional_number(value, "frequency_penalty", -2.0, 2.0)?;
+    }
+    if let Some(value) = source.get("presence_penalty") {
+        profile.presence_penalty =
+            parse_optional_number(value, "presence_penalty", -2.0, 2.0)?;
+    }
+    if let Some(value) = source.get("top_k") {
+        profile.top_k = parse_optional_u32(value, "top_k", 0, 500)?;
+    }
+    if let Some(value) = source.get("reasoning_effort") {
+        profile.reasoning_effort = parse_optional_reasoning_effort(value)?;
+    }
+    if let Some(value) = source.get("include_reasoning") {
+        profile.include_reasoning = parse_optional_bool(value, "include_reasoning")?;
+    }
+    if let Some(value) = source.get("custom_headers") {
+        profile.custom_headers = parse_custom_headers(value)?;
+    }
+    if let Some(value) = source.get("extra_body") {
+        profile.extra_body = parse_extra_body(value)?;
+    }
+    if let Some(value) = source.get("prompt_cache_ttl") {
+        let ttl = value
+            .as_str()
+            .ok_or_else(|| "prompt_cache_ttl 需要是字符串".to_string())?;
+        profile.prompt_cache_ttl = normalize_cache_ttl(ttl)?.to_string();
+    }
+    if let Some(value) = source.get("context_window") {
+        profile.context_window = parse_default_context_window(value)?;
+    }
+    let api_key = source
+        .get("api_key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(str::to_string);
+    Ok((profile, api_key))
 }
 
 #[native_module("tavern-nsh-native")]
@@ -1005,6 +1309,13 @@ impl Tavern {
             kernel.write_secret("custom", api_key).await?;
         }
         let mut config = kernel.read_config().await;
+        if !api_key.is_empty()
+            && let Some(profile_id) = config.active_connection_profile_id.as_deref()
+        {
+            kernel
+                .write_secret(&profile_secret_key(profile_id), api_key)
+                .await?;
+        }
         config.provider = "custom".to_string();
         config.api_format = "openai_compat".to_string();
         config.base_url = base_url;
@@ -1014,6 +1325,15 @@ impl Tavern {
         } else {
             user_name
         };
+        if let Some(active_id) = config.active_persona_id.clone()
+            && let Some(persona) = config
+                .personas
+                .iter_mut()
+                .find(|persona| persona.id == active_id)
+        {
+            persona.name = config.user_name.clone();
+        }
+        prepare_config_for_write(&mut config);
         kernel.write_config(&config).await
     }
 
@@ -1032,6 +1352,7 @@ impl Tavern {
         let mut config = kernel.read_config().await;
         apply_provider_config_patch(&kernel, &mut config, source).await?;
         apply_options_patch(&mut config, source)?;
+        prepare_config_for_write(&mut config);
         kernel.write_config(&config).await?;
         let view = build_config_view(&kernel, config).await?;
         serde_json::to_string(&view).map_err(|error| error.to_string())
@@ -1066,6 +1387,7 @@ impl Tavern {
             .ok_or_else(|| "设置数据无效".to_string())?;
         let mut config = kernel.read_config().await;
         apply_options_patch(&mut config, source)?;
+        prepare_config_for_write(&mut config);
         kernel.write_config(&config).await?;
         let view = build_config_view(&kernel, config).await?;
         serde_json::to_string(&view).map_err(|error| error.to_string())
@@ -1181,16 +1503,16 @@ impl Tavern {
         if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
             return Err("请先在设置中配置模型接口".to_string());
         }
-        let character_dto = kernel.get_character(&character).await?;
+        let resolved =
+            resolve_prompt_target(&kernel, config, &character, &file, None).await?;
         let chat = chat_store::add_message(&kernel, &character, &file, true, text, None).await?;
         let history = chat_store::messages_from_chat_value(&chat);
         start_generation(
             kernel,
             character,
             file,
-            character_dto,
+            resolved,
             history,
-            config,
             GenerationTarget::Append { is_user: false },
             None,
             None,
@@ -1204,12 +1526,13 @@ impl Tavern {
         if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
             return Err("请先在设置中配置模型接口".to_string());
         }
-        let character_dto = kernel.get_character(&character).await?;
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
         if messages.is_empty() {
             return Err("没有可重新生成的消息".to_string());
         }
+        let resolved =
+            resolve_prompt_target(&kernel, config, &character, &file, None).await?;
         let last_is_assistant = !messages.last().expect("checked nonempty").is_user;
         let (history, target) = if last_is_assistant {
             let last_index = messages.len() - 1;
@@ -1217,6 +1540,7 @@ impl Tavern {
                 messages[..last_index].to_vec(),
                 GenerationTarget::Swipe {
                     message_index: last_index,
+                    speaker: None,
                 },
             )
         } else {
@@ -1226,9 +1550,8 @@ impl Tavern {
             kernel,
             character,
             file,
-            character_dto,
+            resolved,
             history,
-            config,
             target,
             None,
             None,
@@ -1242,16 +1565,20 @@ impl Tavern {
         if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
             return Err("请先在设置中配置模型接口".to_string());
         }
-        let character_dto = kernel.get_character(&character).await?;
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
         let Some(index) = messages.iter().rposition(|m| m.is_prompt_visible()) else {
             return Err("没有可续写的消息".to_string());
         };
+        let resolved =
+            resolve_prompt_target(&kernel, config, &character, &file, None).await?;
         let target = if messages[index].is_user {
             GenerationTarget::Append { is_user: false }
         } else {
-            GenerationTarget::Continue { message_index: index }
+            GenerationTarget::Continue {
+                message_index: index,
+                speaker: None,
+            }
         };
         let tail = Some(
             "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.".to_string(),
@@ -1260,9 +1587,8 @@ impl Tavern {
             kernel,
             character,
             file,
-            character_dto,
+            resolved,
             messages,
-            config,
             target,
             tail,
             Some("continue".to_string()),
@@ -1276,10 +1602,11 @@ impl Tavern {
         if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
             return Err("请先在设置中配置模型接口".to_string());
         }
-        let character_dto = kernel.get_character(&character).await?;
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let user_name = config.effective_user_name();
+        let resolved =
+            resolve_prompt_target(&kernel, config, &character, &file, None).await?;
+        let user_name = resolved.config.effective_user_name();
         let tail = Some(format!(
             "Write the next message as the user \"{user_name}\" in first person. Output only the message text, with no name prefix or explanation."
         ));
@@ -1287,9 +1614,8 @@ impl Tavern {
             kernel,
             character,
             file,
-            character_dto,
+            resolved,
             messages,
-            config,
             GenerationTarget::Draft,
             tail,
             Some("impersonate".to_string()),
@@ -1303,11 +1629,12 @@ impl Tavern {
         if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
             return Err("请先在设置中配置模型接口".to_string());
         }
-        let character_dto = kernel.get_character(&character).await?;
         let chat =
             chat_store::add_message(&kernel, &character, &file, true, "（旁白推进）", None).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let user_name = config.effective_user_name();
+        let resolved =
+            resolve_prompt_target(&kernel, config, &character, &file, None).await?;
+        let user_name = resolved.config.effective_user_name();
         let tail = Some(format!(
             "As the narrator, briefly advance the scene and describe what happens next. Do not speak or act for the user \"{user_name}\"."
         ));
@@ -1315,14 +1642,570 @@ impl Tavern {
             kernel,
             character,
             file,
-            character_dto,
+            resolved,
             messages,
-            config,
             GenerationTarget::Append { is_user: false },
             tail,
             Some("nudge".to_string()),
         )
         .await
+    }
+
+    pub async fn list_groups() -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        groups::list_groups_json(&kernel).await
+    }
+
+    pub async fn get_group(group_id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let group = groups::load_group(&kernel, &group_id).await?;
+        serde_json::to_string(&group).map_err(|error| error.to_string())
+    }
+
+    pub async fn save_group(group_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let group = groups::save_group(&kernel, &group_json).await?;
+        serde_json::to_string(&group).map_err(|error| error.to_string())
+    }
+
+    pub async fn delete_group(group_id: String) -> Result<(), String> {
+        let kernel = current_kernel().await?;
+        groups::delete_group(&kernel, &group_id).await
+    }
+
+    pub async fn create_group_chat(
+        group_id: String,
+        first_message: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        let user_name = config.effective_user_name();
+        groups::create_group_chat(
+            &kernel,
+            &group_id,
+            if first_message.trim().is_empty() {
+                None
+            } else {
+                Some(first_message.as_str())
+            },
+            &user_name,
+        )
+        .await
+    }
+
+    pub async fn set_group_speaker(
+        group_id: String,
+        file: String,
+        speaker_id: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let group = groups::set_group_speaker(&kernel, &group_id, &file, &speaker_id).await?;
+        serde_json::to_string(&group).map_err(|error| error.to_string())
+    }
+
+    pub async fn send_group_message(
+        group_id: String,
+        file: String,
+        text: String,
+        speaker: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("消息不能为空".to_string());
+        }
+        let text = regex_scripts::apply_for_target(&kernel.root, text, "user").await;
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("消息不能为空".to_string());
+        }
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let group = groups::load_group(&kernel, &group_id).await?;
+        let requested = if speaker.trim().is_empty() {
+            None
+        } else {
+            Some(speaker.trim())
+        };
+        let member =
+            groups::choose_speaker_for_chat(&kernel, &group, &file, requested).await?;
+        let saved = groups::persist_active_speaker(&kernel, &group, &file, &member).await?;
+        let resolved = resolve_prompt_target(
+            &kernel,
+            config,
+            &group_id,
+            &file,
+            saved.active_speaker.as_deref(),
+        )
+        .await?;
+        let chat = chat_store::add_message(&kernel, &group_id, &file, true, text, None).await?;
+        let history = chat_store::messages_from_chat_value(&chat);
+        let speaker_info = SpeakerInfo {
+            id: member.character.clone(),
+            name: member.name.clone(),
+        };
+        start_generation(
+            kernel,
+            group_id,
+            file,
+            resolved,
+            history,
+            GenerationTarget::GroupAppend {
+                speaker: speaker_info,
+            },
+            None,
+            None,
+        )
+        .await
+    }
+
+    pub async fn regenerate_group_reply(
+        group_id: String,
+        file: String,
+        speaker: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let group = groups::load_group(&kernel, &group_id).await?;
+        let chat = chat_store::read_chat_value(&kernel, &group_id, &file).await?;
+        let messages = chat_store::messages_from_chat_value(&chat);
+        if messages.is_empty() {
+            return Err("没有可重新生成的消息".to_string());
+        }
+        let last_is_assistant = !messages.last().expect("checked nonempty").is_user;
+        let last_assistant = messages
+            .iter()
+            .rev()
+            .find(|message| !message.is_user && !message.is_system);
+        let requested_id = if !speaker.trim().is_empty() {
+            Some(speaker.trim().to_string())
+        } else {
+            group.active_speaker.clone().or_else(|| {
+                last_assistant.and_then(|message| {
+                    groups::speaker_from_message(&group, message)
+                        .map(|member| member.character.clone())
+                })
+            })
+        };
+        let member = groups::choose_speaker_for_chat(
+            &kernel,
+            &group,
+            &file,
+            requested_id.as_deref(),
+        )
+        .await?;
+        let saved = groups::persist_active_speaker(&kernel, &group, &file, &member).await?;
+        let resolved = resolve_prompt_target(
+            &kernel,
+            config,
+            &group_id,
+            &file,
+            saved.active_speaker.as_deref(),
+        )
+        .await?;
+        let speaker_info = SpeakerInfo {
+            id: member.character.clone(),
+            name: member.name.clone(),
+        };
+        let (history, target) = if last_is_assistant {
+            let last_index = messages.len() - 1;
+            (
+                messages[..last_index].to_vec(),
+                GenerationTarget::Swipe {
+                    message_index: last_index,
+                    speaker: Some(speaker_info),
+                },
+            )
+        } else {
+            (
+                messages,
+                GenerationTarget::GroupAppend {
+                    speaker: speaker_info,
+                },
+            )
+        };
+        start_generation(
+            kernel,
+            group_id,
+            file,
+            resolved,
+            history,
+            target,
+            None,
+            None,
+        )
+        .await
+    }
+
+    pub async fn continue_group_reply(
+        group_id: String,
+        file: String,
+        speaker: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let group = groups::load_group(&kernel, &group_id).await?;
+        let chat = chat_store::read_chat_value(&kernel, &group_id, &file).await?;
+        let messages = chat_store::messages_from_chat_value(&chat);
+        let Some(index) = messages.iter().rposition(|m| m.is_prompt_visible()) else {
+            return Err("没有可续写的消息".to_string());
+        };
+        let requested_id = if !speaker.trim().is_empty() {
+            Some(speaker.trim().to_string())
+        } else {
+            group.active_speaker.clone().or_else(|| {
+                groups::speaker_from_message(&group, &messages[index])
+                    .map(|member| member.character.clone())
+            })
+        };
+        let member = groups::choose_speaker_for_chat(
+            &kernel,
+            &group,
+            &file,
+            requested_id.as_deref(),
+        )
+        .await?;
+        let saved = groups::persist_active_speaker(&kernel, &group, &file, &member).await?;
+        let resolved = resolve_prompt_target(
+            &kernel,
+            config,
+            &group_id,
+            &file,
+            saved.active_speaker.as_deref(),
+        )
+        .await?;
+        let speaker_info = SpeakerInfo {
+            id: member.character.clone(),
+            name: member.name.clone(),
+        };
+        let target = if messages[index].is_user {
+            GenerationTarget::GroupAppend {
+                speaker: speaker_info,
+            }
+        } else {
+            GenerationTarget::Continue {
+                message_index: index,
+                speaker: Some(speaker_info),
+            }
+        };
+        let tail = Some(
+            "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.".to_string(),
+        );
+        start_generation(
+            kernel,
+            group_id,
+            file,
+            resolved,
+            messages,
+            target,
+            tail,
+            Some("continue".to_string()),
+        )
+        .await
+    }
+
+    pub async fn list_personas() -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        persona_library_json(&config)
+    }
+
+    pub async fn save_persona(persona_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let value: Value =
+            serde_json::from_str(&persona_json).map_err(|error| format!("人设数据无效：{error}"))?;
+        let source = value
+            .as_object()
+            .ok_or_else(|| "人设数据需要是对象".to_string())?;
+        let mut config = kernel.read_config().await;
+        let requested_id = source
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let existing_index = if requested_id.is_empty() {
+            None
+        } else {
+            config
+                .personas
+                .iter()
+                .position(|persona| persona.id == requested_id)
+        };
+        let mut persona = match existing_index {
+            Some(index) => config.personas[index].clone(),
+            None => Persona {
+                id: new_persona_id(),
+                name: String::new(),
+                description: String::new(),
+                avatar: String::new(),
+                color: "#6366f1".to_string(),
+            },
+        };
+        if let Some(value) = source.get("name").or_else(|| source.get("user_name")) {
+            persona.name = value
+                .as_str()
+                .ok_or_else(|| "name 需要是字符串".to_string())?
+                .trim()
+                .to_string();
+        }
+        if let Some(value) = source.get("description").or_else(|| source.get("persona")) {
+            persona.description = value
+                .as_str()
+                .ok_or_else(|| "description 需要是字符串".to_string())?
+                .to_string();
+        }
+        if let Some(value) = source.get("avatar") {
+            persona.avatar = value
+                .as_str()
+                .ok_or_else(|| "avatar 需要是字符串".to_string())?
+                .trim()
+                .to_string();
+        }
+        if let Some(value) = source.get("color") {
+            persona.color = value
+                .as_str()
+                .ok_or_else(|| "color 需要是字符串".to_string())?
+                .trim()
+                .to_string();
+        }
+        if persona.name.trim().is_empty() {
+            return Err("人设名称不能为空".to_string());
+        }
+        if let Some(index) = existing_index {
+            config.personas[index] = persona.clone();
+        } else {
+            config.personas.push(persona.clone());
+            if config.active_persona_id.is_none() {
+                config.active_persona_id = Some(persona.id.clone());
+            }
+        }
+        if config.active_persona_id.as_deref() == Some(persona.id.as_str()) {
+            sync_legacy_persona_fields(&mut config);
+        }
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        persona_library_json(&config)
+    }
+
+    pub async fn set_active_persona(persona_id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let mut config = kernel.read_config().await;
+        let id = persona_id.trim();
+        if !config.personas.iter().any(|persona| persona.id == id) {
+            return Err("找不到用户人设".to_string());
+        }
+        config.active_persona_id = Some(id.to_string());
+        sync_legacy_persona_fields(&mut config);
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        persona_library_json(&config)
+    }
+
+    pub async fn delete_persona(persona_id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let mut config = kernel.read_config().await;
+        let id = persona_id.trim();
+        if !config.personas.iter().any(|persona| persona.id == id) {
+            return Err("找不到用户人设".to_string());
+        }
+        if config.personas.len() <= 1 {
+            return Err("至少保留一个用户人设".to_string());
+        }
+        config.personas.retain(|persona| persona.id != id);
+        if config.active_persona_id.as_deref() == Some(id) {
+            config.active_persona_id = config.personas.first().map(|persona| persona.id.clone());
+            sync_legacy_persona_fields(&mut config);
+        }
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        persona_library_json(&config)
+    }
+
+    pub async fn save_connection_profile(profile_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let value: Value = serde_json::from_str(&profile_json)
+            .map_err(|error| format!("连接配置数据无效：{error}"))?;
+        let requested_id = value
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let mut config = kernel.read_config().await;
+        let existing = if requested_id.is_empty() {
+            None
+        } else {
+            config
+                .connection_profiles
+                .iter()
+                .find(|profile| profile.id == requested_id)
+                .cloned()
+        };
+        let is_new = existing.is_none() && requested_id.is_empty();
+        let (mut profile, api_key) = parse_profile_patch(&config, existing.as_ref(), &value)?;
+        if requested_id.is_empty() {
+            profile.id = new_profile_id();
+        } else {
+            profile.id = requested_id;
+        }
+        let becomes_active = is_new
+            || config.active_connection_profile_id.as_deref() == Some(profile.id.as_str());
+        if let Some(key) = api_key.as_deref() {
+            kernel
+                .write_secret(&profile_secret_key(&profile.id), key)
+                .await?;
+            if becomes_active {
+                let provider = normalize_provider(&profile.provider)?;
+                kernel
+                    .write_secret(&provider_secret_key(&provider), key)
+                    .await?;
+            }
+        }
+        if is_new {
+            config.connection_profiles.push(profile.clone());
+            config.active_connection_profile_id = Some(profile.id.clone());
+        } else if let Some(existing) = config
+            .connection_profiles
+            .iter_mut()
+            .find(|entry| entry.id == profile.id)
+        {
+            *existing = profile.clone();
+        } else {
+            return Err("找不到连接配置".to_string());
+        }
+        if becomes_active {
+            profile.apply_to_config(&mut config);
+        }
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        let view = build_config_view(&kernel, config).await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    pub async fn activate_connection_profile(profile_id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let mut config = kernel.read_config().await;
+        let profile = config::activate_profile_in_config(&mut config, &profile_id)?;
+        let _ = profile;
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        let view = build_config_view(&kernel, config).await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    pub async fn rename_connection_profile(
+        profile_id: String,
+        name: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("连接配置名称不能为空".to_string());
+        }
+        let mut config = kernel.read_config().await;
+        let profile = config
+            .connection_profiles
+            .iter_mut()
+            .find(|profile| profile.id == profile_id.trim())
+            .ok_or_else(|| "找不到连接配置".to_string())?;
+        profile.name = name.to_string();
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        let view = build_config_view(&kernel, config).await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    pub async fn delete_connection_profile(profile_id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let mut config = kernel.read_config().await;
+        let id = profile_id.trim().to_string();
+        let before = config.connection_profiles.len();
+        let was_active = config.active_connection_profile_id.as_deref() == Some(id.as_str());
+        config.connection_profiles.retain(|profile| profile.id != id);
+        if config.connection_profiles.len() == before {
+            return Err("找不到连接配置".to_string());
+        }
+        if config.connection_profiles.is_empty() {
+            config
+                .connection_profiles
+                .push(ConnectionProfile::from_config(
+                    &config,
+                    new_profile_id(),
+                    "默认连接".to_string(),
+                ));
+            config.active_connection_profile_id =
+                Some(config.connection_profiles[0].id.clone());
+        } else if was_active {
+            let next = config.connection_profiles[0].clone();
+            next.apply_to_config(&mut config);
+            config.active_connection_profile_id = Some(next.id);
+        }
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await?;
+        let view = build_config_view(&kernel, config).await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    pub async fn get_chat_bindings(character: String, file: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        let view = bindings::get_chat_bindings(&kernel, &config, &character, &file).await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    pub async fn save_chat_bindings(
+        character: String,
+        file: String,
+        patch_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        let view = bindings::save_chat_bindings(
+            &kernel,
+            &config,
+            &character,
+            &file,
+            &patch_json,
+        )
+        .await?;
+        serde_json::to_string(&view).map_err(|error| error.to_string())
+    }
+
+    pub async fn export_chat_lore(character: String, file: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let bindings = bindings::load_bindings(&kernel, &character, &file).await?;
+        let lore = bindings
+            .chat_lore
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "当前聊天未绑定聊天世界书".to_string())?;
+        kernel.read_world_book(lore).await
+    }
+
+    pub async fn import_chat_lore(
+        character: String,
+        file: String,
+        name: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let imported = kernel.import_world_book(&name, &bytes).await?;
+        let config = kernel.read_config().await;
+        let mut bindings = bindings::load_bindings(&kernel, &character, &file).await?;
+        bindings.chat_lore = Some(imported);
+        bindings::write_bindings(&kernel, &character, &file, &bindings).await?;
+        let view = bindings::build_view(&config, &bindings);
+        serde_json::to_string(&view).map_err(|error| error.to_string())
     }
 
     pub fn poll_generation(stream_id: String) -> Result<String, String> {
@@ -1393,22 +2276,22 @@ impl Tavern {
     pub async fn preview_prompt(character: String, file: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         let config = kernel.read_config().await;
-        let character_dto = kernel.get_character(&character).await?;
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let assembly = assemble_for_history(&kernel, &config, &character_dto, &messages).await;
+        let resolved = resolve_prompt_target(&kernel, config, &character, &file, None).await?;
+        let assembly = assemble_for_resolved(&kernel, &resolved, &messages, true).await;
         serde_json::to_string(&assembly.messages).map_err(|error| error.to_string())
     }
 
     pub async fn preview_prompt_detail(character: String, file: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         let config = kernel.read_config().await;
-        let character_dto = kernel.get_character(&character).await?;
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let assembly = assemble_for_history(&kernel, &config, &character_dto, &messages).await;
-        let window = effective_context_window(&config);
-        let reserve = config.max_tokens.unwrap_or(0) as usize;
+        let resolved = resolve_prompt_target(&kernel, config, &character, &file, None).await?;
+        let assembly = assemble_for_resolved(&kernel, &resolved, &messages, true).await;
+        let window = effective_context_window(&resolved.config);
+        let reserve = resolved.config.max_tokens.unwrap_or(0) as usize;
         serde_json::to_string(&assembly.detail_value(window, reserve))
             .map_err(|error| error.to_string())
     }
@@ -1416,12 +2299,12 @@ impl Tavern {
     pub async fn context_stats(character: String, file: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         let config = kernel.read_config().await;
-        let character_dto = kernel.get_character(&character).await?;
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let assembly = assemble_raw_for_history(&kernel, &config, &character_dto, &messages).await;
-        let window = effective_context_window(&config);
-        let reserve = config.max_tokens.unwrap_or(0) as usize;
+        let resolved = resolve_prompt_target(&kernel, config, &character, &file, None).await?;
+        let assembly = assemble_for_resolved(&kernel, &resolved, &messages, false).await;
+        let window = effective_context_window(&resolved.config);
+        let reserve = resolved.config.max_tokens.unwrap_or(0) as usize;
         serde_json::to_string(&assembly.token_stats(window, reserve))
             .map_err(|error| error.to_string())
     }
@@ -2919,7 +3802,7 @@ mod tests {
             &kernel,
             "default_Seraphina",
             &file,
-            &GenerationTarget::Continue { message_index: 0 },
+            &GenerationTarget::Continue { message_index: 0, speaker: None },
             "续写片段",
             Some("continue"),
         )
@@ -2965,7 +3848,7 @@ mod tests {
             &kernel,
             "default_Seraphina",
             &file,
-            &GenerationTarget::Swipe { message_index: 0 },
+            &GenerationTarget::Swipe { message_index: 0, speaker: None },
             "候选二",
             None,
         )
@@ -2978,6 +3861,462 @@ mod tests {
             json!(["开场续写片段", "候选二"])
         );
         let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    async fn create_test_character(
+        kernel: &Arc<AppState>,
+        name: &str,
+        description: &str,
+    ) -> CharacterDto {
+        let card = json!({
+            "spec": "chara_card_v2",
+            "spec_version": "2.0",
+            "data": {
+                "name": name,
+                "description": description,
+                "personality": "测试性格",
+                "scenario": "测试场景",
+                "first_mes": format!("{name} 的开场"),
+                "mes_example": "",
+                "creator_notes": "",
+                "system_prompt": "",
+                "post_history_instructions": "",
+                "alternate_greetings": [],
+                "tags": [],
+                "creator": "tester",
+                "character_version": "1.0",
+                "extensions": {}
+            }
+        });
+        kernel
+            .create_character(&card.to_string())
+            .await
+            .expect("create test character")
+    }
+
+    #[tokio::test]
+    async fn group_chat_speaker_selection_prompt_and_metadata_work() {
+        let root = std::env::temp_dir().join(format!("tavern-nsh-group-{}", next_id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let kernel = Arc::new(build_kernel(root.clone()).await.expect("kernel"));
+        let first = create_test_character(&kernel, "甲", "甲的角色描述").await;
+        let second = create_test_character(&kernel, "乙", "乙的角色描述").await;
+        let first_id = first.avatar.trim_end_matches(".png").to_string();
+        let second_id = second.avatar.trim_end_matches(".png").to_string();
+
+        let saved = crate::groups::save_group(
+            &kernel,
+            &json!({
+                "name": "测试群聊",
+                "members": [
+                    {"character": first_id, "muted": false},
+                    {"character": second_id, "muted": false}
+                ],
+                "speaker_mode": "round_robin",
+                "greeting": "群聊开始 {{user}} 与 {{char}}"
+            })
+            .to_string(),
+        )
+        .await
+        .expect("save group");
+        assert!(!saved.id.is_empty());
+        assert_eq!(saved.members[0].name, "甲");
+        assert_eq!(saved.members[1].name, "乙");
+
+        let chat_json = crate::groups::create_group_chat(&kernel, &saved.id, None, "User")
+            .await
+            .expect("create group chat");
+        let chat_value: Value = serde_json::from_str(&chat_json).expect("chat json");
+        let file = chat_value["file_name"].as_str().expect("file").to_string();
+        assert_eq!(chat_value["group_id"], json!(saved.id));
+        assert_eq!(chat_value["messages"][0]["name"], json!("甲"));
+        assert_eq!(
+            chat_value["messages"][0]["mes"],
+            json!("群聊开始 User 与 甲")
+        );
+
+        // Round-robin chooses the next unmuted member after the last speaker.
+        let next = crate::groups::choose_speaker_for_chat(&kernel, &saved, &file, None)
+            .await
+            .expect("next speaker");
+        assert_eq!(next.character, second_id);
+
+        // Manual selection persists into the chat header and resolves to that speaker.
+        let manual = crate::groups::save_group(
+            &kernel,
+            &json!({
+                "id": saved.id,
+                "name": "测试群聊",
+                "members": [
+                    {"character": first_id, "muted": false},
+                    {"character": second_id, "muted": false}
+                ],
+                "speaker_mode": "manual",
+                "greeting": "群聊开始 {{user}} 与 {{char}}"
+            })
+            .to_string(),
+        )
+        .await
+        .expect("save manual group");
+        let selected = crate::groups::set_group_speaker(&kernel, &manual.id, &file, &second_id)
+            .await
+            .expect("set speaker");
+        assert_eq!(selected.active_speaker.as_deref(), Some(second_id.as_str()));
+        let chat = chat_store::read_chat_value(&kernel, &manual.id, &file)
+            .await
+            .expect("read group chat");
+        assert_eq!(chat["group_speaker"], json!(second_id));
+
+        let chat = chat_store::add_message(&kernel, &manual.id, &file, true, "大家好", None)
+            .await
+            .expect("user message");
+        let history = chat_store::messages_from_chat_value(&chat);
+        let config = kernel.read_config().await;
+        let resolved = resolve_prompt_target(&kernel, config, &manual.id, &file, None)
+            .await
+            .expect("resolve group target");
+        assert_eq!(resolved.character.name, "乙");
+        let assembly = assemble_for_resolved(&kernel, &resolved, &history, true).await;
+        let prompt: String = assembly
+            .messages
+            .iter()
+            .filter_map(|message| message.get("content").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(prompt.contains("甲的角色描述"));
+        assert!(prompt.contains("乙的角色描述"));
+        assert!(prompt.contains("测试群聊"));
+        assert!(prompt.contains("[甲]: 群聊开始 User 与 甲"));
+        assert!(prompt.contains("大家好"));
+
+        // Muting a member removes them from speaker selection.
+        let muted = crate::groups::save_group(
+            &kernel,
+            &json!({
+                "id": manual.id,
+                "name": "测试群聊",
+                "members": [
+                    {"character": first_id, "muted": false},
+                    {"character": second_id, "muted": true}
+                ],
+                "speaker_mode": "round_robin"
+            })
+            .to_string(),
+        )
+        .await
+        .expect("muted group");
+        let speaker = crate::groups::choose_speaker_for_chat(&kernel, &muted, &file, None)
+            .await
+            .expect("muted selection");
+        assert_eq!(speaker.character, first_id);
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn chat_bindings_override_resolution_and_isolate_chats() {
+        let root = std::env::temp_dir().join(format!("tavern-nsh-bindings-{}", next_id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let kernel = Arc::new(build_kernel(root.clone()).await.expect("kernel"));
+        let bytes_a = serde_json::to_vec(&json!({
+            "entries": {"0": {"uid": 0, "key": ["x"], "comment": "A", "content": "世界A的设定内容", "constant": true}}
+        }))
+        .expect("lore A bytes");
+        let lore_a = kernel
+            .import_world_book("LoreA.json", &bytes_a)
+            .await
+            .expect("LoreA");
+        let bytes_b = serde_json::to_vec(&json!({
+            "entries": {"0": {"uid": 0, "key": ["x"], "comment": "B", "content": "世界B的设定内容", "constant": true}}
+        }))
+        .expect("lore B bytes");
+        let lore_b = kernel
+            .import_world_book("LoreB.json", &bytes_b)
+            .await
+            .expect("LoreB");
+        let mut config = kernel.read_config().await;
+        config.personas.push(Persona {
+            id: "persona-traveler".to_string(),
+            name: "旅人".to_string(),
+            description: "旅行者人设描述".to_string(),
+            avatar: String::new(),
+            color: "#123456".to_string(),
+        });
+        let preset: PromptPreset = serde_json::from_value(json!({
+            "name": "聊天预设",
+            "layers": [{
+                "id": "persona",
+                "enabled": true,
+                "role": "system",
+                "content": null,
+                "section": "prefix"
+            }, {
+                "id": "world_info",
+                "enabled": true,
+                "role": "system",
+                "content": null,
+                "section": "prefix"
+            }, {
+                "id": "custom-prefix",
+                "enabled": true,
+                "role": "system",
+                "content": "聊天预设核心内容",
+                "section": "prefix"
+            }],
+            "disabled_layers": []
+        }))
+        .expect("preset");
+        config.prompt_presets.push(config::PromptPresetRecord {
+            id: "preset-chat".to_string(),
+            preset,
+        });
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await.expect("write config");
+
+        let chat_a = chat_store::create_chat(&kernel, "default_Seraphina", "User", "欢迎A")
+            .await
+            .expect("chat A");
+        let file_a = serde_json::from_str::<Value>(&chat_a).expect("chat A json")["file_name"]
+            .as_str()
+            .expect("file A")
+            .to_string();
+        let chat_b = chat_store::create_chat(&kernel, "default_Seraphina", "User", "欢迎B")
+            .await
+            .expect("chat B");
+        let file_b = serde_json::from_str::<Value>(&chat_b).expect("chat B json")["file_name"]
+            .as_str()
+            .expect("file B")
+            .to_string();
+
+        let config = kernel.read_config().await;
+        crate::bindings::save_chat_bindings(
+            &kernel,
+            &config,
+            "default_Seraphina",
+            &file_a,
+            &json!({
+                "persona_id": "persona-traveler",
+                "prompt_preset_id": "preset-chat",
+                "active_world_books": [lore_b],
+                "chat_lore": lore_a,
+                "prompt_override": "聊天A覆盖指令"
+            })
+            .to_string(),
+        )
+        .await
+        .expect("save bindings A");
+        crate::bindings::save_chat_bindings(
+            &kernel,
+            &config,
+            "default_Seraphina",
+            &file_b,
+            &json!({ "prompt_override": "聊天B覆盖指令" }).to_string(),
+        )
+        .await
+        .expect("save bindings B");
+
+        let view_a = crate::bindings::get_chat_bindings(
+            &kernel,
+            &config,
+            "default_Seraphina",
+            &file_a,
+        )
+        .await
+        .expect("view A");
+        assert_eq!(view_a.effective_persona_name.as_deref(), Some("旅人"));
+        assert_eq!(
+            view_a.effective_prompt_preset_name.as_deref(),
+            Some("聊天预设")
+        );
+        assert!(view_a.active_world_books.contains(&lore_a));
+        assert!(view_a.active_world_books.contains(&lore_b));
+        let view_b = crate::bindings::get_chat_bindings(
+            &kernel,
+            &config,
+            "default_Seraphina",
+            &file_b,
+        )
+        .await
+        .expect("view B");
+        assert_ne!(view_b.effective_persona_name.as_deref(), Some("旅人"));
+        assert_eq!(view_b.effective_prompt_preset_name, None);
+        assert!(view_b.active_world_books.is_empty());
+
+        let assemble_chat = |file: String| {
+            let kernel = kernel.clone();
+            let config = config.clone();
+            async move {
+                let chat = chat_store::read_chat_value(&kernel, "default_Seraphina", &file)
+                    .await
+                    .expect("chat");
+                let history = chat_store::messages_from_chat_value(&chat);
+                let resolved =
+                    resolve_prompt_target(&kernel, config, "default_Seraphina", &file, None)
+                        .await
+                        .expect("resolve");
+                let assembly = assemble_for_resolved(&kernel, &resolved, &history, false).await;
+                let prompt = assembly
+                    .messages
+                    .iter()
+                    .filter_map(|message| message.get("content").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                (resolved.config.effective_user_name(), prompt)
+            }
+        };
+        let (user_a, prompt_a) = assemble_chat(file_a.clone()).await;
+        assert_eq!(user_a, "旅人");
+        assert!(prompt_a.contains("旅行者人设描述"));
+        assert!(prompt_a.contains("聊天预设核心内容"));
+        assert!(prompt_a.contains("世界A的设定内容"));
+        assert!(prompt_a.contains("世界B的设定内容"));
+        assert!(prompt_a.contains("聊天A覆盖指令"));
+        assert!(!prompt_a.contains("聊天B覆盖指令"));
+
+        let (user_b, prompt_b) = assemble_chat(file_b.clone()).await;
+        assert_eq!(user_b, "User");
+        assert!(prompt_b.contains("聊天B覆盖指令"));
+        assert!(!prompt_b.contains("聊天A覆盖指令"));
+        assert!(!prompt_b.contains("旅行者人设描述"));
+        assert!(!prompt_b.contains("世界A的设定内容"));
+        assert!(!prompt_b.contains("聊天预设核心内容"));
+
+        // Resolving per-chat overrides must not mutate the global defaults.
+        let fresh = kernel.read_config().await;
+        assert_eq!(fresh.active_persona_id.as_deref(), Some("persona-default"));
+        assert_eq!(fresh.active_prompt_preset_id, None);
+        assert!(fresh.active_world_books.is_empty());
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn connection_profiles_switch_config_secrets_and_text_completion() {
+        let root = std::env::temp_dir().join(format!("tavern-nsh-profiles-{}", next_id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let kernel = Arc::new(build_kernel(root.clone()).await.expect("kernel"));
+        let mut config = kernel.read_config().await;
+        config.provider = "custom".to_string();
+        config.api_format = "openai_compat".to_string();
+        config.base_url = "http://old.test/v1".to_string();
+        config.model = "old-model".to_string();
+        prepare_config_for_write(&mut config);
+        kernel.write_config(&config).await.expect("write config");
+        kernel
+            .write_secret(&profile_secret_key("profile-default"), "old-key")
+            .await
+            .expect("old key");
+
+        let mut config = kernel.read_config().await;
+        let mut local = ConnectionProfile::from_config(&config, "profile-local".to_string(), "本地".to_string());
+        local.provider = "ollama".to_string();
+        local.api_format = "text_completion".to_string();
+        local.base_url = "http://localhost:11434/v1".to_string();
+        local.model = "llama3.1".to_string();
+        config.connection_profiles.push(local);
+        let active = config::activate_profile_in_config(&mut config, "profile-local")
+            .expect("activate local");
+        assert_eq!(active.id, "profile-local");
+        kernel.write_config(&config).await.expect("write config");
+        kernel
+            .write_secret(&profile_secret_key("profile-local"), "local-key")
+            .await
+            .expect("local key");
+
+        let active = kernel.read_config().await;
+        assert_eq!(active.provider, "ollama");
+        assert_eq!(active.api_format, "text_completion");
+        assert_eq!(active.base_url, "http://localhost:11434/v1");
+        assert_eq!(active.model, "llama3.1");
+        assert_eq!(
+            kernel.read_active_api_key(&active).await.expect("key"),
+            "local-key"
+        );
+        let messages = vec![json!({"role": "user", "content": "你好"})];
+        let wire = provider::build_wire_request_with_session(
+            &active,
+            "local-key",
+            &messages,
+            Some("chat-session"),
+        )
+        .expect("wire request");
+        assert_eq!(wire.url, "http://localhost:11434/v1/completions");
+        assert_eq!(
+            wire.body["prompt"],
+            json!("User:\n你好\n\nAssistant:\n")
+        );
+        assert_eq!(wire.body["model"], json!("llama3.1"));
+        assert!(wire
+            .headers
+            .iter()
+            .any(|(name, value)| name == "authorization" && value == "Bearer local-key"));
+        let wire_no_key =
+            provider::build_wire_request(&active, "", &messages).expect("no-key local request");
+        assert!(!wire_no_key
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("authorization")));
+        assert_eq!(
+            provider::extract_delta(r#"{"choices":[{"text":"完成片段"}]}"#),
+            Some("完成片段".to_string())
+        );
+
+        let mut config = kernel.read_config().await;
+        config::activate_profile_in_config(&mut config, "profile-default").expect("activate default");
+        kernel.write_config(&config).await.expect("write config");
+        let restored = kernel.read_config().await;
+        assert_eq!(restored.provider, "custom");
+        assert_eq!(restored.base_url, "http://old.test/v1");
+        assert_eq!(restored.model, "old-model");
+        assert_eq!(
+            kernel.read_active_api_key(&restored).await.expect("key"),
+            "old-key"
+        );
+        assert_eq!(
+            default_provider_base_url("ollama"),
+            "http://localhost:11434/v1"
+        );
+        assert!(is_local_provider("lm-studio"));
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn local_provider_model_probe_requires_no_api_key() {
+        use std::io::{Read, Write};
+        let root = std::env::temp_dir().join(format!("tavern-nsh-local-probe-{}", next_id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let kernel = build_kernel(root.clone()).await.expect("kernel");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept");
+            let mut buffer = [0_u8; 4096];
+            let count = socket.read(&mut buffer).expect("read");
+            let request = String::from_utf8_lossy(&buffer[..count]).to_string();
+            let body = r#"{"data":[{"id":"llama3.1"},{"id":"qwen3"}]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).expect("write");
+            request
+        });
+        let request_json = json!({
+            "provider": "ollama",
+            "api_format": "openai_compat",
+            "base_url": format!("http://{address}/v1"),
+            "api_key": "",
+            "custom_headers": []
+        })
+        .to_string();
+        let models = probe_provider_models(&kernel, &request_json)
+            .await
+            .expect("local models");
+        assert_eq!(models, vec!["llama3.1", "qwen3"]);
+        let request = server.join().expect("server");
+        let lower = request.to_ascii_lowercase();
+        assert!(lower.starts_with("get /v1/models"), "{request}");
+        assert!(!lower.contains("authorization"), "{request}");
+        let _ = std::fs::remove_dir_all(root);
     }
 
 }

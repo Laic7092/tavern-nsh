@@ -36,9 +36,11 @@ import {
   cancelGeneration,
   characters,
   charactersError,
+  chatBindings,
   chatError,
   chatSearchResults,
   chats,
+  chatTargets,
   config,
   contextStats,
   continueReply,
@@ -53,16 +55,24 @@ import {
   duplicateChat,
   editMessage,
   exportChat,
+  exportChatLore,
   exportChatTxt,
   generationAction,
+  groupError,
+  groupForCharacter,
+  characterId,
+  isGroupCharacter,
   generationTargetIndex,
   impersonateReply,
   importCharacter,
   importChat,
   importChatFromUrl,
+  importChatLore,
   importing,
   librarySection,
   loadAllChatLists,
+  loadChatBindings,
+  loadPromptPresets,
   loadPromptPreviewDetail,
   loadWorldBooks,
   messageOf,
@@ -71,6 +81,7 @@ import {
   nudgeReply,
   openChat,
   page,
+  promptPresets,
   refreshContextStats,
   regenerateReply,
   renameChat,
@@ -79,12 +90,14 @@ import {
   selectCharacter,
   selected,
   sendMessage,
+  setGroupSpeaker,
   setMessageVisibility,
   sending,
   startNewChatFor,
   streamingText,
   switchSwipe,
   toggleActiveWorldBook,
+  updateChatBindings,
   worldBooks,
 } from "../store";
 import { loadQuickReplySets, quickReplySets } from "../quickReplies";
@@ -97,7 +110,7 @@ import type {
   PromptPreviewDetail,
 } from "../types";
 import type { CharacterChatEntry } from "../store";
-import { chatMobilePane, searchOpen } from "../uiState";
+import { chatMobilePane, librarySubpage, searchOpen } from "../uiState";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import {
@@ -106,6 +119,7 @@ import {
   compact,
   DesktopNavHeader,
   EmptyState,
+  Field,
   medium,
   MoreMenu,
   nativeIOSHeader,
@@ -227,8 +241,58 @@ function ConversationContext(props: {
   const promptDetail = signal<PromptPreviewDetail | null>(null);
   const promptError = signal("");
   const promptLoading = signal(false);
+  const promptOverrideDraft = signal("");
+  const bindingsSaving = signal(false);
+  const activeGroup = computed(() => groupForCharacter(selected()));
+  const activeGroupSpeaker = computed(() => {
+    const group = activeGroup();
+    if (!group) return "";
+    return currentChat()?.group_speaker ?? group.active_speaker ?? "";
+  });
 
   toastSignal(() => promptError(), () => promptError.set(""), { tone: "error", testID: "prompt-preview-error" });
+
+  async function refreshConversationBindings() {
+    try {
+      const view = await loadChatBindings();
+      promptOverrideDraft.set(view?.prompt_override ?? "");
+    } catch {
+      promptOverrideDraft.set("");
+    }
+  }
+  void loadPromptPresets();
+  void loadWorldBooks();
+  void refreshConversationBindings();
+
+  async function patchBindings(
+    patch: Record<string, unknown>,
+    message: string,
+  ) {
+    if (bindingsSaving()) return;
+    try {
+      bindingsSaving.set(true);
+      chatError.set("");
+      await updateChatBindings(patch);
+      notice.set(message);
+    } catch (error) {
+      chatError.set(`更新聊天绑定失败：${messageOf(error)}`);
+    } finally {
+      bindingsSaving.set(false);
+    }
+  }
+
+  async function chooseGroupSpeaker(speakerId: string) {
+    const group = activeGroup();
+    if (!group) return;
+    try {
+      chatError.set("");
+      await setGroupSpeaker(group.id, speakerId);
+      const member = group.members.find((item) => item.character === speakerId);
+      notice.set(`已切换发言者：${member?.name ?? speakerId}`);
+    } catch (error) {
+      chatError.set(`切换发言者失败：${messageOf(error)}`);
+    }
+  }
 
   const sortedBooks = computed(() => {
     const active = config().active_world_books;
@@ -384,17 +448,148 @@ function ConversationContext(props: {
             ) : null}
           </View>
 
-          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+          {activeGroup() ? (
+            <View
+              testID="group-speaker-panel"
+              class="gap-2 rounded-xl border border-border bg-background p-3"
+            >
+              <Text class="text-xs font-semibold text-card-foreground">
+                群聊发言者
+              </Text>
+              <Text class="text-xs text-muted-foreground">
+                模式：
+                {activeGroup()!.speaker_mode === "round_robin"
+                  ? "轮流发言"
+                  : activeGroup()!.speaker_mode === "random"
+                    ? "自动选择"
+                    : "手动指定"}
+              </Text>
+              <View class="gap-1.5">
+                <Each of={activeGroup()!.members} key={(member) => member.character}>
+                  {(member) => (
+                    <View class="flex-row items-center gap-2">
+                      <Text
+                        class="flex-1 text-xs text-card-foreground"
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {member().name || member().character}
+                        {member().muted ? "（静音）" : ""}
+                      </Text>
+                      <ActionButton
+                        testID={`group-speaker-${member().character}`}
+                        label={
+                          activeGroupSpeaker() === member().character
+                            ? "当前发言"
+                            : "设为发言"
+                        }
+                        tone={
+                          activeGroupSpeaker() === member().character
+                            ? "primary"
+                            : "outline"
+                        }
+                        selected={activeGroupSpeaker() === member().character}
+                        disabled={member().muted}
+                        onPress={() => void chooseGroupSpeaker(member().character)}
+                      />
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </View>
+          ) : null}
+
+          <View
+            testID="chat-bindings-panel"
+            class="gap-2 rounded-xl border border-border bg-background p-3"
+          >
             <Text class="text-xs font-semibold text-card-foreground">
-              世界书
+              本次对话绑定
             </Text>
+            <Text
+              testID="chat-effective-persona"
+              class="text-xs text-muted-foreground"
+            >
+              人设：
+              {chatBindings()?.effective_persona_name ??
+                (config().user_name || "User")}
+              {chatBindings()?.persona_id ? "（聊天指定）" : "（跟随全局）"}
+            </Text>
+            <Select
+              testID="chat-persona-select"
+              items={[
+                {
+                  value: "",
+                  title: `跟随全局（${config().user_name || "User"}）`,
+                },
+                ...(config().personas ?? []).map((persona) => ({
+                  value: persona.id,
+                  title: persona.name,
+                })),
+              ]}
+              value={chatBindings()?.persona_id ?? ""}
+              accessibilityLabel="聊天人设"
+              popupClass="min-w-56 rounded-xl border border-border bg-card p-1.5"
+              itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+              trigger={
+                <ActionButton
+                  testID="chat-persona-trigger"
+                  label="选择聊天人设"
+                  tone="outline"
+                />
+              }
+              onChange={(event) => {
+                void patchBindings(
+                  { persona_id: event.value || null },
+                  "聊天人设绑定已更新",
+                );
+              }}
+            />
+            <Text
+              testID="chat-effective-preset"
+              class="text-xs text-muted-foreground"
+            >
+              提示词预设：
+              {chatBindings()?.effective_prompt_preset_name ??
+                config().prompt_preset?.name ??
+                "内置默认分层"}
+              {chatBindings()?.prompt_preset_id ? "（聊天指定）" : "（跟随全局）"}
+            </Text>
+            <Select
+              testID="chat-preset-select"
+              items={[
+                {
+                  value: "",
+                  title: `跟随全局（${config().prompt_preset?.name ?? "内置默认分层"}）`,
+                },
+                ...promptPresets().map((preset) => ({
+                  value: preset.id,
+                  title: preset.name,
+                })),
+              ]}
+              value={chatBindings()?.prompt_preset_id ?? ""}
+              accessibilityLabel="聊天提示词预设"
+              popupClass="min-w-56 rounded-xl border border-border bg-card p-1.5"
+              itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+              trigger={
+                <ActionButton
+                  testID="chat-preset-trigger"
+                  label="选择聊天提示词预设"
+                  tone="outline"
+                />
+              }
+              onChange={(event) => {
+                void patchBindings(
+                  { prompt_preset_id: event.value || null },
+                  "聊天提示词预设已更新",
+                );
+              }}
+            />
             <Text class="text-xs text-muted-foreground">
-              当前模式：
-              {config().world_info.activation === "keyword"
-                ? "关键词动态"
-                : "静态全量"}
-              {" · "}已启用 {activeBookCount()} 本
-              {promptDetail() ? ` · 本次激活 ${activatedEntryCount()} 条` : ""}
+              世界书：{chatBindings()?.active_world_books.length ?? config().active_world_books.length} 本
+              {chatBindings()?.active_world_books_override ? "（聊天指定）" : "（跟随全局）"}
+              {chatBindings()?.chat_lore
+                ? ` · 聊天世界书：${chatBindings()!.chat_lore}`
+                : ""}
             </Text>
             {worldBooks().length === 0 ? (
               <Text class="text-xs text-muted-foreground">
@@ -403,38 +598,133 @@ function ConversationContext(props: {
             ) : (
               <View class="gap-1.5">
                 <Each of={sortedBooks()} key={(book) => book.file_id}>
-                  {(book) => (
-                    <View class="flex-row items-center gap-2">
-                      <Text
-                        class="flex-1 text-xs text-card-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {book().name || book().file_id}
-                      </Text>
-                      <ActionButton
-                        testID={`context-toggle-book-${book().file_id}`}
-                        label={
-                          config().active_world_books.includes(book().file_id)
-                            ? "已启用"
-                            : "启用"
-                        }
-                        tone={
-                          config().active_world_books.includes(book().file_id)
-                            ? "primary"
-                            : "outline"
-                        }
-                        selected={config().active_world_books.includes(
-                          book().file_id,
-                        )}
-                        onPress={() =>
-                          void toggleActiveWorldBook(book().file_id)
-                        }
-                      />
-                    </View>
-                  )}
+                  {(book) => {
+                    const active = () =>
+                      chatBindings()?.active_world_books.includes(book().file_id) ??
+                      config().active_world_books.includes(book().file_id);
+                    return (
+                      <View class="flex-row items-center gap-2">
+                        <Text
+                          class="flex-1 text-xs text-card-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {book().name || book().file_id}
+                        </Text>
+                        <ActionButton
+                          testID={`chat-toggle-book-${book().file_id}`}
+                          label={active() ? "已启用" : "启用"}
+                          tone={active() ? "primary" : "outline"}
+                          selected={active()}
+                          disabled={bindingsSaving()}
+                          onPress={() => {
+                            const view = chatBindings();
+                            if (!view) return;
+                            const base = (
+                              view.active_world_books_override ??
+                              view.global_active_world_books
+                            ).filter((id) => id !== view.chat_lore);
+                            const next = base.includes(book().file_id)
+                              ? base.filter((id) => id !== book().file_id)
+                              : [...base, book().file_id];
+                            void patchBindings(
+                              { active_world_books: next },
+                              "聊天世界书绑定已更新",
+                            );
+                          }}
+                        />
+                      </View>
+                    );
+                  }}
                 </Each>
+                <View class="flex-row flex-wrap gap-2">
+                  <ActionButton
+                    testID="chat-bindings-reset-world"
+                    label="恢复跟随全局"
+                    tone="ghost"
+                    disabled={bindingsSaving()}
+                    onPress={() =>
+                      void patchBindings(
+                        { active_world_books: null, chat_lore: null },
+                        "已恢复跟随全局世界书",
+                      )
+                    }
+                  />
+                  {chatBindings()?.chat_lore ? (
+                    <ActionButton
+                      testID="export-chat-lore"
+                      label="导出聊天世界书"
+                      tone="outline"
+                      onPress={() => void exportChatLore()}
+                    />
+                  ) : null}
+                  <ActionButton
+                    testID="import-chat-lore"
+                    label="导入聊天世界书"
+                    tone="outline"
+                    onPress={() => void importChatLore()}
+                  />
+                </View>
               </View>
             )}
+            <Select
+              testID="chat-lore-select"
+              items={[
+                { value: "", title: "未绑定聊天世界书" },
+                ...worldBooks().map((book) => ({
+                  value: book.file_id,
+                  title: book.name || book.file_id,
+                })),
+              ]}
+              value={chatBindings()?.chat_lore ?? ""}
+              accessibilityLabel="聊天世界书"
+              popupClass="min-w-56 rounded-xl border border-border bg-card p-1.5"
+              itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+              trigger={
+                <ActionButton
+                  testID="chat-lore-trigger"
+                  label={
+                    chatBindings()?.chat_lore
+                      ? `聊天世界书：${chatBindings()!.chat_lore}`
+                      : "选择聊天世界书"
+                  }
+                  tone="outline"
+                />
+              }
+              onChange={(event) => {
+                void patchBindings(
+                  { chat_lore: event.value || null },
+                  "聊天世界书已更新",
+                );
+              }}
+            />
+            <Field
+              label="聊天附加提示词"
+              testID="chat-prompt-override"
+              value={promptOverrideDraft()}
+              placeholder="仅对本聊天生效的附加系统指令"
+              multiline
+              minHeight={72}
+              onChange={(value) => promptOverrideDraft.set(value)}
+            />
+            <View class="flex-row justify-end">
+              <ActionButton
+                testID="save-chat-prompt-override"
+                label="保存附加提示词"
+                tone="outline"
+                disabled={bindingsSaving()}
+                onPress={() =>
+                  void patchBindings(
+                    {
+                      prompt_override:
+                        promptOverrideDraft().trim() === ""
+                          ? null
+                          : promptOverrideDraft().trim(),
+                    },
+                    "聊天附加提示词已保存",
+                  )
+                }
+              />
+            </View>
           </View>
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
@@ -564,6 +854,48 @@ export function ChatPage() {
 
   toastSignal(() => charactersError(), () => charactersError.set(""), { tone: "error", testID: "characters-error" });
 
+  toastSignal(() => groupError(), () => groupError.set(""), { tone: "error", testID: "group-error" });
+
+  function groupSpeakerCharacter(message: ChatMessage): CharacterItem | null {
+    const group = groupForCharacter(selected());
+    if (!group) return null;
+    const speakerId = message.extra?.tavern_nsh_speaker;
+    const member =
+      group.members.find(
+        (item) =>
+          (typeof speakerId === "string" && item.character === speakerId) ||
+          item.name === message.name ||
+          item.character === message.name,
+      ) ??
+      group.members.find((item) => item.name === message.name);
+    return (
+      characters().find(
+        (character) =>
+          (member && characterId(character) === member.character) ||
+          character.name === message.name,
+      ) ?? null
+    );
+  }
+
+  function groupActiveSpeakerCharacter(): CharacterItem | null {
+    const group = groupForCharacter(selected());
+    if (!group) return null;
+    const id = currentChat()?.group_speaker ?? group.active_speaker ?? "";
+    const member = group.members.find((item) => item.character === id);
+    return (
+      characters().find((character) => characterId(character) === member?.character) ??
+      null
+    );
+  }
+
+  function groupActiveSpeakerName(): string {
+    const group = groupForCharacter(selected());
+    if (!group) return "";
+    const id = currentChat()?.group_speaker ?? group.active_speaker ?? "";
+    const member = group.members.find((item) => item.character === id);
+    return member?.name || member?.character || "";
+  }
+
   const filteredChats = computed(() => {
     const query = chatQuery().trim();
     if (!query) {
@@ -627,7 +959,7 @@ export function ChatPage() {
   const activeFilterCharacter = computed(() => {
     const filter = characterFilter();
     if (filter === "all") return null;
-    return characters().find((character) => character.avatar === filter) ?? null;
+    return chatTargets().find((character) => character.avatar === filter) ?? null;
   });
 
   const visibleChatCount = computed(() => {
@@ -666,7 +998,7 @@ export function ChatPage() {
       expanded: boolean;
       current: boolean;
     }[] = [];
-    for (const character of characters()) {
+    for (const character of chatTargets()) {
       if (filter !== "all" && character.avatar !== filter) continue;
       const list = byCharacter.get(character.avatar) ?? [];
       if (list.length === 0) continue;
@@ -841,13 +1173,13 @@ export function ChatPage() {
   });
 
   effect(() => {
-    const list = characters();
+    const list = chatTargets();
     if (list.length > 0) void loadAllChatLists();
   });
 
   effect(() => {
     const query = chatQuery().trim();
-    const count = characters().length;
+    const count = chatTargets().length;
     if (!query || count === 0) return;
     void searchChatsByContent(query);
   });
@@ -940,13 +1272,13 @@ export function ChatPage() {
     if (sending()) return;
     const filter = characterFilter();
     if (filter !== "all") {
-      const character = characters().find((item) => item.avatar === filter);
+      const character = chatTargets().find((item) => item.avatar === filter);
       if (character) {
         beginNewChatWith(character);
         return;
       }
     }
-    const list = characters();
+    const list = chatTargets();
     if (list.length === 0) return;
     if (list.length === 1) {
       beginNewChatWith(list[0]);
@@ -1353,6 +1685,19 @@ export function ChatPage() {
   };
 
   const chatListActions = (): HeaderAction[] => [
+    {
+      key: "manage-groups",
+      testID: "manage-groups",
+      label: "群聊管理",
+      icon: "more",
+      onPress: () => {
+        editingIndex.set(-1);
+        contextOpen.set(false);
+        page.set("library");
+        librarySection.set("groups");
+        librarySubpage.set(false);
+      },
+    },
     ...(selected()
       ? [
           {
@@ -1489,9 +1834,11 @@ export function ChatPage() {
       testID="character-select"
       items={[
         { value: "all", title: "全部角色" },
-        ...characters().map((character) => ({
+        ...chatTargets().map((character) => ({
           value: character.avatar,
-          title: character.name,
+          title: isGroupCharacter(character)
+            ? `群聊 · ${character.name}`
+            : character.name,
         })),
       ]}
       value={characterFilter()}
@@ -1513,7 +1860,7 @@ export function ChatPage() {
         </Text>
       }
       renderItem={(entry) => {
-        const character = characters().find(
+        const character = chatTargets().find(
           (item) => item.avatar === entry.value,
         );
         return (
@@ -1602,7 +1949,7 @@ export function ChatPage() {
                   {visibleChatCount()}
                 </Text>
               </View>
-              {characters().length > 0 && !compact() ? (
+              {chatTargets().length > 0 && !compact() ? (
                 <View class="flex-row items-center gap-1.5">
                   <ActionButton
                     testID="import-chat-url"
@@ -1637,7 +1984,7 @@ export function ChatPage() {
               ) : null}
             </View>
 
-            {characters().length > 0 ? (
+            {chatTargets().length > 0 ? (
               <Input
                 testID="chat-search"
                 accessibilityLabel="搜索聊天"
@@ -1651,7 +1998,7 @@ export function ChatPage() {
             ) : null}
           </View>
 
-          {characters().length > 0 && chatQuery().trim() !== "" ? (
+          {chatTargets().length > 0 && chatQuery().trim() !== "" ? (
             <List
               testID="chat-list"
               each={filteredChats()}
@@ -1726,7 +2073,7 @@ export function ChatPage() {
                 )
               }
             </List>
-          ) : characters().length > 0 ? (
+          ) : chatTargets().length > 0 ? (
             <List
               testID="chat-list"
               each={chatRows()}
@@ -2069,7 +2416,10 @@ export function ChatPage() {
                             <View class="flex-row items-center gap-2">
                               {!row().message.is_user ? (
                                 <CharacterAvatar
-                                  character={selected()!}
+                                  character={
+                                    groupSpeakerCharacter(row().message) ??
+                                    selected()!
+                                  }
                                   size={22}
                                 />
                               ) : null}
@@ -2084,7 +2434,11 @@ export function ChatPage() {
                               >
                                 {row().message.is_user
                                   ? "你"
-                                  : selected()?.name ?? row().message.name}
+                                  : isGroupCharacter(selected())
+                                    ? row().message.name ||
+                                      groupActiveSpeakerName() ||
+                                      selected()?.name
+                                    : selected()?.name ?? row().message.name}
                               </Text>
                               {messageVisibility(row().message) !==
                               "visible" ? (
@@ -2287,9 +2641,16 @@ export function ChatPage() {
                         }}
                       >
                         <View class="flex-row items-center gap-2">
-                          <CharacterAvatar character={selected()!} size={22} />
+                          <CharacterAvatar
+                            character={
+                              groupActiveSpeakerCharacter() ?? selected()!
+                            }
+                            size={22}
+                          />
                           <Text class="text-xs font-medium text-muted-foreground">
-                            {selected()?.name}
+                            {isGroupCharacter(selected())
+                              ? groupActiveSpeakerName() || selected()?.name
+                              : selected()?.name}
                           </Text>
                         </View>
                         {streamingText() ? (
@@ -2657,11 +3018,11 @@ export function ChatPage() {
           </Text>
           <List
             testID="new-chat-character-list"
-            each={characters()}
+            each={chatTargets()}
             keyExtractor={(character) => character.avatar}
             estimatedItemSize={56}
             style={{
-              height: Math.min(320, Math.max(72, characters().length * 64)),
+              height: Math.min(320, Math.max(72, chatTargets().length * 64)),
             }}
             contentClass="gap-1"
             empty={

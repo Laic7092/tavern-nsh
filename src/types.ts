@@ -19,6 +19,9 @@ export interface CharacterItem {
   fav?: boolean;
   talkativeness?: number;
   create_date?: string;
+  /** Present only on virtual group-chat targets constructed in the UI. */
+  group_id?: string;
+  group_members?: number;
 }
 
 export interface CharacterFields {
@@ -75,6 +78,10 @@ export interface ChatData {
   parent_id?: string | null;
   branch_index?: number | null;
   branch_label?: string | null;
+  group_id?: string;
+  group_name?: string;
+  group_speaker?: string;
+  group?: Record<string, unknown>;
 }
 
 export interface WorldInfoSettings {
@@ -147,6 +154,70 @@ export interface CustomHeaderEntry {
   value: string;
 }
 
+export interface Persona {
+  id: string;
+  name: string;
+  description: string;
+  avatar: string;
+  color: string;
+}
+
+export interface PersonaLibrary {
+  active_id: string | null;
+  personas: Persona[];
+}
+
+export interface ConnectionProfile {
+  id: string;
+  name: string;
+  provider: string;
+  api_format: string;
+  base_url: string;
+  model: string;
+  temperature?: number | null;
+  max_tokens?: number | null;
+  top_p?: number | null;
+  frequency_penalty?: number | null;
+  presence_penalty?: number | null;
+  top_k?: number | null;
+  reasoning_effort?: string | null;
+  include_reasoning?: boolean | null;
+  custom_headers: CustomHeaderEntry[];
+  extra_body?: Record<string, unknown> | null;
+  prompt_cache_ttl: string;
+  context_window?: number | null;
+}
+
+export interface GroupMember {
+  character: string;
+  name: string;
+  muted: boolean;
+}
+
+export interface GroupInfo {
+  id: string;
+  name: string;
+  members: GroupMember[];
+  speaker_mode: "manual" | "round_robin" | "random" | string;
+  greeting: string;
+  active_speaker?: string | null;
+  created_at: number;
+}
+
+export interface ChatBindingsView {
+  global_active_world_books: string[];
+  active_world_books: string[];
+  active_world_books_override: string[] | null;
+  chat_lore: string | null;
+  prompt_preset_id: string | null;
+  effective_prompt_preset_id: string | null;
+  effective_prompt_preset_name: string | null;
+  persona_id: string | null;
+  effective_persona_id: string | null;
+  effective_persona_name: string | null;
+  prompt_override: string | null;
+}
+
 export interface LlmConfigInfo {
   provider: string;
   api_format: string;
@@ -171,6 +242,10 @@ export interface LlmConfigInfo {
   prompt_preset: PromptPreset | null;
   active_prompt_preset_id?: string | null;
   context_window?: number;
+  personas?: Persona[];
+  active_persona_id?: string | null;
+  connection_profiles?: ConnectionProfile[];
+  active_connection_profile_id?: string | null;
 }
 
 export interface ProviderConfigPatch {
