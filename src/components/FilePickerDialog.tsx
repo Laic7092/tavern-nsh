@@ -22,20 +22,12 @@ import {
 } from "../filePicker";
 import { ActionButton, AppDialog } from "./ui";
 import { isCompact, usesPathFilePicker } from "../adaptation";
+import { fileMatchesExtensions } from "../fileFormats";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function matchesExtensions(name: string, extensions: string[]): boolean {
-  if (extensions.length === 0) return true;
-  const lower = name.toLowerCase();
-  for (const extension of extensions) {
-    if (lower.endsWith(`.${extension.toLowerCase()}`)) return true;
-  }
-  return false;
 }
 
 export function FilePickerDialog() {
@@ -49,7 +41,7 @@ export function FilePickerDialog() {
   const visibleEntries = computed(() => {
     const extensions = prompt()?.extensions ?? [];
     return fileBrowserEntries().filter(
-      (entry) => entry.is_dir || matchesExtensions(entry.name, extensions),
+      (entry) => entry.is_dir || fileMatchesExtensions(entry.name, extensions),
     );
   });
   return (

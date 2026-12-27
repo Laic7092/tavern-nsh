@@ -26,6 +26,76 @@ pub(crate) fn config_path_for(root: &Path) -> PathBuf {
 const DEFAULT_CHARACTER_PNG: &[u8] =
     include_bytes!("../../../demo-data/default-user/characters/default_Seraphina.png");
 
+fn config_view_with(config: LlmConfig, has_key: bool) -> LlmConfigView {
+    let provider = normalize_provider(&config.provider).unwrap_or_else(|_| "custom".to_string());
+    let user_name = config.effective_user_name();
+    let effective_persona = config.effective_persona();
+    let context_window = effective_context_window(&config) as u32;
+    let prompt_preset = config.active_prompt_preset_id.as_deref().and_then(|id| {
+        config
+            .prompt_presets
+            .iter()
+            .find(|record| record.id == id)
+            .map(|record| record.preset.clone())
+    });
+    let base_url = if crate::config::provider_supports_custom_endpoint(&provider) {
+        if config.base_url.trim().is_empty() && provider != "custom" {
+            default_provider_base_url(&provider)
+        } else {
+            config.base_url
+        }
+    } else if config.base_url.trim().is_empty() {
+        default_provider_base_url(&provider)
+    } else {
+        config.base_url
+    };
+    LlmConfigView {
+        provider,
+        api_format: normalize_api_format(&config.api_format)
+            .unwrap_or("openai_compat")
+            .to_string(),
+        base_url,
+        model: config.model,
+        has_key,
+        user_name,
+        persona: effective_persona,
+        temperature: config.temperature,
+        max_tokens: config.max_tokens,
+        top_p: config.top_p,
+        frequency_penalty: config.frequency_penalty,
+        presence_penalty: config.presence_penalty,
+        top_k: config.top_k,
+        reasoning_effort: config.reasoning_effort,
+        include_reasoning: config.include_reasoning,
+        custom_headers: config.custom_headers,
+        extra_body: config.extra_body,
+        prompt_cache_ttl: normalize_cache_ttl(&config.prompt_cache_ttl)
+            .unwrap_or("5m")
+            .to_string(),
+        active_world_books: config.active_world_books,
+        world_info: config.world_info,
+        prompt_preset,
+        active_prompt_preset_id: config.active_prompt_preset_id,
+        context_window,
+        personas: config.personas,
+        active_persona_id: config.active_persona_id,
+        connection_profiles: config.connection_profiles,
+        active_connection_profile_id: config.active_connection_profile_id,
+        author_note: config.author_note,
+        context_template: config.context_template,
+        instruct_mode: config.instruct_mode,
+        utility_prompts: config.utility_prompts,
+        stop_strings: config.stop_strings,
+        summary: config.summary,
+        global_variables: config.global_variables,
+    }
+}
+
+/// Canonical default config view for TS initial state before `getConfig` loads.
+pub fn default_config_view() -> LlmConfigView {
+    config_view_with(LlmConfig::default(), false)
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub root: PathBuf,
@@ -538,70 +608,8 @@ impl AppState {
     }
 
     pub async fn build_config_view(&self, config: LlmConfig) -> Result<LlmConfigView, String> {
-        let provider = normalize_provider(&config.provider)
-            .unwrap_or_else(|_| "custom".to_string());
         let has_key = !self.read_active_api_key(&config).await?.trim().is_empty();
-        let user_name = config.effective_user_name();
-        let effective_persona = config.effective_persona();
-        let context_window = effective_context_window(&config) as u32;
-        let prompt_preset = config.active_prompt_preset_id.as_deref().and_then(|id| {
-            config
-                .prompt_presets
-                .iter()
-                .find(|record| record.id == id)
-                .map(|record| record.preset.clone())
-        });
-        let base_url = if provider == "custom" || crate::config::is_local_provider(&provider) {
-            if config.base_url.trim().is_empty() && provider != "custom" {
-                default_provider_base_url(&provider)
-            } else {
-                config.base_url
-            }
-        } else if config.base_url.trim().is_empty() {
-            default_provider_base_url(&provider)
-        } else {
-            config.base_url
-        };
-        Ok(LlmConfigView {
-            provider,
-            api_format: normalize_api_format(&config.api_format)
-                .unwrap_or("openai_compat")
-                .to_string(),
-            base_url,
-            model: config.model,
-            has_key,
-            user_name,
-            persona: effective_persona,
-            temperature: config.temperature,
-            max_tokens: config.max_tokens,
-            top_p: config.top_p,
-            frequency_penalty: config.frequency_penalty,
-            presence_penalty: config.presence_penalty,
-            top_k: config.top_k,
-            reasoning_effort: config.reasoning_effort,
-            include_reasoning: config.include_reasoning,
-            custom_headers: config.custom_headers,
-            extra_body: config.extra_body,
-            prompt_cache_ttl: normalize_cache_ttl(&config.prompt_cache_ttl)
-                .unwrap_or("5m")
-                .to_string(),
-            active_world_books: config.active_world_books,
-            world_info: config.world_info,
-            prompt_preset,
-            active_prompt_preset_id: config.active_prompt_preset_id,
-            context_window,
-            personas: config.personas,
-            active_persona_id: config.active_persona_id,
-            connection_profiles: config.connection_profiles,
-            active_connection_profile_id: config.active_connection_profile_id,
-            author_note: config.author_note,
-            context_template: config.context_template,
-            instruct_mode: config.instruct_mode,
-            utility_prompts: config.utility_prompts,
-            stop_strings: config.stop_strings,
-            summary: config.summary,
-            global_variables: config.global_variables,
-        })
+        Ok(config_view_with(config, has_key))
     }
 
     fn characters_dir(&self) -> PathBuf {
@@ -734,12 +742,8 @@ impl AppState {
         file_name: &str,
         bytes: &[u8],
     ) -> Result<ImportCharacterResult, String> {
-        let extension = Path::new(file_name)
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if extension != "png" && extension != "json" {
+        let extension = crate::formats::extension_of(file_name);
+        if !crate::formats::has_extension(file_name, "character") {
             return Err("只支持 PNG 或 JSON 角色卡".to_string());
         }
         let stem = Path::new(file_name)
@@ -1099,12 +1103,7 @@ impl AppState {
     }
 
     pub async fn import_world_book(&self, file_name: &str, bytes: &[u8]) -> Result<String, String> {
-        let extension = Path::new(file_name)
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if extension != "json" {
+        if !crate::formats::has_extension(file_name, "world_book") {
             return Err("世界书只支持 JSON 文件".to_string());
         }
         let document: Value =

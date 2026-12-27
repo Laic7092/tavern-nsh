@@ -64,7 +64,7 @@ export function PersonaPage() {
   async function persist(explicit = false) {
     const id = selectedId();
     if (!id) return true;
-    const nextName = userName().trim() || "User";
+    const nextName = userName().trim();
     const nextDescription = description();
     if (
       !explicit &&
@@ -86,9 +86,13 @@ export function PersonaPage() {
         description: nextDescription,
       });
       library.set(next);
-      savedUserName.set(nextName);
-      savedDescription.set(nextDescription);
-      if (userName() !== nextName) userName.set(nextName);
+      const savedPersona = next.personas.find((persona) => persona.id === id);
+      const savedName = savedPersona?.name ?? nextName;
+      const savedDescriptionValue =
+        savedPersona?.description ?? nextDescription;
+      savedUserName.set(savedName);
+      savedDescription.set(savedDescriptionValue);
+      if (userName() !== savedName) userName.set(savedName);
       notify("用户人设已保存", { testID: "persona-notice" });
       return true;
     } catch (caught) {

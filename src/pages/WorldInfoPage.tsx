@@ -1,5 +1,6 @@
 import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, Input, MenuItem, NavPage } from "nsh/base";
+import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
   addWorldEntry,
@@ -94,56 +95,70 @@ const LOGIC_OPTIONS = [
   { value: 3, label: "全部 (AND_ALL)" },
 ];
 
-function parseKeys(raw: string): string[] {
-  return raw
-    .split(/[,，\n]/)
-    .map((key) => key.trim())
-    .filter((key) => key.length > 0);
-}
-
-function parseNumber(raw: string, fallback: number): number {
-  const value = Number(raw.trim());
-  return Number.isFinite(value) ? Math.trunc(value) : fallback;
-}
-
-function parseOptionalInt(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
-}
+const WORLD_INFO_EDITOR_DEFAULTS = JSON.parse(
+  Tavern.worldInfoEditorDefaults(),
+) as {
+  entry: {
+    comment: string;
+    keys: string[];
+    content: string;
+    order: number;
+    probability: number;
+    constant: boolean;
+    disabled: boolean;
+    depth: number;
+    position: number;
+    secondary_keys: string[];
+    selective: boolean;
+    selective_logic: number;
+    case_sensitive: boolean | null;
+    match_whole_words: boolean | null;
+    use_regex: boolean;
+    exclude_recursion: boolean;
+    prevent_recursion: boolean;
+    delay_until_recursion: boolean;
+    scan_depth: number | null;
+    group: string;
+    group_override: boolean;
+    group_weight: number;
+    role: string;
+    ignore_budget: boolean;
+    use_probability: boolean;
+  };
+};
 
 function charCount(text: string): number {
   return Array.from(text).length;
 }
 
 function blankEntryDraft(): EntryDraft {
+  const entry = WORLD_INFO_EDITOR_DEFAULTS.entry;
   return {
-    comment: "",
-    keys: "",
-    content: "",
-    order: "100",
-    probability: "100",
-    constant: false,
-    disabled: false,
-    depth: "4",
-    position: 0,
-    secondaryKeys: "",
-    selective: false,
-    selectiveLogic: 0,
-    caseSensitive: null,
-    matchWholeWords: null,
-    useRegex: false,
-    excludeRecursion: false,
-    preventRecursion: false,
-    delayUntilRecursion: false,
-    scanDepth: "",
-    group: "",
-    groupOverride: false,
-    groupWeight: "100",
-    role: "system",
-    ignoreBudget: false,
-    useProbability: true,
+    comment: entry.comment,
+    keys: entry.keys.join(", "),
+    content: entry.content,
+    order: String(entry.order),
+    probability: String(entry.probability),
+    constant: entry.constant,
+    disabled: entry.disabled,
+    depth: String(entry.depth),
+    position: entry.position,
+    secondaryKeys: entry.secondary_keys.join(", "),
+    selective: entry.selective,
+    selectiveLogic: entry.selective_logic,
+    caseSensitive: entry.case_sensitive,
+    matchWholeWords: entry.match_whole_words,
+    useRegex: entry.use_regex,
+    excludeRecursion: entry.exclude_recursion,
+    preventRecursion: entry.prevent_recursion,
+    delayUntilRecursion: entry.delay_until_recursion,
+    scanDepth: entry.scan_depth === null ? "" : String(entry.scan_depth),
+    group: entry.group,
+    groupOverride: entry.group_override,
+    groupWeight: String(entry.group_weight),
+    role: entry.role,
+    ignoreBudget: entry.ignore_budget,
+    useProbability: entry.use_probability,
   };
 }
 
@@ -197,19 +212,9 @@ function draftWorldSettings(settings: WorldInfoSettings): WorldSettingsDraft {
 function worldSettingsPatch(
   draft: WorldSettingsDraft,
 ): Partial<WorldInfoSettings> {
-  return {
-    activation: draft.activation,
-    scan_depth: parseNumber(draft.scanDepth, 4),
-    include_names: draft.includeNames,
-    recursive: draft.recursive,
-    max_recursion: parseNumber(draft.maxRecursion, 10),
-    case_sensitive: draft.caseSensitive,
-    match_whole_words: draft.matchWholeWords,
-    budget_chars: parseOptionalInt(draft.budgetChars),
-    seed: parseOptionalInt(draft.seed),
-    entry_format: draft.entryFormat.trim() ? draft.entryFormat : null,
-    separator: draft.separator,
-  };
+  return JSON.parse(
+    Tavern.normalizeWorldInfoSettingsDraft(JSON.stringify(draft)),
+  ) as Partial<WorldInfoSettings>;
 }
 
 function settingsSnapshot(draft: WorldSettingsDraft): string {
@@ -553,13 +558,17 @@ export function WorldInfoPage() {
       ),
   );
 
+  const normalizedWorldSettings = computed(
+    () => worldSettingsPatch(worldSettings()),
+  );
+
   const budgetOver = computed(() => {
-    const budget = parseOptionalInt(worldSettings().budgetChars);
+    const budget = normalizedWorldSettings().budget_chars ?? null;
     return budget !== null && enabledEntryChars() > budget;
   });
 
   const budgetSummary = computed(() => {
-    const budget = parseOptionalInt(worldSettings().budgetChars);
+    const budget = normalizedWorldSettings().budget_chars ?? null;
     if (budget === null) {
       return `预算：未限制 · 当前已启用条目估算 ${enabledEntryChars()} 字符`;
     }
@@ -590,33 +599,37 @@ export function WorldInfoPage() {
 
   function entryPatch(): WorldEntryPatch {
     const draft = entryDraft();
-    return {
-      comment: draft.comment.trim(),
-      keys: parseKeys(draft.keys),
-      content: draft.content.trim(),
-      disabled: draft.disabled,
-      constant: draft.constant,
-      order: parseNumber(draft.order, 0),
-      probability: parseNumber(draft.probability, 100),
-      depth: parseNumber(draft.depth, 4),
-      position: draft.position,
-      secondary_keys: parseKeys(draft.secondaryKeys),
-      selective: draft.selective,
-      selective_logic: draft.selectiveLogic,
-      case_sensitive: draft.caseSensitive,
-      match_whole_words: draft.matchWholeWords,
-      use_regex: draft.useRegex,
-      exclude_recursion: draft.excludeRecursion,
-      prevent_recursion: draft.preventRecursion,
-      delay_until_recursion: draft.delayUntilRecursion,
-      scan_depth: parseOptionalInt(draft.scanDepth),
-      group: draft.group.trim(),
-      group_override: draft.groupOverride,
-      group_weight: parseNumber(draft.groupWeight, 100),
-      role: draft.role,
-      ignore_budget: draft.ignoreBudget,
-      use_probability: draft.useProbability,
-    };
+    return JSON.parse(
+      Tavern.normalizeWorldEntryDraft(
+        JSON.stringify({
+          comment: draft.comment,
+          keys: draft.keys,
+          content: draft.content,
+          disabled: draft.disabled,
+          constant: draft.constant,
+          order: draft.order,
+          probability: draft.probability,
+          depth: draft.depth,
+          position: draft.position,
+          secondary_keys: draft.secondaryKeys,
+          selective: draft.selective,
+          selective_logic: draft.selectiveLogic,
+          case_sensitive: draft.caseSensitive,
+          match_whole_words: draft.matchWholeWords,
+          use_regex: draft.useRegex,
+          exclude_recursion: draft.excludeRecursion,
+          prevent_recursion: draft.preventRecursion,
+          delay_until_recursion: draft.delayUntilRecursion,
+          scan_depth: draft.scanDepth,
+          group: draft.group,
+          group_override: draft.groupOverride,
+          group_weight: draft.groupWeight,
+          role: draft.role,
+          ignore_budget: draft.ignoreBudget,
+          use_probability: draft.useProbability,
+        }),
+      ),
+    ) as WorldEntryPatch;
   }
 
   async function saveEntry() {

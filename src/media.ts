@@ -12,17 +12,9 @@ function errorText(error: unknown): string {
   return String(error).replace(/^Error:\s*/, "");
 }
 
-export const mediaSettings = signal<MediaSettings>({
-  image: { base_url: "", model: "", size: "1024x1024", has_key: false },
-  tts: {
-    base_url: "",
-    model: "",
-    voice: "alloy",
-    format: "mp3",
-    has_key: false,
-  },
-  stt: { base_url: "", model: "", language: "zh", has_key: false },
-});
+export const mediaSettings = signal<MediaSettings>(
+  JSON.parse(Tavern.mediaDefaults()) as MediaSettings,
+);
 export const mediaLoading = signal(false);
 export const mediaError = signal("");
 export const mediaNotice = signal("");

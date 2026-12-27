@@ -74,7 +74,7 @@ export function RegexPage() {
     draftName.set(script.name);
     draftFind.set(script.find);
     draftReplace.set(script.replace);
-    draftFlags.set(script.flags || "g");
+    draftFlags.set(script.flags);
     draftTarget.set(script.target);
     draftEnabled.set(script.enabled);
     previewOutput.set("");
@@ -103,7 +103,7 @@ export function RegexPage() {
       name: draftName().trim(),
       find: draftFind(),
       replace: draftReplace(),
-      flags: draftFlags().trim() || "g",
+      flags: draftFlags().trim(),
       target: draftTarget(),
       enabled: draftEnabled(),
     };

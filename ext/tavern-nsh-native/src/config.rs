@@ -2,9 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-#[cfg(test)]
-use serde_json::Map;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::prompt::PromptPreset;
 use crate::world_info::WorldInfoSettings;
@@ -367,11 +365,44 @@ pub fn new_persona_id() -> String {
     format!("persona-{millis}-{seq}")
 }
 
+pub fn local_provider_ids() -> Vec<&'static str> {
+    vec!["ollama", "lmstudio", "llamacpp", "vllm"]
+}
+
 pub fn is_local_provider(provider: &str) -> bool {
-    matches!(
-        normalize_provider(provider).unwrap_or_default().as_str(),
-        "ollama" | "lmstudio" | "llamacpp" | "vllm"
-    )
+    let normalized = normalize_provider(provider).unwrap_or_default();
+    local_provider_ids().contains(&normalized.as_str())
+}
+
+pub fn provider_supports_custom_endpoint(provider: &str) -> bool {
+    normalize_provider(provider)
+        .map(|normalized| normalized == "custom" || is_local_provider(&normalized))
+        .unwrap_or(false)
+}
+
+pub fn supported_api_formats() -> Vec<&'static str> {
+    vec![
+        "openai_compat",
+        "openai_responses",
+        "claude_messages",
+        "gemini_generate_content",
+        "gemini_interactions",
+        "text_completion",
+    ]
+}
+
+pub fn cache_ttl_options() -> Vec<&'static str> {
+    vec!["off", "5m", "1h"]
+}
+
+pub fn reasoning_effort_options() -> Vec<&'static str> {
+    vec!["none", "minimal", "low", "medium", "high", "max"]
+}
+
+pub fn custom_endpoint_provider_ids() -> Vec<&'static str> {
+    let mut ids = vec!["custom"];
+    ids.extend(local_provider_ids());
+    ids
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1205,6 +1236,110 @@ pub fn normalize_stop_strings(value: &Value) -> Result<Vec<String>, String> {
         }
     }
     Ok(output)
+}
+
+fn draft_text_or(object: Option<&Map<String, Value>>, key: &str, fallback: &str) -> String {
+    object
+        .and_then(|object| object.get(key))
+        .and_then(Value::as_str)
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+fn draft_bool_or(object: Option<&Map<String, Value>>, key: &str, fallback: bool) -> bool {
+    object
+        .and_then(|object| object.get(key))
+        .and_then(Value::as_bool)
+        .unwrap_or(fallback)
+}
+
+fn draft_optional_u32(value: Option<&Value>) -> Option<u32> {
+    let parsed = match value {
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) if !text.trim().is_empty() => text.trim().parse::<f64>().ok(),
+        _ => None,
+    }?;
+    (parsed.is_finite() && parsed >= 0.0).then(|| parsed.trunc() as u32)
+}
+
+fn draft_depth(value: Option<&Value>, fallback: u32) -> u32 {
+    draft_optional_u32(value).unwrap_or(fallback).min(1000)
+}
+
+/// Normalizes the prompt-modules editor draft (text numbers, raw stop-string
+/// textarea) into a typed options patch using Rust-owned defaults.
+pub fn normalize_prompt_modules_draft(draft: &Value) -> Result<Value, String> {
+    let source = draft
+        .as_object()
+        .ok_or_else(|| "提示词模块草稿需要是对象".to_string())?;
+    let author = source.get("author_note").and_then(Value::as_object);
+    let author_defaults = AuthorNoteSettings::default();
+    let author_role = normalize_instruct_role(&draft_text_or(author, "role", &author_defaults.role))?;
+    let context = source.get("context_template").and_then(Value::as_object);
+    let instruct = source.get("instruct_mode").and_then(Value::as_object);
+    let instruct_defaults = InstructModeSettings::default();
+    let utility = source.get("utility_prompts").and_then(Value::as_object);
+    let utility_defaults = UtilityPrompts::default();
+    let summary = source.get("summary").and_then(Value::as_object);
+    let summary_defaults = SummarySettings::default();
+    let stop_strings: Vec<String> = match source.get("stop_strings") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(text)) => normalize_stop_strings(&Value::Array(
+            text.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(|line| json!(line))
+                .collect(),
+        ))?,
+        Some(value) => normalize_stop_strings(value)?,
+    };
+    Ok(json!({
+        "author_note": {
+            "enabled": draft_bool_or(author, "enabled", author_defaults.enabled),
+            "content": draft_text_or(author, "content", &author_defaults.content),
+            "role": author_role,
+            "depth": draft_depth(
+                author.and_then(|object| object.get("depth")),
+                author_defaults.depth
+            ),
+        },
+        "context_template": {
+            "enabled": draft_bool_or(context, "enabled", false),
+            "max_messages": draft_optional_u32(
+                context.and_then(|object| object.get("max_messages"))
+            ),
+            "context_window": draft_optional_u32(
+                context.and_then(|object| object.get("context_window"))
+            ),
+        },
+        "instruct_mode": {
+            "enabled": draft_bool_or(instruct, "enabled", false),
+            "system_sequence": draft_text_or(instruct, "system_sequence", &instruct_defaults.system_sequence),
+            "user_sequence": draft_text_or(instruct, "user_sequence", &instruct_defaults.user_sequence),
+            "assistant_sequence": draft_text_or(instruct, "assistant_sequence", &instruct_defaults.assistant_sequence),
+            "system_suffix": draft_text_or(instruct, "system_suffix", &instruct_defaults.system_suffix),
+            "user_suffix": draft_text_or(instruct, "user_suffix", &instruct_defaults.user_suffix),
+            "assistant_suffix": draft_text_or(instruct, "assistant_suffix", &instruct_defaults.assistant_suffix),
+            "system_name": draft_text_or(instruct, "system_name", &instruct_defaults.system_name),
+            "user_name": draft_text_or(instruct, "user_name", &instruct_defaults.user_name),
+            "assistant_name": draft_text_or(instruct, "assistant_name", &instruct_defaults.assistant_name),
+            "stop_sequence": draft_text_or(instruct, "stop_sequence", &instruct_defaults.stop_sequence),
+        },
+        "utility_prompts": {
+            "continue_prompt": draft_text_or(utility, "continue_prompt", &utility_defaults.continue_prompt),
+            "impersonate_prompt": draft_text_or(utility, "impersonate_prompt", &utility_defaults.impersonate_prompt),
+            "nudge_prompt": draft_text_or(utility, "nudge_prompt", &utility_defaults.nudge_prompt),
+            "summarize_prompt": draft_text_or(utility, "summarize_prompt", &utility_defaults.summarize_prompt),
+        },
+        "stop_strings": stop_strings,
+        "summary": {
+            "enabled": draft_bool_or(summary, "enabled", summary_defaults.enabled),
+            "depth": draft_depth(
+                summary.and_then(|object| object.get("depth")),
+                summary_defaults.depth
+            ),
+        },
+    }))
 }
 
 pub fn normalize_global_variables(value: &Value) -> Result<BTreeMap<String, String>, String> {

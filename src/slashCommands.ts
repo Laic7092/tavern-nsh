@@ -1,3 +1,4 @@
+import { Tavern } from "tavern-nsh-native";
 import {
   addChatSystemMessage,
   cancelGeneration,
@@ -21,8 +22,7 @@ import {
   setGlobalVariable,
 } from "./store";
 
-export const SLASH_HELP_TEXT =
-  "可用命令：/help、/send <文本>、/sys <文本>、/comment <文本>、/pass <文本>、/continue、/regenerate、/impersonate、/stop、/persona [name <名称>|人设]、/char <角色名>、/reset、/setvar <名> <值>、/getvar <名>、/setglobalvar <名> <值>、/getglobalvar <名>、/roll [NdM 或面数]。支持 {{getvar::名}}、{{getglobalvar::名}}、{{user}}、{{char}}。";
+export const SLASH_HELP_TEXT = Tavern.slashHelpText();
 
 export function isSlashCommand(input: string): boolean {
   return input.trimStart().startsWith("/");
@@ -39,7 +39,7 @@ function slashValues(): {
   return {
     chatVars: { ...(chat?.variables ?? {}) },
     globalVars: { ...(cfg.global_variables ?? {}) },
-    userName: cfg.user_name || "User",
+    userName: cfg.user_name,
     charName: selected()?.name ?? chat?.character_name ?? "角色",
   };
 }
@@ -47,111 +47,41 @@ function slashValues(): {
 /** Expands lightweight `{{getvar::x}}` / `{{getglobalvar::x}}` / identity macros. */
 export function interpolateSlashText(text: string): string {
   const values = slashValues();
-  return text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, raw: string) => {
-    const expression = raw.trim();
-    const lower = expression.toLowerCase();
-    if (lower === "user") return values.userName;
-    if (lower === "char") return values.charName;
-    if (lower.startsWith("getvar::")) {
-      return values.chatVars[expression.slice("getvar::".length)] ?? "";
-    }
-    if (lower.startsWith("getglobalvar::")) {
-      return values.globalVars[expression.slice("getglobalvar::".length)] ?? "";
-    }
-    return match;
-  });
+  return Tavern.interpolateSlashText(
+    text,
+    JSON.stringify(values.chatVars),
+    JSON.stringify(values.globalVars),
+    values.userName,
+    values.charName,
+  );
 }
 
 export function parseSlashArgs(raw: string): string[] {
-  const args: string[] = [];
-  let current = "";
-  let quote: string | null = null;
-  let escaped = false;
-  for (const character of raw) {
-    if (escaped) {
-      current += character;
-      escaped = false;
-      continue;
-    }
-    if (character === "\\" && quote !== null) {
-      escaped = true;
-      continue;
-    }
-    if (quote !== null) {
-      if (character === quote) {
-        quote = null;
-      } else {
-        current += character;
-      }
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (/\s/.test(character)) {
-      if (current.length > 0) {
-        args.push(current);
-        current = "";
-      }
-      continue;
-    }
-    current += character;
-  }
-  if (current.length > 0 || quote !== null) args.push(current);
-  return args;
-}
-
-function parseDice(expression: string): { total: number; detail: string } {
-  const trimmed = expression.trim().toLowerCase();
-  if (!trimmed) {
-    const value = Math.floor(Math.random() * 100) + 1;
-    return { total: value, detail: `1d100=${value}` };
-  }
-  const match = /^(\d*)d(\d+)([+-]\d+)?$/.exec(trimmed);
-  if (match) {
-    const count = match[1] ? Number(match[1]) : 1;
-    const sides = Number(match[2]);
-    const modifier = match[3] ? Number(match[3]) : 0;
-    if (count < 1 || count > 100) throw new Error("骰子数量需在 1 到 100 之间");
-    if (sides < 1 || sides > 100000) throw new Error("骰子面数无效");
-    const rolls: number[] = [];
-    for (let index = 0; index < count; index += 1) {
-      rolls.push(Math.floor(Math.random() * sides) + 1);
-    }
-    const total = rolls.reduce((sum, value) => sum + value, 0) + modifier;
-    const suffix = modifier === 0 ? "" : modifier > 0 ? `+${modifier}` : `${modifier}`;
-    return { total, detail: `${count}d${sides}${suffix}=${rolls.join("+")}${suffix}` };
-  }
-  const sides = Number(trimmed);
-  if (!Number.isFinite(sides) || sides < 1) {
-    throw new Error("掷骰表达式无效，例如 /roll 1d20 或 /roll 6");
-  }
-  const value = Math.floor(Math.random() * Math.floor(sides)) + 1;
-  return { total: value, detail: `1d${Math.floor(sides)}=${value}` };
+  return JSON.parse(Tavern.parseSlashArgs(raw)) as string[];
 }
 
 async function executeSlashLine(line: string): Promise<boolean> {
   const trimmed = line.trim();
   if (!trimmed) return true;
-  if (!trimmed.startsWith("/")) {
+  const invocation = JSON.parse(Tavern.parseSlashCommand(trimmed)) as {
+    is_command: boolean;
+    command: string;
+    raw_args: string;
+  };
+  if (!invocation.is_command) {
     draft.set(interpolateSlashText(trimmed));
     return true;
   }
-  const withoutSlash = trimmed.slice(1);
-  const firstSpace = withoutSlash.search(/\s/);
-  const command =
-    (firstSpace < 0 ? withoutSlash : withoutSlash.slice(0, firstSpace)).toLowerCase();
-  const rawArgs = firstSpace < 0 ? "" : withoutSlash.slice(firstSpace).trim();
-  const args = parseSlashArgs(rawArgs);
-  const raw = rawArgs;
+  const command = invocation.command;
+  const raw = invocation.raw_args;
+  const args = parseSlashArgs(raw);
   const joined = args.join(" ");
-
-  switch (command) {
-    case "help":
+  const handlers: Record<string, () => Promise<boolean>> = {
+    help: async () => {
       notice.set(SLASH_HELP_TEXT);
       return true;
-    case "send": {
+    },
+    send: async () => {
       const text = interpolateSlashText(raw).trim();
       if (!text) {
         chatError.set("用法：/send <消息内容>");
@@ -160,8 +90,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
       draft.set(text);
       await sendMessage();
       return true;
-    }
-    case "sys": {
+    },
+    sys: async () => {
       const text = interpolateSlashText(raw).trim();
       if (!text) {
         chatError.set("用法：/sys <系统消息>");
@@ -171,8 +101,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
         notice.set("已添加系统消息");
       }
       return true;
-    }
-    case "comment": {
+    },
+    comment: async () => {
       const text = interpolateSlashText(raw).trim();
       if (!text) {
         chatError.set("用法：/comment <注释内容>");
@@ -182,28 +112,34 @@ async function executeSlashLine(line: string): Promise<boolean> {
         notice.set("已添加注释消息");
       }
       return true;
-    }
-    case "pass": {
+    },
+    pass: async () => {
       draft.set(interpolateSlashText(raw));
       notice.set("已填入输入框");
       return true;
-    }
-    case "continue":
+    },
+    continue: async () => {
       await continueReply();
       return true;
-    case "regenerate":
+    },
+    regenerate: async () => {
       await regenerateReply();
       return true;
-    case "impersonate":
+    },
+    impersonate: async () => {
       await impersonateReply();
       return true;
-    case "stop":
+    },
+    stop: async () => {
       await cancelGeneration();
       return true;
-    case "persona": {
+    },
+    persona: async () => {
       if (!joined) {
         const cfg = config();
-        notice.set(`当前用户：${cfg.user_name || "User"}\n人设：${cfg.persona || "未设置"}`);
+        notice.set(
+          `当前用户：${cfg.user_name}\n人设：${cfg.persona || "未设置"}`,
+        );
         return true;
       }
       if (args[0]?.toLowerCase() === "name") {
@@ -220,8 +156,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
       await saveOptions({ persona });
       notice.set("用户人设已更新");
       return true;
-    }
-    case "char": {
+    },
+    char: async () => {
       const query = joined.trim().toLowerCase();
       if (!query) {
         chatError.set("用法：/char <角色名>");
@@ -239,8 +175,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
       await selectCharacter(target);
       notice.set(`已切换到角色：${target.name}`);
       return true;
-    }
-    case "reset": {
+    },
+    reset: async () => {
       if (args[0]?.toLowerCase() === "global") {
         const keys = Object.keys(config().global_variables ?? {});
         for (const key of keys) {
@@ -252,8 +188,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
       await clearChatVariables();
       notice.set("已重置聊天变量");
       return true;
-    }
-    case "setvar": {
+    },
+    setvar: async () => {
       if (args.length < 2) {
         chatError.set("用法：/setvar <变量名> <值>");
         return false;
@@ -263,8 +199,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
       if (!(await setChatVariable(name, value))) return false;
       notice.set(`变量已设置：${name}=${value}`);
       return true;
-    }
-    case "getvar": {
+    },
+    getvar: async () => {
       const name = args[0];
       if (!name) {
         chatError.set("用法：/getvar <变量名>");
@@ -277,8 +213,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
         : (globalVars[name] ?? "");
       notice.set(`变量 ${name}=${value}`);
       return true;
-    }
-    case "setglobalvar": {
+    },
+    setglobalvar: async () => {
       if (args.length < 2) {
         chatError.set("用法：/setglobalvar <变量名> <值>");
         return false;
@@ -288,8 +224,8 @@ async function executeSlashLine(line: string): Promise<boolean> {
       if (!(await setGlobalVariable(name, value))) return false;
       notice.set(`全局变量已设置：${name}=${value}`);
       return true;
-    }
-    case "getglobalvar": {
+    },
+    getglobalvar: async () => {
       const name = args[0];
       if (!name) {
         chatError.set("用法：/getglobalvar <变量名>");
@@ -298,21 +234,27 @@ async function executeSlashLine(line: string): Promise<boolean> {
       const value = config().global_variables?.[name] ?? "";
       notice.set(`全局变量 ${name}=${value}`);
       return true;
-    }
-    case "roll": {
+    },
+    roll: async () => {
       try {
-        const result = parseDice(joined);
+        const result = JSON.parse(Tavern.rollDice(joined)) as {
+          total: number;
+          detail: string;
+        };
         notice.set(`掷骰结果：${result.total}（${result.detail}）`);
         return true;
       } catch (error) {
         chatError.set(messageOf(error));
         return false;
       }
-    }
-    default:
-      chatError.set(`未知命令：/${command}（输入 /help 查看可用命令）`);
-      return false;
+    },
+  };
+  const handler = handlers[command];
+  if (!handler) {
+    chatError.set(`未知命令：/${command}（输入 /help 查看可用命令）`);
+    return false;
   }
+  return handler();
 }
 
 export async function executeSlashScript(script: string): Promise<boolean> {

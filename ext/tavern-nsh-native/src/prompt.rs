@@ -94,6 +94,43 @@ pub fn builtin_jailbreak_preset() -> PromptPreset {
     }
 }
 
+/// Effective editable layers for a prompt preset: missing presets fall back to
+/// the built-in default layers, and `disabled_layers` disables matching ids.
+pub fn effective_layers_for_preset(preset: Option<&PromptPreset>) -> Vec<PromptLayer> {
+    let Some(preset) = preset else {
+        return default_layers();
+    };
+    let Some(layers) = preset.layers.as_ref() else {
+        return default_layers();
+    };
+    let disabled: HashSet<&str> = preset
+        .disabled_layers
+        .iter()
+        .map(String::as_str)
+        .collect();
+    layers
+        .iter()
+        .map(|layer| PromptLayer {
+            id: layer.id.clone(),
+            enabled: layer.enabled && !disabled.contains(layer.id.as_str()),
+            role: normalize_role(&layer.role).to_string(),
+            content: layer.content.clone(),
+            section: if normalize_section(&layer.section) {
+                "tail".to_string()
+            } else {
+                "prefix".to_string()
+            },
+        })
+        .collect()
+}
+
+pub fn effective_layers_json(preset_json: &str) -> Result<String, String> {
+    let preset: Option<PromptPreset> =
+        serde_json::from_str(preset_json).map_err(|error| error.to_string())?;
+    let layers = effective_layers_for_preset(preset.as_ref());
+    serde_json::to_string(&layers).map_err(|error| error.to_string())
+}
+
 pub fn prompt_defaults() -> Value {
     json!({
         "layers": default_layers(),
@@ -462,16 +499,11 @@ fn image_attachment_urls(extra: &Value) -> Vec<String> {
         return urls;
     };
     for item in items {
-        let mime = item
-            .get("mime")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_ascii_lowercase();
         let Some(data_url) = item.get("data_url").and_then(Value::as_str) else {
             continue;
         };
         let trimmed = data_url.trim();
-        if (mime.starts_with("image/") || trimmed.starts_with("data:image/"))
+        if crate::attachments::is_image_attachment(item)
             && trimmed.starts_with("data:image/")
         {
             urls.push(trimmed.to_string());
@@ -754,12 +786,8 @@ pub fn assemble_prompt_with_modules(
         .enumerate()
         .map(|(index, mut message)| {
             message.mes = stable_ctx.render(&message.mes);
-            let placement = if message.is_user {
-                PLACEMENT_USER_INPUT
-            } else {
-                PLACEMENT_AI_OUTPUT
-            };
-            let depth = Some((history_len_total.saturating_sub(index + 1)) as i64);
+            let placement = regex_scripts::placement_for_is_user(message.is_user);
+            let depth = Some(regex_scripts::depth_for_index(index, history_len_total));
             message.mes =
                 regex_scripts::apply_prompt_scripts(scripts, &message.mes, placement, depth);
             message
@@ -1586,6 +1614,30 @@ mod tests {
         assert!(system.contains("密信"));
         assert!(system.contains("雾港"));
         assert!(!system.contains("getvar::"));
+    }
+
+    #[test]
+    fn effective_layers_apply_defaults_and_disabled_ids() {
+        let defaults = effective_layers_for_preset(None);
+        assert_eq!(defaults.len(), default_layers().len());
+        assert!(defaults.iter().all(|layer| layer.enabled));
+
+        let preset: PromptPreset = serde_json::from_value(json!({
+            "name": "测试",
+            "layers": [
+                { "id": "system_prompt", "role": "", "content": "主提示", "section": "weird" },
+                { "id": "persona", "enabled": false, "role": "user" }
+            ],
+            "disabled_layers": ["system_prompt"]
+        }))
+        .expect("preset");
+        let layers = effective_layers_for_preset(Some(&preset));
+        assert_eq!(layers.len(), 2);
+        assert!(!layers[0].enabled);
+        assert_eq!(layers[0].role, "system");
+        assert_eq!(layers[0].section, "prefix");
+        assert!(!layers[1].enabled);
+        assert_eq!(layers[1].role, "user");
     }
 
 }

@@ -12,6 +12,20 @@ pub const PLACEMENT_WORLD_INFO: u32 = 5;
 #[allow(dead_code)]
 pub const PLACEMENT_REASONING: u32 = 6;
 
+/// Placement used when displaying/storing a chat message.
+pub fn placement_for_is_user(is_user: bool) -> u32 {
+    if is_user {
+        PLACEMENT_USER_INPUT
+    } else {
+        PLACEMENT_AI_OUTPUT
+    }
+}
+
+/// Distance from the end of the message list (latest message has depth 0).
+pub fn depth_for_index(index: usize, total: usize) -> i64 {
+    total.saturating_sub(index + 1) as i64
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct RegexScript {
     #[serde(default)]
@@ -275,6 +289,9 @@ pub fn normalize_script(value: Value) -> Result<RegexScript, String> {
     script.name = script.name.trim().to_string();
     script.target = script.target.trim().to_ascii_lowercase();
     script.flags = script.flags.trim().to_string();
+    if script.flags.is_empty() {
+        script.flags = default_flags();
+    }
     if script.name.is_empty() {
         return Err("正则脚本名称不能为空".to_string());
     }

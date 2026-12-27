@@ -1,5 +1,6 @@
 import { Clipboard, effect, signal, Text, token, View } from "nsh";
 import { MenuItem, TextView } from "nsh/base";
+import { Tavern } from "tavern-nsh-native";
 import {
   activePromptPresetId,
   config,
@@ -17,6 +18,7 @@ import {
   setActivePromptPreset,
 } from "../store";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "../filePicker";
+import { fileFilter, fileStem } from "../fileFormats";
 import type {
   PromptLayer,
   PromptPreset,
@@ -51,26 +53,14 @@ const ROLE_LABELS: Record<string, string> = {
   assistant: "助手",
 };
 
-function cloneLayers(layers: PromptLayer[]): PromptLayer[] {
-  return layers.map((layer) => ({ ...layer }));
-}
-
 function defaultLayers(): PromptLayer[] {
-  return cloneLayers(promptDefaults()?.layers ?? []);
+  return JSON.parse(Tavern.promptLayersFromPreset("null")) as PromptLayer[];
 }
 
 function layersFromPreset(preset: PromptPreset | null): PromptLayer[] {
-  if (!preset || !Array.isArray(preset.layers)) {
-    return defaultLayers();
-  }
-  const disabled = new Set(preset.disabled_layers ?? []);
-  return preset.layers.map((layer) => ({
-    id: layer.id,
-    enabled: layer.enabled !== false && !disabled.has(layer.id),
-    role: layer.role || "system",
-    content: layer.content ?? null,
-    section: layer.section === "tail" ? "tail" : "prefix",
-  }));
+  return JSON.parse(
+    Tavern.promptLayersFromPreset(JSON.stringify(preset)),
+  ) as PromptLayer[];
 }
 
 function layerLabel(layer: PromptLayer): string {
@@ -119,108 +109,85 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
 
   const cfg = initial;
   const modulesOpen = signal(false);
-  const authorNoteEnabled = signal(cfg.author_note?.enabled === true);
-  const authorNoteContent = signal(cfg.author_note?.content ?? "");
-  const authorNoteRole = signal(cfg.author_note?.role ?? "system");
-  const authorNoteDepth = signal(String(cfg.author_note?.depth ?? 4));
-  const contextTemplateEnabled = signal(cfg.context_template?.enabled === true);
+  const authorNoteEnabled = signal(cfg.author_note.enabled);
+  const authorNoteContent = signal(cfg.author_note.content);
+  const authorNoteRole = signal(cfg.author_note.role);
+  const authorNoteDepth = signal(String(cfg.author_note.depth));
+  const contextTemplateEnabled = signal(cfg.context_template.enabled);
   const contextTemplateMaxMessages = signal(
-    cfg.context_template?.max_messages === null ||
-      cfg.context_template?.max_messages === undefined
+    cfg.context_template.max_messages === null ||
+      cfg.context_template.max_messages === undefined
       ? ""
       : String(cfg.context_template.max_messages),
   );
   const contextTemplateWindow = signal(
-    cfg.context_template?.context_window === null ||
-      cfg.context_template?.context_window === undefined
+    cfg.context_template.context_window === null ||
+      cfg.context_template.context_window === undefined
       ? ""
       : String(cfg.context_template.context_window),
   );
-  const instructEnabled = signal(cfg.instruct_mode?.enabled === true);
-  const instructSystemSequence = signal(
-    cfg.instruct_mode?.system_sequence ?? "### {{name}}:\n{{content}}\n",
-  );
-  const instructUserSequence = signal(
-    cfg.instruct_mode?.user_sequence ?? "### {{name}}:\n{{content}}\n",
-  );
+  const instructEnabled = signal(cfg.instruct_mode.enabled);
+  const instructSystemSequence = signal(cfg.instruct_mode.system_sequence);
+  const instructUserSequence = signal(cfg.instruct_mode.user_sequence);
   const instructAssistantSequence = signal(
-    cfg.instruct_mode?.assistant_sequence ?? "### {{name}}:\n{{content}}\n",
+    cfg.instruct_mode.assistant_sequence,
   );
-  const instructSystemSuffix = signal(cfg.instruct_mode?.system_suffix ?? "");
-  const instructUserSuffix = signal(cfg.instruct_mode?.user_suffix ?? "");
-  const instructAssistantSuffix = signal(
-    cfg.instruct_mode?.assistant_suffix ?? "",
-  );
-  const instructSystemName = signal(cfg.instruct_mode?.system_name ?? "System");
-  const instructUserName = signal(cfg.instruct_mode?.user_name ?? "User");
-  const instructAssistantName = signal(
-    cfg.instruct_mode?.assistant_name ?? "Assistant",
-  );
-  const instructStopSequence = signal(cfg.instruct_mode?.stop_sequence ?? "");
-  const utilityContinue = signal(cfg.utility_prompts?.continue_prompt ?? "");
-  const utilityImpersonate = signal(cfg.utility_prompts?.impersonate_prompt ?? "");
-  const utilityNudge = signal(cfg.utility_prompts?.nudge_prompt ?? "");
-  const utilitySummarize = signal(cfg.utility_prompts?.summarize_prompt ?? "");
-  const stopStringsText = signal((cfg.stop_strings ?? []).join("\n"));
-  const summaryEnabled = signal(cfg.summary?.enabled !== false);
-  const summaryDepth = signal(String(cfg.summary?.depth ?? 4));
+  const instructSystemSuffix = signal(cfg.instruct_mode.system_suffix);
+  const instructUserSuffix = signal(cfg.instruct_mode.user_suffix);
+  const instructAssistantSuffix = signal(cfg.instruct_mode.assistant_suffix);
+  const instructSystemName = signal(cfg.instruct_mode.system_name);
+  const instructUserName = signal(cfg.instruct_mode.user_name);
+  const instructAssistantName = signal(cfg.instruct_mode.assistant_name);
+  const instructStopSequence = signal(cfg.instruct_mode.stop_sequence);
+  const utilityContinue = signal(cfg.utility_prompts.continue_prompt);
+  const utilityImpersonate = signal(cfg.utility_prompts.impersonate_prompt);
+  const utilityNudge = signal(cfg.utility_prompts.nudge_prompt);
+  const utilitySummarize = signal(cfg.utility_prompts.summarize_prompt);
+  const stopStringsText = signal(cfg.stop_strings.join("\n"));
+  const summaryEnabled = signal(cfg.summary.enabled);
+  const summaryDepth = signal(String(cfg.summary.depth));
   const modulesSaving = signal(false);
 
-  function optionalInt(raw: string): number | null {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    const value = Number(trimmed);
-    return Number.isFinite(value) && value >= 0
-      ? Math.trunc(value)
-      : null;
-  }
-
-  function depthInt(raw: string, fallback: number): number {
-    const value = optionalInt(raw);
-    return value === null ? fallback : Math.min(value, 1000);
-  }
-
   function modulesSnapshot(): string {
-    return JSON.stringify({
-      author_note: {
-        enabled: authorNoteEnabled(),
-        content: authorNoteContent(),
-        role: authorNoteRole(),
-        depth: depthInt(authorNoteDepth(), 4),
-      },
-      context_template: {
-        enabled: contextTemplateEnabled(),
-        max_messages: optionalInt(contextTemplateMaxMessages()),
-        context_window: optionalInt(contextTemplateWindow()),
-      },
-      instruct_mode: {
-        enabled: instructEnabled(),
-        system_sequence: instructSystemSequence(),
-        user_sequence: instructUserSequence(),
-        assistant_sequence: instructAssistantSequence(),
-        system_suffix: instructSystemSuffix(),
-        user_suffix: instructUserSuffix(),
-        assistant_suffix: instructAssistantSuffix(),
-        system_name: instructSystemName(),
-        user_name: instructUserName(),
-        assistant_name: instructAssistantName(),
-        stop_sequence: instructStopSequence(),
-      },
-      utility_prompts: {
-        continue_prompt: utilityContinue(),
-        impersonate_prompt: utilityImpersonate(),
-        nudge_prompt: utilityNudge(),
-        summarize_prompt: utilitySummarize(),
-      },
-      stop_strings: stopStringsText()
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-      summary: {
-        enabled: summaryEnabled(),
-        depth: depthInt(summaryDepth(), 4),
-      },
-    });
+    return Tavern.normalizePromptModulesDraft(
+      JSON.stringify({
+        author_note: {
+          enabled: authorNoteEnabled(),
+          content: authorNoteContent(),
+          role: authorNoteRole(),
+          depth: authorNoteDepth(),
+        },
+        context_template: {
+          enabled: contextTemplateEnabled(),
+          max_messages: contextTemplateMaxMessages(),
+          context_window: contextTemplateWindow(),
+        },
+        instruct_mode: {
+          enabled: instructEnabled(),
+          system_sequence: instructSystemSequence(),
+          user_sequence: instructUserSequence(),
+          assistant_sequence: instructAssistantSequence(),
+          system_suffix: instructSystemSuffix(),
+          user_suffix: instructUserSuffix(),
+          assistant_suffix: instructAssistantSuffix(),
+          system_name: instructSystemName(),
+          user_name: instructUserName(),
+          assistant_name: instructAssistantName(),
+          stop_sequence: instructStopSequence(),
+        },
+        utility_prompts: {
+          continue_prompt: utilityContinue(),
+          impersonate_prompt: utilityImpersonate(),
+          nudge_prompt: utilityNudge(),
+          summarize_prompt: utilitySummarize(),
+        },
+        stop_strings: stopStringsText(),
+        summary: {
+          enabled: summaryEnabled(),
+          depth: summaryDepth(),
+        },
+      }),
+    );
   }
 
   const savedModulesSnapshot = signal(modulesSnapshot());
@@ -442,7 +409,9 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     try {
       const copy: PromptPreset = {
         name: `${preset.name} 副本`,
-        layers: preset.layers ? cloneLayers(preset.layers) : null,
+        layers: preset.layers
+          ? preset.layers.map((layer) => ({ ...layer }))
+          : null,
         disabled_layers: [...(preset.disabled_layers ?? [])],
         post_history_instructions: preset.post_history_instructions ?? null,
         regex_scripts: (preset.regex_scripts ?? []).map((script) => ({
@@ -527,10 +496,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     error.set("");
     pageNotice.set("");
     try {
-      const existing = promptPresets().find(
-        (preset) => preset.name === "内置破限",
-      );
       const builtin = promptDefaults()?.jailbreak;
+      const existing = builtin
+        ? promptPresets().find((preset) => preset.name === builtin.name)
+        : undefined;
       if (!existing && !builtin) {
         throw new Error("内置预设尚未加载");
       }
@@ -561,14 +530,11 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     try {
       const picked = await pick({
         title: "导入提示词预设",
-        filters: [{ name: "提示词预设", extensions: ["json"] }],
+        filters: [fileFilter("prompt_preset")],
       });
       if (!picked) return;
       const text = new TextDecoder().decode(picked.bytes);
-      const preset = await importPromptPreset(
-        text,
-        picked.name.replace(/\.json$/i, ""),
-      );
+      const preset = await importPromptPreset(text, fileStem(picked.name));
       const saved = await savePromptPreset(preset);
       if (saved) {
         applyPresetRecord(saved);

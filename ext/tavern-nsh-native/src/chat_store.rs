@@ -172,12 +172,33 @@ pub async fn read_chat_value(
         if line.trim().is_empty() {
             continue;
         }
-        let message: Value =
+        let mut message: Value =
             serde_json::from_str(line).map_err(|error| format!("聊天文件格式无效：{error}"))?;
         if !message.is_object() {
             return Err("聊天文件格式无效".to_string());
         }
+        let visibility = crate::model::message_visibility_from_value(&message);
+        let prompt_visible = crate::model::is_message_prompt_visible(&message);
+        let display_visible = crate::model::is_message_display_visible(&message);
+        if let Some(object) = message.as_object_mut() {
+            object.insert("visibility".to_string(), json!(visibility));
+            object.insert("prompt_visible".to_string(), json!(prompt_visible));
+            object.insert("display_visible".to_string(), json!(display_visible));
+        }
         messages.push(message);
+    }
+    let total_messages = messages.len();
+    for (index, message) in messages.iter_mut().enumerate() {
+        let is_user = message
+            .get("is_user")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let placement = crate::regex_scripts::placement_for_is_user(is_user);
+        let depth = crate::regex_scripts::depth_for_index(index, total_messages);
+        if let Some(object) = message.as_object_mut() {
+            object.insert("display_placement".to_string(), json!(placement));
+            object.insert("display_depth".to_string(), json!(depth));
+        }
     }
     let file_name = path
         .file_name()
@@ -241,6 +262,9 @@ pub async fn read_chat_value(
         }
         value["group"] = group.clone();
     }
+    let continuation_target =
+        crate::model::continue_target_index(&messages_from_chat_value(&value));
+    value["continuation_target_index"] = json!(continuation_target);
     Ok(value)
 }
 
@@ -877,6 +901,54 @@ mod tests {
             "tavern-nsh-chat-store-{}-{seq}",
             std::process::id()
         ))
+    }
+
+    #[tokio::test]
+    async fn read_chat_projects_visibility_and_continue_target() {
+        let root = temp_root();
+        let state = AppState::new(root.clone());
+        state.initialize().await.expect("initialize");
+        let character = "default_Seraphina";
+        let created = create_chat(&state, character, "User", "可见开场")
+            .await
+            .expect("create");
+        let created_json: Value = serde_json::from_str(&created).expect("chat json");
+        let file = created_json["file_name"]
+            .as_str()
+            .expect("file name")
+            .to_string();
+        let path = chat_file_path(&state.root, character, &file).expect("path");
+        let mut lines = read_chat_lines(&path).await.expect("lines");
+        for visibility in ["prompt_only", "hidden"] {
+            lines.push(
+                serde_json::to_string(&json!({
+                    "name": "Seraphina",
+                    "is_user": false,
+                    "mes": visibility,
+                    "extra": { "visibility": visibility }
+                }))
+                .expect("line"),
+            );
+        }
+        write_chat_lines(&path, &lines).await.expect("write");
+
+        let chat = read_chat_value(&state, character, &file)
+            .await
+            .expect("read chat");
+        assert_eq!(chat["messages"][0]["visibility"], "visible");
+        assert_eq!(chat["messages"][0]["prompt_visible"], true);
+        assert_eq!(chat["messages"][0]["display_visible"], true);
+        assert_eq!(chat["messages"][1]["visibility"], "prompt_only");
+        assert_eq!(chat["messages"][1]["display_visible"], false);
+        assert_eq!(chat["messages"][2]["visibility"], "hidden");
+        assert_eq!(chat["messages"][2]["prompt_visible"], false);
+        assert_eq!(chat["messages"][0]["display_placement"], 2);
+        assert_eq!(chat["messages"][0]["display_depth"], 2);
+        assert_eq!(chat["messages"][1]["display_placement"], 2);
+        assert_eq!(chat["messages"][1]["display_depth"], 1);
+        assert_eq!(chat["messages"][2]["display_depth"], 0);
+        assert_eq!(chat["continuation_target_index"], 1);
+        let _ = tokio::fs::remove_dir_all(root).await;
     }
 
     #[tokio::test]

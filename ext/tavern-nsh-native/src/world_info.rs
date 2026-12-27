@@ -1377,6 +1377,289 @@ fn patch_i64(value: &Value, fallback: i64) -> i64 {
         .unwrap_or(fallback)
 }
 
+fn draft_number_value(value: Option<&Value>) -> Option<f64> {
+    match value {
+        Some(Value::Number(number)) => number.as_f64().filter(|value| value.is_finite()),
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                Some(0.0)
+            } else {
+                trimmed.parse::<f64>().ok().filter(|value| value.is_finite())
+            }
+        }
+        _ => None,
+    }
+}
+
+fn draft_int(value: Option<&Value>, fallback: i64) -> i64 {
+    draft_number_value(value)
+        .map(|value| value.trunc() as i64)
+        .unwrap_or(fallback)
+}
+
+fn draft_optional_nonneg_int(value: Option<&Value>) -> Option<i64> {
+    let parsed = match value {
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                trimmed.parse::<f64>().ok()
+            }
+        }
+        _ => None,
+    }?;
+    (parsed.is_finite() && parsed >= 0.0).then(|| parsed.trunc() as i64)
+}
+
+fn draft_bool(value: Option<&Value>, fallback: bool) -> bool {
+    value.and_then(value_as_bool).unwrap_or(fallback)
+}
+
+fn draft_optional_bool(value: Option<&Value>) -> Option<bool> {
+    match value {
+        Some(Value::Null) | None => None,
+        Some(value) => value_as_bool(value),
+    }
+}
+
+/// Normalizes the world-entry editor draft (which carries text inputs) into a
+/// typed patch before persistence. Rust owns parsing, fallbacks and clamping.
+pub fn normalize_world_entry_draft(value: &Value) -> Result<Value, String> {
+    let source = value
+        .as_object()
+        .ok_or_else(|| "世界书条目草稿需要是对象".to_string())?;
+    let text = |key: &str| -> String {
+        source
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let keys = string_list(source.get("keys").or_else(|| source.get("key")));
+    let secondary = string_list(
+        source
+            .get("secondary_keys")
+            .or_else(|| source.get("secondaryKeys"))
+            .or_else(|| source.get("keysecondary")),
+    );
+    let role = item_role(source.get("role"));
+    Ok(json!({
+        "comment": text("comment").trim(),
+        "keys": keys,
+        "content": text("content").trim(),
+        "disabled": draft_bool(
+            source.get("disabled").or_else(|| source.get("disable")),
+            false
+        ),
+        "constant": draft_bool(source.get("constant"), false),
+        "order": draft_int(source.get("order"), 0),
+        "probability": draft_number_value(source.get("probability")).unwrap_or(100.0),
+        "depth": draft_int(source.get("depth"), 4),
+        "position": parse_position(source.get("position")),
+        "secondary_keys": secondary,
+        "selective": draft_bool(source.get("selective"), false),
+        "selective_logic": parse_selective_logic(
+            source
+                .get("selective_logic")
+                .or_else(|| source.get("selectiveLogic"))
+        ),
+        "case_sensitive": draft_optional_bool(
+            source
+                .get("case_sensitive")
+                .or_else(|| source.get("caseSensitive"))
+        ),
+        "match_whole_words": draft_optional_bool(
+            source
+                .get("match_whole_words")
+                .or_else(|| source.get("matchWholeWords"))
+        ),
+        "use_regex": draft_bool(
+            source.get("use_regex").or_else(|| source.get("useRegex")),
+            false
+        ),
+        "exclude_recursion": draft_bool(
+            source
+                .get("exclude_recursion")
+                .or_else(|| source.get("excludeRecursion")),
+            false
+        ),
+        "prevent_recursion": draft_bool(
+            source
+                .get("prevent_recursion")
+                .or_else(|| source.get("preventRecursion")),
+            false
+        ),
+        "delay_until_recursion": draft_bool(
+            source
+                .get("delay_until_recursion")
+                .or_else(|| source.get("delayUntilRecursion")),
+            false
+        ),
+        "scan_depth": draft_optional_nonneg_int(
+            source
+                .get("scan_depth")
+                .or_else(|| source.get("scanDepth"))
+        ),
+        "group": text("group").trim(),
+        "group_override": draft_bool(
+            source
+                .get("group_override")
+                .or_else(|| source.get("groupOverride")),
+            false
+        ),
+        "group_weight": draft_number_value(
+            source
+                .get("group_weight")
+                .or_else(|| source.get("groupWeight"))
+        )
+        .unwrap_or(100.0),
+        "role": role,
+        "ignore_budget": draft_bool(
+            source
+                .get("ignore_budget")
+                .or_else(|| source.get("ignoreBudget")),
+            false
+        ),
+        "use_probability": draft_bool(
+            source
+                .get("use_probability")
+                .or_else(|| source.get("useProbability")),
+            true
+        ),
+    }))
+}
+
+/// The canonical defaults used when opening a blank world-entry editor.
+/// Parses an optional non-negative integer text input (used by optional
+/// depth/budget/seed fields across editors).
+pub fn parse_optional_nonnegative_int_text(raw: &str) -> Option<i64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .map(|value| value.trunc() as i64)
+}
+
+pub fn world_info_editor_defaults() -> Value {
+    json!({
+        "entry": {
+            "comment": "",
+            "keys": [],
+            "content": "",
+            "order": 100,
+            "probability": 100,
+            "constant": false,
+            "disabled": false,
+            "depth": 4,
+            "position": 0,
+            "secondary_keys": [],
+            "selective": false,
+            "selective_logic": 0,
+            "case_sensitive": null,
+            "match_whole_words": null,
+            "use_regex": false,
+            "exclude_recursion": false,
+            "prevent_recursion": false,
+            "delay_until_recursion": false,
+            "scan_depth": null,
+            "group": "",
+            "group_override": false,
+            "group_weight": 100,
+            "role": "system",
+            "ignore_budget": false,
+            "use_probability": true,
+        },
+        "settings": WorldInfoSettings::default(),
+    })
+}
+
+/// Normalizes the world-info settings editor draft (text inputs and empty
+/// optional fields) into a partial `WorldInfoSettings` patch.
+pub fn normalize_world_info_settings_draft(value: &Value) -> Result<Value, String> {
+    let source = value
+        .as_object()
+        .ok_or_else(|| "世界书设置草稿需要是对象".to_string())?;
+    let activation = source
+        .get("activation")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .map(|value| {
+            if value == "keyword" {
+                "keyword"
+            } else {
+                "static"
+            }
+        })
+        .unwrap_or("static");
+    let scan_depth = draft_int(
+        source
+            .get("scan_depth")
+            .or_else(|| source.get("scanDepth")),
+        4,
+    )
+    .max(0) as usize;
+    let max_recursion = draft_int(
+        source
+            .get("max_recursion")
+            .or_else(|| source.get("maxRecursion")),
+        10,
+    )
+    .max(0) as usize;
+    let budget_chars = draft_optional_nonneg_int(
+        source
+            .get("budget_chars")
+            .or_else(|| source.get("budgetChars")),
+    );
+    let seed = draft_optional_nonneg_int(source.get("seed"));
+    let entry_format = source
+        .get("entry_format")
+        .or_else(|| source.get("entryFormat"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    let separator = source
+        .get("separator")
+        .and_then(Value::as_str)
+        .unwrap_or("\n\n")
+        .to_string();
+    Ok(json!({
+        "activation": activation,
+        "scan_depth": scan_depth,
+        "include_names": draft_bool(
+            source
+                .get("include_names")
+                .or_else(|| source.get("includeNames")),
+            true
+        ),
+        "recursive": draft_bool(source.get("recursive"), true),
+        "max_recursion": max_recursion,
+        "case_sensitive": draft_bool(
+            source
+                .get("case_sensitive")
+                .or_else(|| source.get("caseSensitive")),
+            false
+        ),
+        "match_whole_words": draft_bool(
+            source
+                .get("match_whole_words")
+                .or_else(|| source.get("matchWholeWords")),
+            false
+        ),
+        "budget_chars": budget_chars,
+        "seed": seed,
+        "entry_format": entry_format,
+        "separator": separator,
+    }))
+}
+
 pub fn apply_entry_patch(entry: &mut Value, patch: &Value) -> Result<(), String> {
     let target = entry
         .as_object_mut()
@@ -2064,4 +2347,49 @@ mod tests {
         assert_eq!(entry.probability, 80.0);
         assert!(entry.disabled);
     }
+    #[test]
+    fn normalizes_editor_entry_and_settings_drafts() {
+        let entry = normalize_world_entry_draft(&json!({
+            "comment": "  备注 ",
+            "keys": "森林, forest",
+            "secondary_keys": "night",
+            "content": "  内容 ",
+            "order": "12.9",
+            "probability": "80",
+            "depth": "6",
+            "scan_depth": "",
+            "group_weight": "75",
+            "role": "assistant",
+            "use_probability": true
+        }))
+        .expect("entry draft");
+        assert_eq!(entry["comment"], "备注");
+        assert_eq!(entry["content"], "内容");
+        assert_eq!(entry["keys"], json!(["森林", "forest"]));
+        assert_eq!(entry["secondary_keys"], json!(["night"]));
+        assert_eq!(entry["order"], 12);
+        assert_eq!(entry["depth"], 6);
+        assert_eq!(entry["group_weight"], 75.0);
+        assert_eq!(entry["scan_depth"], Value::Null);
+        assert_eq!(entry["role"], "assistant");
+
+        let settings = normalize_world_info_settings_draft(&json!({
+            "activation": "keyword",
+            "scanDepth": "6",
+            "maxRecursion": "8",
+            "budgetChars": "",
+            "seed": "42",
+            "entryFormat": "  ",
+            "separator": "\n"
+        }))
+        .expect("settings draft");
+        assert_eq!(settings["activation"], "keyword");
+        assert_eq!(settings["scan_depth"], 6);
+        assert_eq!(settings["max_recursion"], 8);
+        assert_eq!(settings["budget_chars"], Value::Null);
+        assert_eq!(settings["seed"], 42);
+        assert_eq!(settings["entry_format"], Value::Null);
+        assert_eq!(settings["separator"], "\n");
+    }
+
 }

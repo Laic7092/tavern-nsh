@@ -169,6 +169,9 @@ pub async fn apply_patch(
         }
         patch_string(section, "model", &mut settings.image.model, "image.model")?;
         patch_string(section, "size", &mut settings.image.size, "image.size")?;
+        if settings.image.size.trim().is_empty() {
+            settings.image.size = default_image_size();
+        }
         if let Some(key) = section.get("api_key").and_then(Value::as_str) {
             let key = key.trim();
             if !key.is_empty() {
@@ -190,6 +193,12 @@ pub async fn apply_patch(
         patch_string(section, "model", &mut settings.tts.model, "tts.model")?;
         patch_string(section, "voice", &mut settings.tts.voice, "tts.voice")?;
         patch_string(section, "format", &mut settings.tts.format, "tts.format")?;
+        if settings.tts.voice.trim().is_empty() {
+            settings.tts.voice = default_tts_voice();
+        }
+        if settings.tts.format.trim().is_empty() {
+            settings.tts.format = default_tts_format();
+        }
         if let Some(key) = section.get("api_key").and_then(Value::as_str) {
             let key = key.trim();
             if !key.is_empty() {
@@ -215,6 +224,9 @@ pub async fn apply_patch(
             &mut settings.stt.language,
             "stt.language",
         )?;
+        if settings.stt.language.trim().is_empty() {
+            settings.stt.language = default_stt_language();
+        }
         if let Some(key) = section.get("api_key").and_then(Value::as_str) {
             let key = key.trim();
             if !key.is_empty() {
@@ -254,6 +266,30 @@ pub async fn settings_view(state: &AppState, settings: &MediaSettings) -> Value 
             "model": settings.stt.model,
             "language": settings.stt.language,
             "has_key": has_secret(state, "media_stt").await,
+        }
+    })
+}
+
+pub fn defaults_view() -> Value {
+    json!({
+        "image": {
+            "base_url": "",
+            "model": "",
+            "size": default_image_size(),
+            "has_key": false,
+        },
+        "tts": {
+            "base_url": "",
+            "model": "",
+            "voice": default_tts_voice(),
+            "format": default_tts_format(),
+            "has_key": false,
+        },
+        "stt": {
+            "base_url": "",
+            "model": "",
+            "language": default_stt_language(),
+            "has_key": false,
         }
     })
 }
@@ -931,4 +967,14 @@ mod tests {
         assert!(generate_image(&state, "x", "").await.is_err());
         let _ = tokio::fs::remove_dir_all(root).await;
     }
+    #[test]
+    fn media_defaults_expose_canonical_values() {
+        let defaults = defaults_view();
+        assert_eq!(defaults["image"]["size"], "1024x1024");
+        assert_eq!(defaults["tts"]["voice"], "alloy");
+        assert_eq!(defaults["tts"]["format"], "mp3");
+        assert_eq!(defaults["stt"]["language"], "zh");
+        assert_eq!(defaults["image"]["has_key"], false);
+    }
+
 }

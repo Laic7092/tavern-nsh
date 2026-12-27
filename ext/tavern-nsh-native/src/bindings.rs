@@ -200,10 +200,16 @@ pub async fn save_chat_bindings(
         bindings.chat_lore = normalized_optional_text(Some(value));
     }
     if let Some(value) = source.get("prompt_preset_id") {
-        bindings.prompt_preset_id = normalized_optional_text(Some(value));
+        bindings.prompt_preset_id = normalized_optional_text(Some(value)).filter(|id| {
+            config
+                .prompt_presets
+                .iter()
+                .any(|record| record.id == *id)
+        });
     }
     if let Some(value) = source.get("persona_id") {
-        bindings.persona_id = normalized_optional_text(Some(value));
+        bindings.persona_id = normalized_optional_text(Some(value))
+            .filter(|id| config.personas.iter().any(|persona| persona.id == *id));
     }
     if let Some(value) = source.get("prompt_override") {
         bindings.prompt_override = normalized_optional_text(Some(value));

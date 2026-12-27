@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
+mod attachments;
 mod backup;
 mod bindings;
 mod catalog;
@@ -17,6 +18,7 @@ mod chat_ops;
 mod chat_store;
 mod config;
 mod extensions;
+mod formats;
 mod groups;
 mod macros;
 mod media;
@@ -30,6 +32,7 @@ mod quick_replies;
 mod regex_scripts;
 mod remote;
 mod search;
+mod slash;
 mod sprites;
 mod storage;
 mod world_info;
@@ -287,7 +290,7 @@ async fn apply_provider_config_patch(
             .ok_or_else(|| "api_format 需要是字符串".to_string())?;
         config.api_format = normalize_api_format(raw)?.to_string();
     }
-    if provider == "custom" || is_local_provider(&provider) {
+    if crate::config::provider_supports_custom_endpoint(&provider) {
         let raw = match source.get("base_url") {
             Some(value) => value
                 .as_str()
@@ -581,7 +584,7 @@ async fn probe_provider_models(
             .await?
             .unwrap_or_default()
     };
-    let body = if provider == "custom" || is_local_provider(&provider) {
+    let body = if crate::config::provider_supports_custom_endpoint(&provider) {
         let format = normalize_api_format(&request.api_format)?;
         let url = if request.base_url.trim().is_empty() && is_local_provider(&provider) {
             default_provider_base_url(&provider)
@@ -1262,7 +1265,7 @@ fn parse_profile_patch(
             .as_str()
             .ok_or_else(|| "api_format 需要是字符串".to_string())?;
         profile.api_format = normalize_api_format(raw)?.to_string();
-    } else if provider == "custom" || is_local_provider(&provider) {
+    } else if crate::config::provider_supports_custom_endpoint(&provider) {
         profile.api_format = normalize_api_format(&profile.api_format)?.to_string();
     } else {
         profile.api_format = provider_api_format(&provider, &profile.api_format)?.to_string();
@@ -1600,6 +1603,111 @@ impl Tavern {
         chat_store::read_chat(&kernel, &character, &file).await
     }
 
+    /// Returns the domain-owned file picker filter for a file kind.
+    pub fn file_filter(kind: String) -> Result<String, String> {
+        serde_json::to_string(&formats::file_filter(&kind)?).map_err(|error| error.to_string())
+    }
+
+    /// Returns the display/domain stem of a file name (without extension).
+    pub fn file_stem(name: String) -> Result<String, String> {
+        Ok(formats::file_stem(&name))
+    }
+
+    /// Tests whether a file name matches a list of allowed extensions.
+    pub fn file_matches_extensions(
+        name: String,
+        extensions_json: String,
+    ) -> Result<String, String> {
+        let value: Value =
+            serde_json::from_str(&extensions_json).map_err(|error| error.to_string())?;
+        let extensions = formats::normalize_extensions(&value)?;
+        serde_json::to_string(&formats::matches_extensions(&name, &extensions))
+            .map_err(|error| error.to_string())
+    }
+
+    /// Normalizes extension filter lists (trim dots/case, dedupe).
+    pub fn normalize_file_extensions(extensions_json: String) -> Result<String, String> {
+        let value: Value =
+            serde_json::from_str(&extensions_json).map_err(|error| error.to_string())?;
+        let extensions = formats::normalize_extensions(&value)?;
+        serde_json::to_string(&extensions).map_err(|error| error.to_string())
+    }
+
+    /// Checks whether bytes start with a PNG signature.
+    pub fn is_png_bytes(bytes: Vec<u8>) -> Result<String, String> {
+        serde_json::to_string(&formats::is_png_bytes(&bytes)).map_err(|error| error.to_string())
+    }
+
+    /// Resolves a preset into effective editable layers (defaults + disabled ids).
+    pub fn prompt_layers_from_preset(preset_json: String) -> Result<String, String> {
+        crate::prompt::effective_layers_json(&preset_json)
+    }
+
+    /// Normalizes the prompt-modules editor draft using Rust-owned defaults.
+    pub fn normalize_prompt_modules_draft(draft_json: String) -> Result<String, String> {
+        let value: Value =
+            serde_json::from_str(&draft_json).map_err(|error| error.to_string())?;
+        let patch = crate::config::normalize_prompt_modules_draft(&value)?;
+        serde_json::to_string(&patch).map_err(|error| error.to_string())
+    }
+
+    /// Normalizes the world-entry editor draft using Rust-owned parsing defaults.
+    pub fn normalize_world_entry_draft(draft_json: String) -> Result<String, String> {
+        let value: Value =
+            serde_json::from_str(&draft_json).map_err(|error| error.to_string())?;
+        let patch = world_info::normalize_world_entry_draft(&value)?;
+        serde_json::to_string(&patch).map_err(|error| error.to_string())
+    }
+
+    /// Parses optional non-negative integer input with Rust-owned validation.
+    pub fn parse_optional_nonnegative_int(raw: String) -> Result<String, String> {
+        let value = world_info::parse_optional_nonnegative_int_text(&raw);
+        serde_json::to_string(&value).map_err(|error| error.to_string())
+    }
+
+    /// Returns canonical defaults for blank world-info entry/settings editors.
+    pub fn world_info_editor_defaults() -> Result<String, String> {
+        serde_json::to_string(&world_info::world_info_editor_defaults())
+            .map_err(|error| error.to_string())
+    }
+
+    /// Normalizes the world-info settings editor draft using Rust-owned rules.
+    pub fn normalize_world_info_settings_draft(draft_json: String) -> Result<String, String> {
+        let value: Value =
+            serde_json::from_str(&draft_json).map_err(|error| error.to_string())?;
+        let patch = world_info::normalize_world_info_settings_draft(&value)?;
+        serde_json::to_string(&patch).map_err(|error| error.to_string())
+    }
+
+    /// Normalizes the character-book entry editor draft using Rust-owned rules.
+    pub fn normalize_character_book_entry_draft(draft_json: String) -> Result<String, String> {
+        let value: Value =
+            serde_json::from_str(&draft_json).map_err(|error| error.to_string())?;
+        let entry = character_book::normalize_character_book_entry_draft(&value)?;
+        serde_json::to_string(&entry).map_err(|error| error.to_string())
+    }
+
+    /// Provider/API-format capability catalog consumed by the settings UI.
+    pub fn provider_settings_catalog() -> Result<String, String> {
+        serde_json::to_string(&json!({
+            "default_provider": config::default_provider(),
+            "default_api_format": config::default_api_format(),
+            "default_prompt_cache_ttl": config::default_prompt_cache_ttl(),
+            "local_provider_ids": config::local_provider_ids(),
+            "custom_endpoint_provider_ids": config::custom_endpoint_provider_ids(),
+            "api_formats": config::supported_api_formats(),
+            "cache_ttls": config::cache_ttl_options(),
+            "reasoning_efforts": config::reasoning_effort_options(),
+        }))
+        .map_err(|error| error.to_string())
+    }
+
+    /// Canonical default config view owned by the Rust domain layer.
+    pub fn config_defaults() -> Result<String, String> {
+        serde_json::to_string(&storage::default_config_view())
+            .map_err(|error| error.to_string())
+    }
+
     pub async fn get_config() -> Result<String, String> {
         let kernel = current_kernel().await?;
         let config = kernel.read_config().await;
@@ -1877,18 +1985,17 @@ impl Tavern {
         }
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let Some(index) = messages.iter().rposition(|m| m.is_prompt_visible()) else {
+        if crate::model::last_prompt_visible_index(&messages).is_none() {
             return Err("没有可续写的消息".to_string());
-        };
+        }
         let resolved =
             resolve_prompt_target(&kernel, config, &character, &file, None).await?;
-        let target = if messages[index].is_user {
-            GenerationTarget::Append { is_user: false }
-        } else {
-            GenerationTarget::Continue {
+        let target = match crate::model::continue_target_index(&messages) {
+            Some(index) => GenerationTarget::Continue {
                 message_index: index,
                 speaker: None,
-            }
+            },
+            None => GenerationTarget::Append { is_user: false },
         };
         let user_name = resolved.config.effective_user_name();
         let tail = Some(crate::macros::expand_names(
@@ -2172,14 +2279,14 @@ impl Tavern {
         let group = groups::load_group(&kernel, &group_id).await?;
         let chat = chat_store::read_chat_value(&kernel, &group_id, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        let Some(index) = messages.iter().rposition(|m| m.is_prompt_visible()) else {
+        let Some(last_index) = crate::model::last_prompt_visible_index(&messages) else {
             return Err("没有可续写的消息".to_string());
         };
         let requested_id = if !speaker.trim().is_empty() {
             Some(speaker.trim().to_string())
         } else {
             group.active_speaker.clone().or_else(|| {
-                groups::speaker_from_message(&group, &messages[index])
+                groups::speaker_from_message(&group, &messages[last_index])
                     .map(|member| member.character.clone())
             })
         };
@@ -2203,15 +2310,14 @@ impl Tavern {
             id: member.character.clone(),
             name: member.name.clone(),
         };
-        let target = if messages[index].is_user {
-            GenerationTarget::GroupAppend {
-                speaker: speaker_info,
-            }
-        } else {
-            GenerationTarget::Continue {
+        let target = match crate::model::continue_target_index(&messages) {
+            Some(index) => GenerationTarget::Continue {
                 message_index: index,
                 speaker: Some(speaker_info),
-            }
+            },
+            None => GenerationTarget::GroupAppend {
+                speaker: speaker_info,
+            },
         };
         let tail = Some(
             "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.".to_string(),
@@ -2295,7 +2401,7 @@ impl Tavern {
                 .to_string();
         }
         if persona.name.trim().is_empty() {
-            return Err("人设名称不能为空".to_string());
+            persona.name = "User".to_string();
         }
         if let Some(index) = existing_index {
             config.personas[index] = persona.clone();
@@ -2760,6 +2866,11 @@ impl Tavern {
         translate_message_impl(&kernel, &character, &file, index, &target_language).await
     }
 
+    /// Canonical preference defaults owned by the Rust domain layer.
+    pub fn preferences_defaults() -> Result<String, String> {
+        preferences::to_json(&preferences::UserPreferences::default())
+    }
+
     pub async fn get_preferences() -> Result<String, String> {
         let kernel = current_kernel().await?;
         let prefs = preferences::load(&kernel.root).await;
@@ -2774,6 +2885,11 @@ impl Tavern {
         preferences::apply_patch(&mut prefs, &patch)?;
         preferences::save(&kernel.root, &prefs).await?;
         preferences::to_json(&prefs)
+    }
+
+    /// Canonical media editor defaults owned by the Rust domain layer.
+    pub fn media_defaults() -> Result<String, String> {
+        serde_json::to_string(&media::defaults_view()).map_err(|error| error.to_string())
     }
 
     pub async fn get_media_settings() -> Result<String, String> {
@@ -3109,6 +3225,67 @@ impl Tavern {
     pub async fn preview_regex_script(script_json: String, text: String) -> Result<String, String> {
         let value: Value = serde_json::from_str(&script_json).map_err(|error| error.to_string())?;
         regex_scripts::preview_script(value, &text).await
+    }
+
+    /// Parses quoted slash-command arguments using the Rust shell-like rules.
+    pub fn parse_slash_args(raw: String) -> String {
+        slash::parse_args_json(&raw)
+    }
+
+    /// Splits a slash-command line into command name and raw argument text.
+    pub fn parse_slash_command(line: String) -> Result<String, String> {
+        serde_json::to_string(&slash::parse_invocation(&line)).map_err(|error| error.to_string())
+    }
+
+    /// Returns the domain-owned slash-command help text.
+    pub fn slash_help_text() -> String {
+        slash::help_text().to_string()
+    }
+
+    /// Expands `{{user}}` / `{{char}}` / `{{getvar::x}}` / `{{getglobalvar::x}}`
+    /// in slash-command text.
+    pub fn interpolate_slash_text(
+        text: String,
+        chat_vars_json: String,
+        global_vars_json: String,
+        user_name: String,
+        char_name: String,
+    ) -> String {
+        slash::interpolate_text(
+            &text,
+            &chat_vars_json,
+            &global_vars_json,
+            &user_name,
+            &char_name,
+        )
+    }
+
+    /// Rolls `/roll` expressions and returns `{ total, detail }` JSON.
+    pub fn roll_dice(expression: String) -> Result<String, String> {
+        slash::roll_dice(&expression)
+    }
+
+    /// Normalizes and creates a local attachment with inferred MIME/data URL.
+    pub fn create_attachment_from_bytes(
+        name: String,
+        bytes: Vec<u8>,
+        mime: String,
+    ) -> Result<String, String> {
+        let value = attachments::create_attachment_from_bytes(&name, &bytes, &mime)?;
+        serde_json::to_string(&value).map_err(|error| error.to_string())
+    }
+
+    /// Shared image-attachment predicate for rendering and multimodal payloads.
+    pub fn is_image_attachment(attachment_json: String) -> bool {
+        serde_json::from_str::<Value>(&attachment_json)
+            .map(|value| attachments::is_image_attachment(&value))
+            .unwrap_or(false)
+    }
+
+    /// Expands `{{user}}` / `{{char}}` identity macros using the same macro
+    /// engine as prompt assembly, for chat/character display text.
+    pub fn expand_macro_names(text: String, char_name: String, user_name: String) -> String {
+        crate::macros::expand_names(&text, &user_name, &char_name)
     }
 
     /// Applies display-only (markdown/chat rendering) regex scripts without
@@ -4785,6 +4962,23 @@ mod tests {
         assert_ne!(view_b.effective_persona_name.as_deref(), Some("旅人"));
         assert_eq!(view_b.effective_prompt_preset_name, None);
         assert!(view_b.active_world_books.is_empty());
+
+        let sanitized = crate::bindings::save_chat_bindings(
+            &kernel,
+            &config,
+            "default_Seraphina",
+            &file_b,
+            &json!({
+                "persona_id": "missing-persona",
+                "prompt_preset_id": "missing-preset"
+            })
+            .to_string(),
+        )
+        .await
+        .expect("sanitize bindings");
+        assert_eq!(sanitized.persona_id, None);
+        assert_eq!(sanitized.prompt_preset_id, None);
+        assert_eq!(sanitized.effective_prompt_preset_name, None);
 
         let assemble_chat = |file: String| {
             let kernel = kernel.clone();

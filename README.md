@@ -42,6 +42,8 @@ scripts/                构建辅助脚本
 
 框架适配（宽度档位、平台能力、弹窗尺寸、列表/详情布局、安全区与键盘）统一遵守 [`ADAPTATION_RULES.md`](ADAPTATION_RULES.md)，代码入口是 `src/adaptation.ts`；页面不直接读取窗口宽度、平台或宿主参数。
 
+TS 与 Rust 的分层边界遵守 [`ARCHITECTURE_RULES.md`](ARCHITECTURE_RULES.md)：领域规则、持久化与业务状态转换以 Rust 为唯一权威，TS 只做交互外壳与展示投影。
+
 ## 开发
 
 ```sh

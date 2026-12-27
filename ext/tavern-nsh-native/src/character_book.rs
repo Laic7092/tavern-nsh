@@ -693,6 +693,41 @@ pub fn character_book_value_from_draft(draft: &Value) -> Result<Value, String> {
     Ok(Value::Object(book))
 }
 
+/// Normalizes the character-book entry editor draft (raw text inputs) into a
+/// typed `CharacterBookEntryDraft`-compatible value.
+pub fn normalize_character_book_entry_draft(value: &Value) -> Result<Value, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "角色世界书条目草稿需要是对象".to_string())?;
+    let text = |key: &str| -> String { draft_string(object.get(key)) };
+    let keys = draft_string_list(object.get("keys").or_else(|| object.get("key")));
+    let secondary_keys = draft_string_list(
+        object
+            .get("secondaryKeys")
+            .or_else(|| object.get("secondary_keys"))
+            .or_else(|| object.get("keysecondary")),
+    );
+    let order = draft_number(object.get("order"), 100.0).trunc() as i64;
+    let depth = draft_number(object.get("depth"), 4.0).trunc() as i64;
+    let probability = draft_number(object.get("probability"), 100.0);
+    let position = draft_number(object.get("position"), 0.0).trunc() as i64;
+    Ok(json!({
+        "id": text("id"),
+        "comment": text("comment").trim(),
+        "keys": keys,
+        "secondaryKeys": secondary_keys,
+        "content": text("content"),
+        "enabled": draft_bool(object.get("enabled"), true),
+        "constant": draft_bool(object.get("constant"), false),
+        "selective": draft_bool(object.get("selective"), false),
+        "order": order,
+        "position": position,
+        "depth": depth,
+        "probability": probability,
+        "raw": Value::Object(draft_record(object.get("raw"))),
+    }))
+}
+
 pub fn next_character_book_entry_id(entries: &Value) -> String {
     let mut highest = -1_i64;
     if let Some(items) = entries.as_array() {

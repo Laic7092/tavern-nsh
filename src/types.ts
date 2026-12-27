@@ -91,6 +91,16 @@ export interface ChatMessage {
   mes: string;
   send_date?: string;
   extra?: ChatMessageExtra;
+  /** Effective visibility derived by the Rust domain layer. */
+  visibility: MessageVisibility;
+  /** Whether the message is included in prompt assembly. */
+  prompt_visible: boolean;
+  /** Whether the message is shown in the normal transcript. */
+  display_visible: boolean;
+  /** Regex placement for display scripts (user input / AI output). */
+  display_placement: number;
+  /** Regex depth for display scripts (0 = latest message). */
+  display_depth: number;
 }
 
 export interface ChatData {
@@ -98,6 +108,8 @@ export interface ChatData {
   user_name: string;
   file_name: string;
   messages: ChatMessage[];
+  /** Target message index for "continue", or null when a new reply is appended. */
+  continuation_target_index?: number | null;
   create_date?: string;
   chat_id?: string | null;
   parent_id?: string | null;
@@ -232,11 +244,13 @@ export interface GroupMember {
   muted: boolean;
 }
 
+export type GroupSpeakerMode = "manual" | "round_robin" | "random";
+
 export interface GroupInfo {
   id: string;
   name: string;
   members: GroupMember[];
-  speaker_mode: "manual" | "round_robin" | "random" | string;
+  speaker_mode: GroupSpeakerMode;
   greeting: string;
   active_speaker?: string | null;
   created_at: number;
@@ -330,6 +344,17 @@ export interface LlmConfigInfo {
   stop_strings: string[];
   summary: SummarySettings;
   global_variables: Record<string, string>;
+}
+
+export interface ProviderSettingsCatalog {
+  default_provider: string;
+  default_api_format: string;
+  default_prompt_cache_ttl: string;
+  local_provider_ids: string[];
+  custom_endpoint_provider_ids: string[];
+  api_formats: string[];
+  cache_ttls: string[];
+  reasoning_efforts: string[];
 }
 
 export interface ProviderConfigPatch {

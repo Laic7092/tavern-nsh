@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct CharacterDto {
@@ -87,6 +87,64 @@ pub fn normalize_message_visibility(raw: Option<&str>) -> &'static str {
     }
 }
 
+/// Reads the normalized visibility flag from a raw chat message value.
+pub fn message_visibility_from_value(message: &Value) -> &'static str {
+    normalize_message_visibility(
+        message
+            .get("extra")
+            .and_then(|extra| extra.get("visibility"))
+            .and_then(Value::as_str),
+    )
+}
+
+/// Whether a raw message participates in prompt assembly (`hidden` excluded).
+pub fn is_message_prompt_visible(message: &Value) -> bool {
+    message_visibility_from_value(message) != MESSAGE_VISIBILITY_HIDDEN
+}
+
+/// Whether a raw message is shown in the normal chat transcript.
+pub fn is_message_display_visible(message: &Value) -> bool {
+    message_visibility_from_value(message) == MESSAGE_VISIBILITY_VISIBLE
+}
+
+/// Writes a validated visibility flag into a raw message value.
+pub fn set_message_visibility_in_value(
+    message: &mut Value,
+    visibility: &str,
+) -> Result<(), String> {
+    let normalized = match visibility.trim() {
+        MESSAGE_VISIBILITY_VISIBLE => MESSAGE_VISIBILITY_VISIBLE,
+        MESSAGE_VISIBILITY_HIDDEN => MESSAGE_VISIBILITY_HIDDEN,
+        MESSAGE_VISIBILITY_PROMPT_ONLY => MESSAGE_VISIBILITY_PROMPT_ONLY,
+        _ => return Err("消息可见性无效".to_string()),
+    };
+    let object = message
+        .as_object_mut()
+        .ok_or_else(|| "消息格式无效".to_string())?;
+    let extra = object.entry("extra").or_insert_with(|| json!({}));
+    if !extra.is_object() {
+        *extra = json!({});
+    }
+    extra
+        .as_object_mut()
+        .expect("extra object")
+        .insert("visibility".to_string(), json!(normalized));
+    Ok(())
+}
+
+/// Index of the most recent message that still participates in prompt assembly.
+pub fn last_prompt_visible_index(messages: &[ChatMessageDto]) -> Option<usize> {
+    messages.iter().rposition(ChatMessageDto::is_prompt_visible)
+}
+
+/// Index of the last assistant/character reply that `continue` should extend.
+/// When the latest prompt-visible message is from the user, there is no reply
+/// to continue and a new assistant message is appended instead.
+pub fn continue_target_index(messages: &[ChatMessageDto]) -> Option<usize> {
+    let index = last_prompt_visible_index(messages)?;
+    (!messages[index].is_user).then_some(index)
+}
+
 impl ChatMessageDto {
     /// Returns the Tavern visibility flag stored in `extra.visibility`.
     pub fn visibility(&self) -> &'static str {
@@ -114,5 +172,66 @@ impl ChatMessageDto {
             };
         }
         Some(dto)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(is_user: bool, visibility: Option<&str>) -> ChatMessageDto {
+        let mut extra = Map::new();
+        if let Some(visibility) = visibility {
+            extra.insert("visibility".to_string(), json!(visibility));
+        }
+        let mut value = json!({
+            "name": if is_user { "User" } else { "Seraphina" },
+            "is_user": is_user,
+            "mes": "hello",
+            "extra": Value::Object(extra),
+        });
+        if let Some(object) = value.as_object_mut() {
+            object.insert("visibility".to_string(), json!("visible"));
+        }
+        ChatMessageDto::from_value(&value).expect("message")
+    }
+
+    #[test]
+    fn visibility_predicates_share_one_rule() {
+        let visible = message(false, None);
+        let prompt_only = message(false, Some("prompt_only"));
+        let hidden = message(false, Some("hidden"));
+        assert_eq!(visible.visibility(), "visible");
+        assert!(visible.is_prompt_visible());
+        assert_eq!(prompt_only.visibility(), "prompt_only");
+        assert!(prompt_only.is_prompt_visible());
+        assert_eq!(hidden.visibility(), "hidden");
+        assert!(!hidden.is_prompt_visible());
+
+        let mut raw = json!({ "mes": "x", "extra": {} });
+        assert!(is_message_display_visible(&raw));
+        set_message_visibility_in_value(&mut raw, "hidden").expect("set hidden");
+        assert!(!is_message_prompt_visible(&raw));
+        assert!(!is_message_display_visible(&raw));
+        assert!(set_message_visibility_in_value(&mut raw, "bogus").is_err());
+    }
+
+    #[test]
+    fn continue_target_skips_hidden_and_user_tail() {
+        let messages = vec![
+            message(true, None),
+            message(false, Some("hidden")),
+            message(false, Some("prompt_only")),
+        ];
+        assert_eq!(last_prompt_visible_index(&messages), Some(2));
+        assert_eq!(continue_target_index(&messages), Some(2));
+
+        let user_tail = vec![message(false, None), message(true, None)];
+        assert_eq!(last_prompt_visible_index(&user_tail), Some(1));
+        assert_eq!(continue_target_index(&user_tail), None);
+
+        let hidden_only = vec![message(false, Some("hidden"))];
+        assert_eq!(last_prompt_visible_index(&hidden_only), None);
+        assert_eq!(continue_target_index(&hidden_only), None);
     }
 }

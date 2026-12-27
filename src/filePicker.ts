@@ -1,11 +1,9 @@
 import { Picker, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { usesPathFilePicker } from "./adaptation";
+import { normalizeFileExtensions, type FileFilterOption } from "./fileFormats";
 
-export interface FileFilterOption {
-  name: string;
-  extensions: string[];
-}
+export type { FileFilterOption } from "./fileFormats";
 
 export interface PickFileOptions {
   title: string;
@@ -113,14 +111,8 @@ function promptFilePath(options: PickFileOptions): Promise<PickedLocalFile | nul
     pendingPrompt = null;
     previous(null);
   }
-  const extensions = Array.from(
-    new Set(
-      options.filters.flatMap((filter) =>
-        filter.extensions.map((extension) =>
-          extension.replace(/^\./, "").toLowerCase(),
-        ),
-      ),
-    ),
+  const extensions = normalizeFileExtensions(
+    options.filters.flatMap((filter) => filter.extensions),
   );
   return new Promise((resolve) => {
     pendingPrompt = resolve;

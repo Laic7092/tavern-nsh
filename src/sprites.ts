@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
+import { fileStem } from "./fileFormats";
 import type {
   CharacterItem,
   CharacterSpriteAsset,
@@ -13,7 +14,7 @@ function errorText(error: unknown): string {
 }
 
 export function spriteCharacterId(character: CharacterItem): string {
-  return character.avatar.replace(/\.png$/i, "");
+  return fileStem(character.avatar);
 }
 
 export function emptySpriteLibrary(character = ""): CharacterSpriteLibrary {

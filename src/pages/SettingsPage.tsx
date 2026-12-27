@@ -1,5 +1,6 @@
 import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input, NavStack } from "nsh/base";
+import { Tavern } from "tavern-nsh-native";
 import {
   activateConnectionProfile,
   config,
@@ -24,6 +25,7 @@ import type {
   CustomHeaderEntry,
   ProviderCatalogEntry,
   ProviderProbeRequest,
+  ProviderSettingsCatalog,
 } from "../types";
 import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, Field, ChoiceGroup, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
 import { PageActionButton } from "../components/PageFrame";
@@ -34,40 +36,59 @@ import { BackupPage } from "./BackupPage";
 import { isCompact, usesNativeIOSHeader } from "../adaptation";
 import { dismissToastByTestID, toastSignal } from "../toast";
 
+const PROVIDER_SETTINGS = JSON.parse(
+  Tavern.providerSettingsCatalog(),
+) as ProviderSettingsCatalog;
+
 const EMPTY_PROVIDER: ProviderCatalogEntry = {
-  id: "custom",
+  id: PROVIDER_SETTINGS.default_provider,
   name: "自定义接口",
-  api_format: "openai_compat",
+  api_format: PROVIDER_SETTINGS.default_api_format,
   base_url: "",
   default_model: "",
   models: [],
 };
 
-const API_FORMATS: { id: string; label: string; detail: string }[] = [
-  { id: "openai_compat", label: "OpenAI Chat Completions", detail: "/chat/completions" },
-  { id: "openai_responses", label: "OpenAI Responses", detail: "/responses" },
-  { id: "claude_messages", label: "Claude Messages", detail: "/messages" },
-  { id: "gemini_generate_content", label: "Gemini generateContent", detail: "/v1beta/models/...:generateContent" },
-  { id: "gemini_interactions", label: "Gemini Interactions", detail: "/interactions" },
-  { id: "text_completion", label: "文本补全 (Legacy)", detail: "/completions" },
-];
+const LOCAL_PROVIDER_IDS = new Set(PROVIDER_SETTINGS.local_provider_ids);
+const CUSTOM_ENDPOINT_PROVIDER_IDS = new Set(
+  PROVIDER_SETTINGS.custom_endpoint_provider_ids,
+);
 
-const LOCAL_PROVIDER_IDS = new Set(["ollama", "lmstudio", "llamacpp", "vllm"]);
+const API_FORMAT_PRESENTATION: Record<
+  string,
+  { label: string; detail: string }
+> = {
+  openai_compat: { label: "OpenAI Chat Completions", detail: "/chat/completions" },
+  openai_responses: { label: "OpenAI Responses", detail: "/responses" },
+  claude_messages: { label: "Claude Messages", detail: "/messages" },
+  gemini_generate_content: {
+    label: "Gemini generateContent",
+    detail: "/v1beta/models/...:generateContent",
+  },
+  gemini_interactions: { label: "Gemini Interactions", detail: "/interactions" },
+  text_completion: { label: "文本补全 (Legacy)", detail: "/completions" },
+};
 
-const CACHE_TTLS: { id: string; label: string }[] = [
-  { id: "off", label: "关闭缓存" },
-  { id: "5m", label: "5 分钟缓存" },
-  { id: "1h", label: "1 小时缓存" },
-];
+const API_FORMATS = PROVIDER_SETTINGS.api_formats.map((id) => ({
+  id,
+  label: API_FORMAT_PRESENTATION[id]?.label ?? id,
+  detail: API_FORMAT_PRESENTATION[id]?.detail ?? "",
+}));
 
-const REASONING_EFFORTS: { id: string; label: string }[] = [
+const CACHE_TTL_LABELS: Record<string, string> = {
+  off: "关闭缓存",
+  "5m": "5 分钟缓存",
+  "1h": "1 小时缓存",
+};
+
+const CACHE_TTLS = PROVIDER_SETTINGS.cache_ttls.map((id) => ({
+  id,
+  label: CACHE_TTL_LABELS[id] ?? id,
+}));
+
+const REASONING_EFFORTS = [
   { id: "", label: "自动" },
-  { id: "none", label: "none" },
-  { id: "minimal", label: "minimal" },
-  { id: "low", label: "low" },
-  { id: "medium", label: "medium" },
-  { id: "high", label: "high" },
-  { id: "max", label: "max" },
+  ...PROVIDER_SETTINGS.reasoning_efforts.map((id) => ({ id, label: id })),
 ];
 
 function numberText(value: number | null): string {
@@ -211,10 +232,10 @@ export function MyPage() {
 
 export function ModelSettingsPage() {
   const initial = untracked(() => config());
-  const provider = signal(initial.provider || "custom");
-  const apiFormat = signal(initial.api_format || "openai_compat");
-  const baseUrl = signal(initial.base_url || "");
-  const model = signal(initial.model || "");
+  const provider = signal(initial.provider);
+  const apiFormat = signal(initial.api_format);
+  const baseUrl = signal(initial.base_url);
+  const model = signal(initial.model);
   const apiKey = signal("");
   const contextWindow = signal(numberText(initial.context_window ?? null));
   const temperature = signal(numberText(initial.temperature));
@@ -231,10 +252,8 @@ export function ModelSettingsPage() {
         ? "off"
         : "default",
   );
-  const cacheTtl = signal(initial.prompt_cache_ttl || "5m");
-  const customHeaders = signal<CustomHeaderEntry[]>(
-    initial.custom_headers ?? [],
-  );
+  const cacheTtl = signal(initial.prompt_cache_ttl);
+  const customHeaders = signal<CustomHeaderEntry[]>(initial.custom_headers);
   const extraBody = signal(
     initial.extra_body ? JSON.stringify(initial.extra_body, null, 2) : "",
   );
@@ -259,8 +278,8 @@ export function ModelSettingsPage() {
   const activeProfile = computed(
     () => profiles().find((profile) => profile.id === activeProfileId()) ?? null,
   );
-  const editableEndpoint = computed(
-    () => provider() === "custom" || LOCAL_PROVIDER_IDS.has(provider()),
+  const editableEndpoint = computed(() =>
+    CUSTOM_ENDPOINT_PROVIDER_IDS.has(provider()),
   );
 
   toastSignal(() => settingsError(), () => settingsError.set(""), { tone: "error", testID: "settings-error" });
@@ -335,18 +354,20 @@ export function ModelSettingsPage() {
     const meta = allProviders().find((item) => item.id === id);
     if (!meta) return;
     provider.set(id);
-    if (id === "custom") {
+    if (id === PROVIDER_SETTINGS.default_provider) {
       if (
         baseUrl() === "" ||
         allProviders().some(
-          (item) => item.id !== "custom" && item.base_url === baseUrl(),
+          (item) =>
+            item.id !== PROVIDER_SETTINGS.default_provider &&
+            item.base_url === baseUrl(),
         )
       ) {
         baseUrl.set("");
       }
     } else {
       baseUrl.set(meta.base_url);
-      apiFormat.set(meta.api_format || "openai_compat");
+      apiFormat.set(meta.api_format);
     }
     models.set([]);
     resetProbe();
@@ -416,10 +437,10 @@ export function ModelSettingsPage() {
   }
 
   function syncFromConfig(updated: ReturnType<typeof config>) {
-    setIfChanged(provider, updated.provider || "custom");
-    setIfChanged(apiFormat, updated.api_format || "openai_compat");
-    setIfChanged(baseUrl, updated.base_url || "");
-    setIfChanged(model, updated.model || "");
+    setIfChanged(provider, updated.provider);
+    setIfChanged(apiFormat, updated.api_format);
+    setIfChanged(baseUrl, updated.base_url);
+    setIfChanged(model, updated.model);
     setIfChanged(contextWindow, numberText(updated.context_window ?? null));
     setIfChanged(temperature, numberText(updated.temperature));
     setIfChanged(maxTokens, numberText(updated.max_tokens));
@@ -436,8 +457,8 @@ export function ModelSettingsPage() {
           ? "off"
           : "default",
     );
-    setIfChanged(cacheTtl, updated.prompt_cache_ttl || "5m");
-    setIfChanged(customHeaders, updated.custom_headers ?? []);
+    setIfChanged(cacheTtl, updated.prompt_cache_ttl);
+    setIfChanged(customHeaders, updated.custom_headers);
     setIfChanged(
       extraBody,
       updated.extra_body ? JSON.stringify(updated.extra_body, null, 2) : "",
@@ -538,10 +559,10 @@ export function ModelSettingsPage() {
       if (apiKey() === submittedKey) apiKey.set("");
       // Apply only canonical values that actually differ. Rebuilding the whole
       // form (including headers/models/probe state) caused visible redraws.
-      syncIfChanged(provider, updated.provider || provider());
-      syncIfChanged(apiFormat, updated.api_format || apiFormat());
-      syncIfChanged(baseUrl, updated.base_url || baseUrl());
-      syncIfChanged(model, updated.model || model());
+      syncIfChanged(provider, updated.provider);
+      syncIfChanged(apiFormat, updated.api_format);
+      syncIfChanged(baseUrl, updated.base_url);
+      syncIfChanged(model, updated.model);
       syncIfChanged(topK, numberText(updated.top_k));
       syncIfChanged(reasoningEffort, updated.reasoning_effort ?? "");
       syncIfChanged(
@@ -552,7 +573,7 @@ export function ModelSettingsPage() {
             ? "off"
             : "default",
       );
-      syncIfChanged(cacheTtl, updated.prompt_cache_ttl || cacheTtl());
+      syncIfChanged(cacheTtl, updated.prompt_cache_ttl);
       syncIfChanged(contextWindow, numberText(updated.context_window ?? null));
       syncIfChanged(temperature, numberText(updated.temperature));
       syncIfChanged(maxTokens, numberText(updated.max_tokens));
@@ -723,7 +744,7 @@ export function ModelSettingsPage() {
               testID="settings-base-url"
               value={baseUrl()}
               placeholder={
-                provider() === "custom"
+                provider() === PROVIDER_SETTINGS.default_provider
                   ? "https://api.deepseek.com/v1"
                   : providerMeta().base_url
               }

@@ -2,6 +2,7 @@ import { batch, Clipboard, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
+import { fileFilter, fileStem } from "./fileFormats";
 import { invalidateAvatarCache } from "./avatarCache";
 import { createAttachmentFromBytes } from "./attachments";
 import { loadMediaSettings } from "./media";
@@ -124,72 +125,9 @@ export const allChats = signal<CharacterChatEntry[]>([]);
 export const chatSearchResults = signal<CharacterChatEntry[]>([]);
 export const charactersError = signal("");
 export const settingsError = signal("");
-export const DEFAULT_WORLD_INFO_SETTINGS: WorldInfoSettings = {
-  activation: "static",
-  scan_depth: 4,
-  include_names: true,
-  recursive: true,
-  max_recursion: 10,
-  case_sensitive: false,
-  match_whole_words: false,
-  budget_chars: null,
-  seed: null,
-  entry_format: null,
-  separator: "\n\n",
-};
-
-export const config = signal<LlmConfigInfo>({
-  provider: "custom",
-  api_format: "openai_compat",
-  base_url: "",
-  model: "",
-  has_key: false,
-  user_name: "User",
-  persona: "",
-  temperature: null,
-  max_tokens: null,
-  top_p: null,
-  frequency_penalty: null,
-  presence_penalty: null,
-  top_k: null,
-  reasoning_effort: null,
-  include_reasoning: null,
-  custom_headers: [],
-  extra_body: null,
-  prompt_cache_ttl: "5m",
-  active_world_books: [],
-  world_info: { ...DEFAULT_WORLD_INFO_SETTINGS },
-  prompt_preset: null,
-  active_prompt_preset_id: null,
-  author_note: { enabled: false, content: "", role: "system", depth: 4 },
-  context_template: { enabled: false, max_messages: null, context_window: null },
-  instruct_mode: {
-    enabled: false,
-    system_sequence: "### {{name}}:\n{{content}}\n",
-    user_sequence: "### {{name}}:\n{{content}}\n",
-    assistant_sequence: "### {{name}}:\n{{content}}\n",
-    system_suffix: "",
-    user_suffix: "",
-    assistant_suffix: "",
-    system_name: "System",
-    user_name: "User",
-    assistant_name: "Assistant",
-    stop_sequence: "",
-  },
-  utility_prompts: {
-    continue_prompt:
-      "Continue the last assistant message from the exact point where it stopped. Output only the continuation, without repeating earlier text.",
-    impersonate_prompt:
-      'Write the next message as the user "{{user}}" in first person. Output only the message text, with no name prefix or explanation.',
-    nudge_prompt:
-      'As the narrator, briefly advance the scene and describe what happens next. Do not speak or act for the user "{{user}}".',
-    summarize_prompt:
-      "Summarize the conversation concisely for long-term memory. Keep main facts, relationships, unresolved threads, and important setting details. Output only the summary in the same language as the conversation.",
-  },
-  stop_strings: [],
-  summary: { enabled: true, depth: 4 },
-  global_variables: {},
-});
+export const config = signal<LlmConfigInfo>(
+  JSON.parse(Tavern.configDefaults()) as LlmConfigInfo,
+);
 export const promptPresets = signal<PromptPresetRecord[]>([]);
 export const activePromptPresetId = signal<string | null>(null);
 export const promptPresetsLoading = signal(false);
@@ -206,7 +144,7 @@ export const worldNotice = signal("");
 export const worldLoading = signal(false);
 
 export function characterId(character: CharacterItem): string {
-  return character.avatar.replace(/\.png$/i, "");
+  return fileStem(character.avatar);
 }
 
 export function isGroupCharacter(character: CharacterItem | null | undefined): boolean {
@@ -441,7 +379,7 @@ export async function createNewChat(character?: CharacterItem, firstMessage?: st
           )
         : await Tavern.createChat(
             characterId(target),
-            config().user_name || "User",
+            config().user_name,
             firstMessage !== undefined
               ? firstMessage
               : ((
@@ -900,7 +838,7 @@ async function importChatWith(pick: FileSourcePicker) {
     notice.set("");
     const picked = await pick({
       title: "导入聊天记录",
-      filters: [{ name: "聊天记录", extensions: ["jsonl", "json"] }],
+      filters: [fileFilter("chat")],
     });
     if (!picked) return;
     const content = new TextDecoder().decode(picked.bytes);
@@ -1023,7 +961,7 @@ async function importCharacterWith(pick: FileSourcePicker) {
     chatError.set("");
     const picked = await pick({
       title: "导入角色卡",
-      filters: [{ name: "角色卡", extensions: ["png", "json"] }],
+      filters: [fileFilter("character")],
     });
     if (!picked) return;
     const result = JSON.parse(
@@ -1405,15 +1343,14 @@ export async function attachPendingBytes(
   bytes: Uint8Array,
   mime?: string,
 ): Promise<boolean> {
-  if (bytes.length > 20 * 1024 * 1024) {
-    chatError.set("附件过大（最多 20 MB）");
+  try {
+    const attachment = createAttachmentFromBytes(name, bytes, mime);
+    pendingAttachments.update((list) => [...list, attachment]);
+    return true;
+  } catch (error) {
+    chatError.set(messageOf(error));
     return false;
   }
-  pendingAttachments.update((list) => [
-    ...list,
-    createAttachmentFromBytes(name, bytes, mime),
-  ]);
-  return true;
 }
 
 export async function pickAttachment() {
@@ -1421,27 +1358,7 @@ export async function pickAttachment() {
     chatError.set("");
     const picked = await pickFile({
       title: "添加附件",
-      filters: [
-        {
-          name: "图片与文件",
-          extensions: [
-            "png",
-            "jpg",
-            "jpeg",
-            "webp",
-            "gif",
-            "txt",
-            "md",
-            "json",
-            "csv",
-            "pdf",
-            "mp3",
-            "wav",
-            "m4a",
-            "ogg",
-          ],
-        },
-      ],
+      filters: [fileFilter("attachment")],
     });
     if (!picked) return;
     await attachPendingBytes(picked.name, picked.bytes);
@@ -1520,7 +1437,7 @@ export async function translateMessage(
     translatingMessageIndex.set(index);
     chatError.set("");
     notice.set("");
-    const language = preferences().translation_target_language.trim() || "中文";
+    const language = preferences().translation_target_language.trim();
     const chat = JSON.parse(
       await Tavern.translateMessage(
         characterId(character),
@@ -1634,14 +1551,7 @@ export async function continueReply() {
     return;
   }
   const file = chat.file_name;
-  const messages = chat.messages;
-  let targetIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index].extra?.visibility !== "hidden") {
-      if (!messages[index].is_user) targetIndex = index;
-      break;
-    }
-  }
+  const targetIndex = chat.continuation_target_index ?? -1;
   const group = groupForCharacter(character);
   await runGeneration(
     character,
@@ -2155,7 +2065,7 @@ async function importChatLoreWith(pick: FileSourcePicker) {
     notice.set("");
     const picked = await pick({
       title: "导入聊天世界书",
-      filters: [{ name: "世界书", extensions: ["json"] }],
+      filters: [fileFilter("world_book")],
     });
     if (!picked) return;
     const raw = await Tavern.importChatLore(
@@ -2330,7 +2240,7 @@ async function importWorldBookWith(pick: FileSourcePicker) {
     worldNotice.set("");
     const picked = await pick({
       title: "导入世界书",
-      filters: [{ name: "世界书", extensions: ["json"] }],
+      filters: [fileFilter("world_book")],
     });
     if (!picked) return;
     const result = JSON.parse(

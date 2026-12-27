@@ -120,7 +120,6 @@ import type {
   ChatItem,
   ChatMessage,
   MessageAttachment,
-  MessageVisibility,
   PromptPreviewDetail,
 } from "../types";
 import {
@@ -160,6 +159,8 @@ import {
   transcribeAudio,
 } from "../media";
 import { pickFile } from "../filePicker";
+import { fileFilter, fileStem } from "../fileFormats";
+import { speakerModeLabel } from "../groupPresentation";
 
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
@@ -185,18 +186,12 @@ function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? role;
 }
 
-function messageVisibility(message: ChatMessage): MessageVisibility {
-  const raw = message.extra?.visibility;
-  if (raw === "hidden" || raw === "prompt_only") return raw;
-  return "visible";
-}
-
 function chatKey(chat: { chat_id?: string | null; file_name: string }): string {
   return chat.chat_id ?? chat.file_name;
 }
 
 function chatStem(fileName: string): string {
-  return fileName.replace(/\.jsonl$/i, "");
+  return fileStem(fileName);
 }
 
 function chatPathLabel(fileName: string, list: ChatItem[]): string {
@@ -519,12 +514,7 @@ function ConversationContext(props: {
                 群聊发言者
               </Text>
               <Text class="text-xs text-muted-foreground">
-                模式：
-                {activeGroup()!.speaker_mode === "round_robin"
-                  ? "轮流发言"
-                  : activeGroup()!.speaker_mode === "random"
-                    ? "自动选择"
-                    : "手动指定"}
+                模式：{speakerModeLabel(activeGroup()!.speaker_mode)}
               </Text>
               <View class="gap-1.5">
                 <Each of={activeGroup()!.members} key={(member) => member.character}>
@@ -676,7 +666,7 @@ function ConversationContext(props: {
             >
               人设：
               {chatBindings()?.effective_persona_name ??
-                (config().user_name || "User")}
+                (config().user_name)}
               {chatBindings()?.persona_id ? "（聊天指定）" : "（跟随全局）"}
             </Text>
             <AppSelect
@@ -686,7 +676,7 @@ function ConversationContext(props: {
               items={[
                 {
                   value: "",
-                  title: `跟随全局（${config().user_name || "User"}）`,
+                  title: `跟随全局（${config().user_name}）`,
                 },
                 ...(config().personas ?? []).map((persona) => ({
                   value: persona.id,
@@ -1221,14 +1211,14 @@ export function ChatPage() {
       .map((message, index) => ({ message, index }))
       .filter(
         (row) =>
-          showHiddenMessages() || messageVisibility(row.message) === "visible",
+          showHiddenMessages() || row.message.visibility === "visible",
       );
   });
 
   const nonVisibleMessageCount = computed(
     () =>
       (currentChat()?.messages ?? []).filter(
-        (message) => messageVisibility(message) !== "visible",
+        (message) => message.visibility !== "visible",
       ).length,
   );
 
@@ -1282,7 +1272,7 @@ export function ChatPage() {
     const rendered = renderMacros(
       text,
       selected()?.name ?? "",
-      config().user_name || "User",
+      config().user_name,
     );
     if (placement <= 0) return rendered;
     return applyDisplayRegex(rendered, placement, depth);
@@ -1299,10 +1289,7 @@ export function ChatPage() {
 
   function messageDisplayText(message: ChatMessage, index: number): string {
     const raw = rawMessageText(message, index);
-    const placement = message.is_user ? 1 : 2;
-    const total = currentChat()?.messages.length ?? 1;
-    const depth = Math.max(0, total - 1 - index);
-    return displayText(raw, placement, depth);
+    return displayText(raw, message.display_placement, message.display_depth);
   }
 
   const actionMessage = computed(() => {
@@ -1556,7 +1543,7 @@ export function ChatPage() {
     confirmDeleteChat.set(false);
     chatManagerOpen.set(true);
     if (mode === "rename") {
-      renameDraft.set(chat.file_name.replace(/\.jsonl$/i, ""));
+      renameDraft.set(fileStem(chat.file_name));
       renamingChat.set(true);
     } else if (mode === "delete") {
       confirmDeleteChat.set(true);
@@ -1566,7 +1553,7 @@ export function ChatPage() {
   function beginRenameChat() {
     const chat = currentChat();
     if (!chat) return;
-    renameDraft.set(chat.file_name.replace(/\.jsonl$/i, ""));
+    renameDraft.set(fileStem(chat.file_name));
     renamingChat.set(true);
     confirmDeleteChat.set(false);
     chatManagerOpen.set(true);
@@ -1584,7 +1571,7 @@ export function ChatPage() {
     message: ChatMessage,
     isLast: boolean,
   ) {
-    const visibility = messageVisibility(message);
+    const visibility = message.visibility;
     const items: {
       id: string;
       label: string;
@@ -1759,12 +1746,7 @@ export function ChatPage() {
       chatError.set("");
       const picked = await pickFile({
         title: t("chat.transcribe"),
-        filters: [
-          {
-            name: "音频文件",
-            extensions: ["mp3", "wav", "m4a", "ogg", "webm", "flac"],
-          },
-        ],
+        filters: [fileFilter("audio")],
       });
       if (!picked) return;
       const text = await transcribeAudio(picked.name, picked.bytes);
@@ -1845,49 +1827,57 @@ export function ChatPage() {
     isLast: boolean,
     action: string,
   ) {
-    if (action === "copy") {
-      void Clipboard.writeText(message.mes);
-      notice.set("已复制消息");
-      return;
-    }
-    if (action === "edit") {
-      editingText.set(message.mes);
-      editingIndex.set(index);
+    const localActions: Record<string, () => void> = {
+      copy: () => {
+        void Clipboard.writeText(message.mes);
+        notice.set("已复制消息");
+      },
+      edit: () => {
+        editingText.set(message.mes);
+        editingIndex.set(index);
+      },
+    };
+    const local = localActions[action];
+    if (local) {
+      local();
       return;
     }
     const character = selected();
     const chat = currentChat();
     if (!character || !chat) return;
-    if (action === "branch") {
-      void branchChat(character, chat.file_name, index);
-    } else if (action === "checkpoint") {
-      void openCheckpointsDialog(index);
-    } else if (action === "translate") {
-      void translateMessage(character, chat.file_name, index);
-    } else if (action === "clear-translation") {
-      void clearMessageTranslation(character, chat.file_name, index);
-    } else if (action === "generate-image") {
-      openImageDialog(message, index);
-    } else if (action === "speak") {
-      void speakMessage(message);
-    } else if (action === "visibility-visible") {
-      void setMessageVisibility(character, chat.file_name, index, "visible");
-    } else if (action === "visibility-prompt-only") {
-      void setMessageVisibility(character, chat.file_name, index, "prompt_only");
-    } else if (action === "visibility-hidden") {
-      void setMessageVisibility(character, chat.file_name, index, "hidden");
-    } else if (action === "regenerate" && isLast) {
-      void regenerateReply();
-    } else if (action === "delete-swipe") {
-      void deleteSwipe(
-        character,
-        chat.file_name,
-        index,
-        swipePosition(message),
-      );
-    } else if (action === "delete") {
-      void deleteMessage(character, chat.file_name, index);
-    }
+    const actions: Record<string, () => void> = {
+      branch: () => void branchChat(character, chat.file_name, index),
+      checkpoint: () => void openCheckpointsDialog(index),
+      translate: () =>
+        void translateMessage(character, chat.file_name, index),
+      "clear-translation": () =>
+        void clearMessageTranslation(character, chat.file_name, index),
+      "generate-image": () => openImageDialog(message, index),
+      speak: () => void speakMessage(message),
+      "visibility-visible": () =>
+        void setMessageVisibility(character, chat.file_name, index, "visible"),
+      "visibility-prompt-only": () =>
+        void setMessageVisibility(
+          character,
+          chat.file_name,
+          index,
+          "prompt_only",
+        ),
+      "visibility-hidden": () =>
+        void setMessageVisibility(character, chat.file_name, index, "hidden"),
+      regenerate: () => {
+        if (isLast) void regenerateReply();
+      },
+      "delete-swipe": () =>
+        void deleteSwipe(
+          character,
+          chat.file_name,
+          index,
+          swipePosition(message),
+        ),
+      delete: () => void deleteMessage(character, chat.file_name, index),
+    };
+    actions[action]?.();
   }
 
   function runChatMenuAction(
@@ -1895,21 +1885,20 @@ export function ChatPage() {
     chat: ChatItem,
     action: string,
   ) {
-    if (action === "open") pickChat(character, chat);
-    if (action === "rename") {
-      void openChatManagerFor(character, chat, "rename");
-    }
-    if (action === "duplicate") {
-      void (async () => {
-        await openChat(chat, character);
-        await duplicateChat(character, chat.file_name);
-      })();
-    }
-    if (action === "export-json") void exportChat(character, chat.file_name);
-    if (action === "export-txt") void exportChatTxt(character, chat.file_name);
-    if (action === "delete") {
-      void openChatManagerFor(character, chat, "delete");
-    }
+    const actions: Record<string, () => void> = {
+      open: () => pickChat(character, chat),
+      rename: () => void openChatManagerFor(character, chat, "rename"),
+      duplicate: () => {
+        void (async () => {
+          await openChat(chat, character);
+          await duplicateChat(character, chat.file_name);
+        })();
+      },
+      "export-json": () => void exportChat(character, chat.file_name),
+      "export-txt": () => void exportChatTxt(character, chat.file_name),
+      delete: () => void openChatManagerFor(character, chat, "delete"),
+    };
+    actions[action]?.();
   }
 
   function chatContextMenu(
@@ -2059,9 +2048,37 @@ export function ChatPage() {
   function runQuickAction(action: "continue" | "impersonate" | "nudge") {
     if (sending()) return;
     followOutput.set(true);
-    if (action === "continue") void continueReply();
-    if (action === "impersonate") void impersonateReply();
-    if (action === "nudge") void nudgeReply();
+    const actions: Record<"continue" | "impersonate" | "nudge", () => void> = {
+      continue: () => void continueReply(),
+      impersonate: () => void impersonateReply(),
+      nudge: () => void nudgeReply(),
+    };
+    actions[action]();
+  }
+
+  function runChatManageAction(id: string) {
+    const actions: Record<string, () => void> = {
+      rename: beginRenameChat,
+      duplicate: duplicateCurrentChat,
+      checkpoints: () => void openCheckpointsDialog(-1),
+      "export-json": exportCurrentChat,
+      "export-txt": exportCurrentChatTxt,
+      delete: beginDeleteChat,
+    };
+    actions[id]?.();
+  }
+
+  function runInputAction(id: string) {
+    const actions: Record<string, () => void> = {
+      regenerate: () => void regenerateReply(),
+      continue: () => runQuickAction("continue"),
+      impersonate: () => runQuickAction("impersonate"),
+      nudge: () => runQuickAction("nudge"),
+      context: selectConversationContext,
+      hidden: () => showHiddenMessages.set(!showHiddenMessages()),
+      transcribe: () => void transcribeAudioFile(),
+    };
+    actions[id]?.();
   }
 
   async function saveRename() {
@@ -2252,13 +2269,7 @@ export function ChatPage() {
                 disabled: sending(),
               },
             ],
-            onSelect: (id: string) => {
-              if (id === "rename") beginRenameChat();
-              if (id === "duplicate") duplicateCurrentChat();
-              if (id === "export-json") exportCurrentChat();
-              if (id === "export-txt") exportCurrentChatTxt();
-              if (id === "delete") beginDeleteChat();
-            },
+            onSelect: (id: string) => runChatManageAction(id),
           },
         ]
       : []),
@@ -2754,14 +2765,7 @@ export function ChatPage() {
                             { id: "export-txt", label: "导出 TXT", testID: "export-chat-txt" },
                             { id: "delete", label: "删除聊天", testID: "delete-chat", destructive: true, disabled: sending() },
                           ]}
-                          onSelect={(id) => {
-                            if (id === "rename") beginRenameChat();
-                            if (id === "duplicate") duplicateCurrentChat();
-                            if (id === "checkpoints") void openCheckpointsDialog(-1);
-                            if (id === "export-json") exportCurrentChat();
-                            if (id === "export-txt") exportCurrentChatTxt();
-                            if (id === "delete") beginDeleteChat();
-                          }}
+                          onSelect={(id) => runChatManageAction(id)}
                         />
                       ) : null}
                     </View>
@@ -2926,14 +2930,12 @@ export function ChatPage() {
                                   {row().message.send_date}
                                 </Text>
                               ) : null}
-                              {messageVisibility(row().message) !==
-                              "visible" ? (
+                              {row().message.visibility !== "visible" ? (
                                 <Text
                                   testID={`message-visibility-${row().index}`}
                                   class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
                                 >
-                                  {messageVisibility(row().message) ===
-                                  "hidden"
+                                  {row().message.visibility === "hidden"
                                     ? "隐藏"
                                     : "仅提示词"}
                                 </Text>
@@ -3367,17 +3369,7 @@ export function ChatPage() {
                           disabled: sending() || transcribing(),
                         },
                       ]}
-                      onSelect={(id) => {
-                        if (id === "regenerate") void regenerateReply();
-                        if (id === "continue") runQuickAction("continue");
-                        if (id === "impersonate") runQuickAction("impersonate");
-                        if (id === "nudge") runQuickAction("nudge");
-                        if (id === "context") selectConversationContext();
-                        if (id === "hidden") {
-                          showHiddenMessages.set(!showHiddenMessages());
-                        }
-                        if (id === "transcribe") void transcribeAudioFile();
-                      }}
+                      onSelect={(id) => runInputAction(id)}
                     />
                     <ActionButton
                       testID="attach-button"

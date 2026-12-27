@@ -36,6 +36,7 @@ import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adap
 import { toastSignal } from "../toast";
 import { avatarShapeClass } from "../preferences";
 import { pickFile } from "../filePicker";
+import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
 import { searchAction, type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
@@ -55,19 +56,10 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function isPngBytes(bytes: Uint8Array): boolean {
-  return (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  );
-}
 
 
 function characterMacroText(text: string, characterName: string): string {
-  return renderMacros(text, characterName, config().user_name || "User");
+  return renderMacros(text, characterName, config().user_name);
 }
 
 function CharacterSection(props: { title: string; content: string }) {
@@ -441,10 +433,10 @@ export function CharactersPage() {
       clearEditError();
       const picked = await pickFile({
         title: "选择角色头像",
-        filters: [{ name: "PNG 图片", extensions: ["png"] }],
+        filters: [fileFilter("character_avatar")],
       });
       if (!picked) return;
-      if (!isPngBytes(picked.bytes)) {
+      if (!fileIsPng(picked.bytes)) {
         charactersError.set("角色头像仅支持 PNG 图片");
         return;
       }

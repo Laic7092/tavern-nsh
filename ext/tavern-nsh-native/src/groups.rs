@@ -115,6 +115,27 @@ pub fn normalize_speaker_mode(raw: &str) -> Result<String, String> {
     }
 }
 
+pub fn normalize_group_state(mut group: Group) -> Group {
+    group.speaker_mode =
+        normalize_speaker_mode(&group.speaker_mode).unwrap_or_else(|_| default_speaker_mode());
+    if let Some(active) = group
+        .active_speaker
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        match find_member(&group, active) {
+            Some(member) if !member.muted => {
+                group.active_speaker = Some(member.character.clone());
+            }
+            _ => group.active_speaker = None,
+        }
+    } else {
+        group.active_speaker = None;
+    }
+    group
+}
+
 pub async fn list_groups(state: &AppState) -> Result<Vec<Group>, String> {
     let dir = groups_dir(&state.root);
     let mut entries = match tokio::fs::read_dir(&dir).await {
@@ -150,7 +171,7 @@ pub async fn list_groups(state: &AppState) -> Result<Vec<Group>, String> {
                 .unwrap_or("")
                 .to_string();
         }
-        groups.push(group);
+        groups.push(normalize_group_state(group));
     }
     groups.sort_by(|left, right| {
         left.name
@@ -178,10 +199,7 @@ pub async fn load_group(state: &AppState, id: &str) -> Result<Group, String> {
     if group.id.trim().is_empty() {
         group.id = id.trim().to_string();
     }
-    if group.speaker_mode.trim().is_empty() {
-        group.speaker_mode = default_speaker_mode();
-    }
-    Ok(group)
+    Ok(normalize_group_state(group))
 }
 
 fn member_display(member: &GroupMember) -> String {
@@ -747,4 +765,38 @@ pub fn group_history_messages(
             message
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speaker_modes_and_active_speaker_are_normalized_on_load() {
+        assert_eq!(normalize_speaker_mode("round-robin").as_deref(), Ok("round_robin"));
+        assert_eq!(normalize_speaker_mode("auto").as_deref(), Ok("random"));
+        assert_eq!(normalize_speaker_mode("bad").is_err(), true);
+        let group = Group {
+            id: "g1".to_string(),
+            name: "群".to_string(),
+            members: vec![
+                GroupMember {
+                    character: "a".to_string(),
+                    name: "A".to_string(),
+                    muted: false,
+                },
+                GroupMember {
+                    character: "b".to_string(),
+                    name: "B".to_string(),
+                    muted: true,
+                },
+            ],
+            speaker_mode: "ROTATE".to_string(),
+            active_speaker: Some("b".to_string()),
+            ..Group::default()
+        };
+        let normalized = normalize_group_state(group);
+        assert_eq!(normalized.speaker_mode, "round_robin");
+        assert_eq!(normalized.active_speaker, None);
+    }
 }

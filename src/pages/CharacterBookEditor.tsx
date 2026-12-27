@@ -1,4 +1,5 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
+import { Tavern } from "tavern-nsh-native";
 import {
   bookCharacter,
   bookDraft,
@@ -17,21 +18,14 @@ import { PageActionButton } from "../components/PageFrame";
 import { isCompact } from "../adaptation";
 import { toastSignal } from "../toast";
 
-function parseKeys(raw: string): string[] {
-  return raw
-    .split(/[,，\n]/)
-    .map((key) => key.trim())
-    .filter((key) => key.length > 0);
-}
+const BOOK_ENTRY_DEFAULTS = JSON.parse(
+  Tavern.normalizeCharacterBookEntryDraft("{}"),
+) as CharacterBookEntry;
 
-function parseIntValue(raw: string, fallback: number): number {
-  const value = Number(raw.trim());
-  return Number.isFinite(value) ? Math.trunc(value) : fallback;
-}
-
-function parseNumberValue(raw: string, fallback: number): number {
-  const value = Number(raw.trim());
-  return Number.isFinite(value) ? value : fallback;
+function parseOptionalBookNumber(raw: string): number | null {
+  return JSON.parse(
+    Tavern.parseOptionalNonnegativeInt(raw),
+  ) as number | null;
 }
 
 function EntryEditor(props: {
@@ -191,10 +185,10 @@ export function CharacterBookEditor() {
   const editKeys = signal("");
   const editSecondaryKeys = signal("");
   const editContent = signal("");
-  const editOrder = signal("100");
-  const editDepth = signal("4");
-  const editProbability = signal("100");
-  const editPosition = signal(0);
+  const editOrder = signal(String(BOOK_ENTRY_DEFAULTS.order));
+  const editDepth = signal(String(BOOK_ENTRY_DEFAULTS.depth));
+  const editProbability = signal(String(BOOK_ENTRY_DEFAULTS.probability));
+  const editPosition = signal(BOOK_ENTRY_DEFAULTS.position);
   const editConstant = signal(false);
   const editSelective = signal(false);
   const editEnabled = signal(true);
@@ -228,10 +222,10 @@ export function CharacterBookEditor() {
     editKeys.set("");
     editSecondaryKeys.set("");
     editContent.set("");
-    editOrder.set("100");
-    editDepth.set("4");
-    editProbability.set("100");
-    editPosition.set(0);
+    editOrder.set(String(BOOK_ENTRY_DEFAULTS.order));
+    editDepth.set(String(BOOK_ENTRY_DEFAULTS.depth));
+    editProbability.set(String(BOOK_ENTRY_DEFAULTS.probability));
+    editPosition.set(BOOK_ENTRY_DEFAULTS.position);
     editConstant.set(false);
     editSelective.set(false);
     editEnabled.set(true);
@@ -267,21 +261,25 @@ export function CharacterBookEditor() {
       ? await nextBookEntryId(current.entries)
       : editingId();
     const existing = current.entries.find((entry) => entry.id === id);
-    const entry: CharacterBookEntry = {
-      id,
-      comment: editComment().trim(),
-      keys: parseKeys(editKeys()),
-      secondaryKeys: parseKeys(editSecondaryKeys()),
-      content: editContent(),
-      enabled: editEnabled(),
-      constant: editConstant(),
-      selective: editSelective(),
-      order: parseIntValue(editOrder(), 100),
-      position: editPosition(),
-      depth: parseIntValue(editDepth(), 4),
-      probability: parseNumberValue(editProbability(), 100),
-      raw: existing?.raw ?? {},
-    };
+    const entry = JSON.parse(
+      Tavern.normalizeCharacterBookEntryDraft(
+        JSON.stringify({
+          id,
+          comment: editComment(),
+          keys: editKeys(),
+          secondaryKeys: editSecondaryKeys(),
+          content: editContent(),
+          enabled: editEnabled(),
+          constant: editConstant(),
+          selective: editSelective(),
+          order: editOrder(),
+          position: editPosition(),
+          depth: editDepth(),
+          probability: editProbability(),
+          raw: existing?.raw ?? BOOK_ENTRY_DEFAULTS.raw,
+        }),
+      ),
+    ) as CharacterBookEntry;
     if (editingNew()) {
       updateEntries([...current.entries, entry]);
     } else {
@@ -391,9 +389,7 @@ export function CharacterBookEditor() {
                       placeholder=""
                       onChange={(value) =>
                         updateDraft({
-                          scanDepth: value.trim()
-                            ? parseIntValue(value, 0)
-                            : null,
+                          scanDepth: parseOptionalBookNumber(value),
                         })
                       }
                     />
@@ -410,9 +406,7 @@ export function CharacterBookEditor() {
                       placeholder=""
                       onChange={(value) =>
                         updateDraft({
-                          tokenBudget: value.trim()
-                            ? parseIntValue(value, 0)
-                            : null,
+                          tokenBudget: parseOptionalBookNumber(value),
                         })
                       }
                     />

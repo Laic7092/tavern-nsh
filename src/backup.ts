@@ -1,6 +1,7 @@
 import { Clipboard, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
+import { fileFilter } from "./fileFormats";
 import { boot, messageOf, resetMountedPages } from "./store";
 
 export interface BackupSummary {
@@ -50,7 +51,7 @@ async function importBackupWith(
     backupNotice.set("");
     const picked = await pick({
       title: "导入备份",
-      filters: [{ name: "Tavern NSH 备份", extensions: ["json"] }],
+      filters: [fileFilter("backup")],
     });
     if (!picked) return;
     const result = JSON.parse(

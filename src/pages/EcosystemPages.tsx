@@ -1,7 +1,9 @@
 import { effect, signal, Text, View } from "nsh";
 import { pickFile } from "../filePicker";
+import { fileFilter } from "../fileFormats";
 import { t } from "../i18n";
 import {
+  DEFAULT_PREFERENCES,
   preferences,
   preferencesError,
   preferencesNotice,
@@ -177,20 +179,20 @@ export function AppearanceSettingsPage() {
 export function MediaSettingsPage() {
   const initial = mediaSettings();
   const translationLanguage = signal(
-    preferences().translation_target_language || "中文",
+    preferences().translation_target_language,
   );
   const imageBaseUrl = signal(initial.image.base_url);
   const imageModel = signal(initial.image.model);
-  const imageSize = signal(initial.image.size || "1024x1024");
+  const imageSize = signal(initial.image.size);
   const imageKey = signal("");
   const ttsBaseUrl = signal(initial.tts.base_url);
   const ttsModel = signal(initial.tts.model);
-  const ttsVoice = signal(initial.tts.voice || "alloy");
-  const ttsFormat = signal(initial.tts.format || "mp3");
+  const ttsVoice = signal(initial.tts.voice);
+  const ttsFormat = signal(initial.tts.format);
   const ttsKey = signal("");
   const sttBaseUrl = signal(initial.stt.base_url);
   const sttModel = signal(initial.stt.model);
-  const sttLanguage = signal(initial.stt.language || "zh");
+  const sttLanguage = signal(initial.stt.language);
   const sttKey = signal("");
   const saving = signal(false);
 
@@ -213,7 +215,9 @@ export function MediaSettingsPage() {
       mediaError.set("");
       mediaNotice.set("");
       preferencesError.set("");
-      const language = translationLanguage().trim() || "中文";
+      const language =
+        translationLanguage().trim() ||
+        DEFAULT_PREFERENCES.translation_target_language;
       const savedPrefs = await updatePreferences({
         translation_target_language: language,
       });
@@ -221,23 +225,23 @@ export function MediaSettingsPage() {
       const updated = await saveMediaSettings(
         {
           image: {
-            base_url: imageBaseUrl().trim(),
-            model: imageModel().trim(),
-            size: imageSize().trim() || "1024x1024",
-            api_key: imageKey().trim(),
+            base_url: imageBaseUrl(),
+            model: imageModel(),
+            size: imageSize(),
+            api_key: imageKey(),
           },
           tts: {
-            base_url: ttsBaseUrl().trim(),
-            model: ttsModel().trim(),
-            voice: ttsVoice().trim() || "alloy",
-            format: ttsFormat().trim() || "mp3",
-            api_key: ttsKey().trim(),
+            base_url: ttsBaseUrl(),
+            model: ttsModel(),
+            voice: ttsVoice(),
+            format: ttsFormat(),
+            api_key: ttsKey(),
           },
           stt: {
-            base_url: sttBaseUrl().trim(),
-            model: sttModel().trim(),
-            language: sttLanguage().trim() || "zh",
-            api_key: sttKey().trim(),
+            base_url: sttBaseUrl(),
+            model: sttModel(),
+            language: sttLanguage(),
+            api_key: sttKey(),
           },
         },
         "",
@@ -479,7 +483,7 @@ export function ExtensionsSettingsPage() {
       extensionsNotice.set("");
       const picked = await pickFile({
         title: t("settings.extensions.import"),
-        filters: [{ name: "扩展包清单", extensions: ["json"] }],
+        filters: [fileFilter("extension_package")],
       });
       if (!picked) return;
       const text = new TextDecoder().decode(picked.bytes);

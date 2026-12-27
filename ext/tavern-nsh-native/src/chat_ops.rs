@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use crate::model::{MESSAGE_VISIBILITY_HIDDEN, normalize_message_visibility};
+
 
 /// Resolves a chat file under `default-user/chats` while rejecting traversal segments.
 pub(crate) fn chat_file_path(root: &Path, character: &str, file: &str) -> Result<PathBuf, String> {
@@ -178,40 +178,14 @@ pub(crate) fn set_chat_identity_in_lines(
 }
 
 pub(crate) fn message_visibility(message: &Value) -> &'static str {
-    normalize_message_visibility(
-        message
-            .get("extra")
-            .and_then(|extra| extra.get("visibility"))
-            .and_then(Value::as_str),
-    )
-}
-
-pub(crate) fn is_message_prompt_visible(message: &Value) -> bool {
-    message_visibility(message) != MESSAGE_VISIBILITY_HIDDEN
+    crate::model::message_visibility_from_value(message)
 }
 
 pub(crate) fn set_message_visibility(
     message: &mut Value,
     visibility: &str,
 ) -> Result<(), String> {
-    let normalized = match visibility.trim() {
-        "visible" => "visible",
-        "hidden" => "hidden",
-        "prompt_only" => "prompt_only",
-        _ => return Err("消息可见性无效".to_string()),
-    };
-    let object = message
-        .as_object_mut()
-        .ok_or_else(|| "消息格式无效".to_string())?;
-    let extra = object.entry("extra").or_insert_with(|| json!({}));
-    if !extra.is_object() {
-        *extra = json!({});
-    }
-    extra
-        .as_object_mut()
-        .expect("extra object")
-        .insert("visibility".to_string(), json!(normalized));
-    Ok(())
+    crate::model::set_message_visibility_in_value(message, visibility)
 }
 
 fn attachment_object(value: &Value, index: usize, id_prefix: &str) -> Result<Value, String> {
@@ -939,15 +913,15 @@ mod tests {
     fn message_visibility_defaults_and_filters_prompt() {
         let mut message = json!({ "mes": "hi", "extra": {} });
         assert_eq!(message_visibility(&message), "visible");
-        assert!(is_message_prompt_visible(&message));
+        assert!(crate::model::is_message_prompt_visible(&message));
 
         set_message_visibility(&mut message, "hidden").expect("hidden");
         assert_eq!(message_visibility(&message), "hidden");
-        assert!(!is_message_prompt_visible(&message));
+        assert!(!crate::model::is_message_prompt_visible(&message));
 
         set_message_visibility(&mut message, "prompt_only").expect("prompt only");
         assert_eq!(message_visibility(&message), "prompt_only");
-        assert!(is_message_prompt_visible(&message));
+        assert!(crate::model::is_message_prompt_visible(&message));
 
         assert!(set_message_visibility(&mut message, "bogus").is_err());
     }

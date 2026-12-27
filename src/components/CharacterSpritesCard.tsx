@@ -1,5 +1,6 @@
 import { effect, Image, signal, Text, View } from "nsh";
 import { pickFile } from "../filePicker";
+import { fileFilter } from "../fileFormats";
 import {
   characterSprites,
   ensureCharacterSprites,
@@ -70,12 +71,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
       adding.set(true);
       const picked = await pickFile({
         title: t("characters.spriteAdd"),
-        filters: [
-          {
-            name: "表情立绘",
-            extensions: ["png", "jpg", "jpeg", "webp", "gif"],
-          },
-        ],
+        filters: [fileFilter("character_sprite")],
       });
       if (!picked) return;
       const result = await importCharacterSprite(props.character, label, {

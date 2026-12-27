@@ -11,16 +11,11 @@ import {
   saveGroup,
   startGroupChat,
 } from "../store";
-import type { CharacterItem, GroupInfo } from "../types";
+import type { CharacterItem, GroupInfo, GroupSpeakerMode } from "../types";
+import { speakerModeLabel } from "../groupPresentation";
 import { ActionButton, AppDialog, ChoiceGroup, Field, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { toastSignal } from "../toast";
-
-const MODE_LABELS: Record<string, string> = {
-  manual: "手动指定",
-  round_robin: "轮流发言",
-  random: "自动选择",
-};
 
 function memberName(group: GroupInfo, character: string): string {
   const member = group.members.find((item) => item.character === character);
@@ -39,7 +34,7 @@ export function GroupPage() {
   const editingId = signal<string | null>(null);
   const name = signal("");
   const greeting = signal("");
-  const speakerMode = signal("manual");
+  const speakerMode = signal<GroupSpeakerMode>("manual");
   const activeSpeaker = signal("");
   const memberIds = signal<string[]>([]);
   const mutedIds = signal<string[]>([]);
@@ -70,7 +65,7 @@ export function GroupPage() {
     editingId.set(group.id);
     name.set(group.name);
     greeting.set(group.greeting);
-    speakerMode.set(group.speaker_mode || "manual");
+    speakerMode.set(group.speaker_mode);
     activeSpeaker.set(group.active_speaker ?? "");
     memberIds.set(group.members.map((member) => member.character));
     mutedIds.set(
@@ -188,7 +183,7 @@ export function GroupPage() {
                         {group().name}
                       </Text>
                       <Text class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                        {MODE_LABELS[group().speaker_mode] ?? group().speaker_mode}
+                        {speakerModeLabel(group().speaker_mode)}
                       </Text>
                     </View>
                     <Text
@@ -271,7 +266,7 @@ export function GroupPage() {
                   { value: "random", label: "自动选择", testID: "group-mode-random" },
                 ]}
                 value={speakerMode()}
-                onChange={(value) => speakerMode.set(String(value))}
+                onChange={(value) => speakerMode.set(value as GroupSpeakerMode)}
               />
             </View>
 

@@ -2,20 +2,11 @@ import { signal, setTheme, type Theme } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import type { UserPreferences } from "./types";
 
-export const DEFAULT_PREFERENCES: UserPreferences = {
-  locale: "zh",
-  chat_width: "standard",
-  message_density: "comfortable",
-  show_timestamps: false,
-  avatar_shape: "circle",
-  avatar_size: "md",
-  accent_preset: "default",
-  custom_accent: null,
-  active_theme_package: null,
-  translation_target_language: "中文",
-};
+export const DEFAULT_PREFERENCES: UserPreferences = JSON.parse(
+  Tavern.preferencesDefaults(),
+) as UserPreferences;
 
-export const preferences = signal<UserPreferences>({ ...DEFAULT_PREFERENCES });
+export const preferences = signal<UserPreferences>(DEFAULT_PREFERENCES);
 export const preferencesError = signal("");
 export const preferencesNotice = signal("");
 export const preferencesSaving = signal(false);
@@ -25,16 +16,9 @@ function errorText(error: unknown): string {
   return String(error).replace(/^Error:\s*/, "");
 }
 
-function normalizePreferences(raw: Partial<UserPreferences> | null): UserPreferences {
-  const merged = { ...DEFAULT_PREFERENCES, ...(raw ?? {}) };
-  if (merged.locale !== "en") merged.locale = "zh";
-  return merged;
-}
-
 export async function loadPreferences(): Promise<UserPreferences> {
   try {
-    const raw = JSON.parse(await Tavern.getPreferences()) as Partial<UserPreferences>;
-    const next = normalizePreferences(raw);
+    const next = JSON.parse(await Tavern.getPreferences()) as UserPreferences;
     preferences.set(next);
     return next;
   } catch (error) {
@@ -51,10 +35,9 @@ export async function updatePreferences(
     preferencesError.set("");
     preferencesNotice.set("");
     preferencesSaving.set(true);
-    const raw = JSON.parse(
+    const next = JSON.parse(
       await Tavern.savePreferences(JSON.stringify(patch)),
-    ) as Partial<UserPreferences>;
-    const next = normalizePreferences(raw);
+    ) as UserPreferences;
     preferences.set(next);
     if (successMessage) preferencesNotice.set(successMessage);
     return next;
