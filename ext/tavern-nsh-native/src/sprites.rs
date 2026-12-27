@@ -228,6 +228,67 @@ pub async fn remove_sprite(root: &Path, character: &str, emotion: &str) -> Resul
     library_view_json(root, character).await
 }
 
+
+/// Lightweight local emotion hint used when a message has no explicit
+/// `extra.emotion`, `{{emotion:...}}` marker or `[tag]` marker. This is a
+/// keyword-based fallback, not a full sentiment model.
+pub fn detect_emotion(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let groups: [(&str, &[&str]); 7] = [
+        (
+            "angry",
+            &[
+                "angry", "furious", "rage", "mad", "生气", "愤怒", "恼火", "暴怒", "怒吼",
+                "可恶",
+            ],
+        ),
+        (
+            "sad",
+            &[
+                "sad", "cry", "crying", "tears", "sorrow", "难过", "悲伤", "伤心", "哭",
+                "流泪", "失落", "委屈",
+            ],
+        ),
+        (
+            "fear",
+            &[
+                "afraid", "fear", "scared", "terrified", "害怕", "恐惧", "惊恐", "颤抖",
+            ],
+        ),
+        (
+            "surprised",
+            &[
+                "surprised", "shocked", "amazed", "惊讶", "震惊", "吃惊", "难以置信",
+            ],
+        ),
+        (
+            "shy",
+            &[
+                "shy", "blush", "blushing", "embarrassed", "害羞", "脸红", "羞涩", "腼腆",
+            ],
+        ),
+        (
+            "happy",
+            &[
+                "happy", "smile", "smiling", "laugh", "laughing", "joy", "开心", "高兴",
+                "微笑", "笑", "喜悦", "愉快", "欢呼",
+            ],
+        ),
+        (
+            "calm",
+            &[
+                "calm", "peaceful", "neutral", "平静", "冷静", "淡然", "温和",
+            ],
+        ),
+    ];
+    for (emotion, keywords) in groups {
+        if keywords.iter().any(|keyword| lower.contains(keyword)) {
+            return Some(emotion.to_string());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

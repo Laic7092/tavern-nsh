@@ -48,6 +48,14 @@ pub struct PromptLayer {
     /// Depth used when `injection_position == 1` (0 = latest message).
     #[serde(default)]
     pub injection_depth: Option<i32>,
+    /// SillyTavern Prompt Manager `injection_order`: ordering among injected
+    /// messages at the same depth (lower values come first).
+    #[serde(default)]
+    pub injection_order: Option<i32>,
+    /// Optional outlet name. World Info entries whose `outlet` matches are
+    /// injected at this layer instead of being dropped.
+    #[serde(default)]
+    pub outlet_name: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -73,6 +81,8 @@ fn default_layer(id: &str, section: &str) -> PromptLayer {
         section: section.to_string(),
         injection_position: None,
         injection_depth: None,
+        injection_order: None,
+        outlet_name: None,
     }
 }
 
@@ -122,6 +132,13 @@ pub fn effective_layers_for_preset(preset: Option<&PromptPreset>) -> Vec<PromptL
         .map(|layer| {
             let injection_position = layer.injection_position.filter(|value| (0..=1).contains(value));
             let injection_depth = layer.injection_depth.filter(|value| *value >= 0);
+            let injection_order = layer.injection_order;
+            let outlet_name = layer
+                .outlet_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
             let absolute = injection_position == Some(1);
             PromptLayer {
                 id: layer.id.clone(),
@@ -137,6 +154,8 @@ pub fn effective_layers_for_preset(preset: Option<&PromptPreset>) -> Vec<PromptL
                 },
                 injection_position,
                 injection_depth,
+                injection_order,
+                outlet_name,
             }
         })
         .collect()
@@ -482,6 +501,7 @@ struct RenderedEntry {
     order: f64,
     position: i32,
     depth: i32,
+    outlet: String,
     legacy_tail: bool,
 }
 
@@ -517,6 +537,7 @@ fn render_entries(
             order: entry.order,
             position: entry.position,
             depth: entry.depth.max(0),
+            outlet: entry.outlet.clone(),
             legacy_tail: entry.legacy_tail,
         });
     }
@@ -933,7 +954,8 @@ pub fn assemble_prompt_with_modules(
     let mut an_top_parts: Vec<String> = Vec::new();
     let mut an_bottom_parts: Vec<String> = Vec::new();
     let mut legacy_parts: Vec<(String, String)> = Vec::new();
-    let mut grouped_depth: Vec<(usize, String, String)> = Vec::new();
+    let mut outlets: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let mut grouped_depth: Vec<(usize, f64, String, String)> = Vec::new();
     for entry in combined {
         if entry.legacy_tail {
             legacy_parts.push((entry.role, entry.content));
@@ -945,10 +967,12 @@ pub fn assemble_prompt_with_modules(
             3 => an_bottom_parts.push(entry.content),
             4 => {
                 let depth = entry.depth as usize;
-                if let Some((_, _, existing)) = grouped_depth
+                if let Some((_, _, _, existing)) = grouped_depth
                     .iter_mut()
-                    .find(|(item_depth, role, _)| {
-                        *item_depth == depth && role == &entry.role
+                    .find(|(item_depth, item_order, role, _)| {
+                        *item_depth == depth
+                            && *item_order == entry.order
+                            && role == &entry.role
                     })
                 {
                     if !existing.is_empty() {
@@ -956,12 +980,22 @@ pub fn assemble_prompt_with_modules(
                     }
                     existing.push_str(&entry.content);
                 } else {
-                    grouped_depth.push((depth, entry.role, entry.content));
+                    grouped_depth.push((depth, entry.order, entry.role, entry.content));
                 }
             }
             5 => em_top_parts.push(entry.content),
             6 => em_bottom_parts.push(entry.content),
-            7 => {}
+            7 => {
+                let name = if entry.outlet.trim().is_empty() {
+                    "outlet".to_string()
+                } else {
+                    entry.outlet.trim().to_string()
+                };
+                outlets
+                    .entry(name)
+                    .or_default()
+                    .push((entry.role, entry.content));
+            }
             _ => before_parts.push(entry.content),
         }
     }
@@ -1000,6 +1034,31 @@ pub fn assemble_prompt_with_modules(
         }
         let is_tail = normalize_section(&layer.section);
         let is_absolute = layer.injection_position == Some(1);
+        let outlet_key = layer
+            .outlet_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                outlets
+                    .contains_key(layer.id.as_str())
+                    .then_some(layer.id.as_str())
+            });
+        if let Some(outlet_key) = outlet_key
+            && let Some(entries) = outlets.remove(outlet_key)
+        {
+            for (role, content) in entries {
+                if content.trim().is_empty() {
+                    continue;
+                }
+                if is_tail {
+                    tail_messages.push(json!({ "role": role, "content": content }));
+                } else {
+                    push_prefix_message(&mut prefix_messages, &role, &content);
+                }
+            }
+            continue;
+        }
         if layer.content.is_none() && layer.id == "dynamic_world_info" && is_tail && !is_absolute {
             for (role, content) in &legacy_blocks {
                 if content.trim().is_empty() {
@@ -1059,6 +1118,7 @@ pub fn assemble_prompt_with_modules(
         if is_absolute {
             depth_injections.push((
                 layer.injection_depth.unwrap_or(0).max(0) as usize,
+                layer.injection_order.unwrap_or(100) as f64,
                 role,
                 content,
             ));
@@ -1068,6 +1128,20 @@ pub fn assemble_prompt_with_modules(
             tail_messages.push(json!({ "role": role, "content": content }));
         } else {
             push_prefix_message(&mut prefix_messages, &role, &content);
+        }
+    }
+    if !outlets.is_empty() {
+        let mut names: Vec<String> = outlets.keys().cloned().collect();
+        names.sort();
+        for name in names {
+            if let Some(entries) = outlets.remove(&name) {
+                for (role, content) in entries {
+                    if content.trim().is_empty() {
+                        continue;
+                    }
+                    tail_messages.push(json!({ "role": role, "content": content }));
+                }
+            }
         }
     }
     if !world_after_handled && !world_after.trim().is_empty() {
@@ -1111,6 +1185,7 @@ pub fn assemble_prompt_with_modules(
         if !content.trim().is_empty() {
             depth_injections.push((
                 modules.author_note.depth.max(0) as usize,
+                100.0,
                 role.to_string(),
                 content,
             ));
@@ -1121,6 +1196,7 @@ pub fn assemble_prompt_with_modules(
         if !summary.trim().is_empty() {
             depth_injections.push((
                 modules.summary.depth.max(0) as usize,
+                100.0,
                 "system".to_string(),
                 format!("Chat Summary:\n{}", summary.trim()),
             ));
@@ -1152,8 +1228,19 @@ pub fn assemble_prompt_with_modules(
     // after the latest chat message, depth 1 before it, etc.), independent of
     // other injected layers.
     let chat_len = chat_messages.len();
+    // Lower `injection_order` values are placed first within the same depth.
+    depth_injections.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| {
+                left.1
+                    .partial_cmp(&right.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| left.2.cmp(&right.2))
+    });
     let mut slots: Vec<Vec<(String, String)>> = vec![Vec::new(); chat_len + 1];
-    for (depth, role, content) in &depth_injections {
+    for (depth, _order, role, content) in &depth_injections {
         let index = chat_len.saturating_sub(*depth);
         slots[index].push((role.clone(), content.clone()));
     }
@@ -1474,6 +1561,8 @@ mod tests {
                     content: Some("Custom: {{description}}".to_string()),
                     injection_position: None,
                     injection_depth: None,
+                    injection_order: None,
+                    outlet_name: None,
                     section: "prefix".to_string(),
                 },
                 PromptLayer {
@@ -1483,6 +1572,8 @@ mod tests {
                     content: Some("Tail sees {{lastMessage}}".to_string()),
                     injection_position: None,
                     injection_depth: None,
+                    injection_order: None,
+                    outlet_name: None,
                     section: "tail".to_string(),
                 },
             ]),
@@ -1574,6 +1665,8 @@ mod tests {
                     content: Some("Main prompt".to_string()),
                     injection_position: None,
                     injection_depth: None,
+                    injection_order: None,
+                    outlet_name: None,
                     section: "prefix".to_string(),
                 },
                 PromptLayer {
@@ -1583,6 +1676,8 @@ mod tests {
                     content: None,
                     injection_position: None,
                     injection_depth: None,
+                    injection_order: None,
+                    outlet_name: None,
                     section: "prefix".to_string(),
                 },
                 PromptLayer {
@@ -1592,6 +1687,8 @@ mod tests {
                     content: Some("TAILWORD".to_string()),
                     injection_position: None,
                     injection_depth: None,
+                    injection_order: None,
+                    outlet_name: None,
                     section: "tail".to_string(),
                 },
             ]),
@@ -1898,6 +1995,8 @@ mod tests {
             section: "prefix".to_string(),
             injection_position: Some(1),
             injection_depth: Some(0),
+            injection_order: None,
+            outlet_name: None,
         });
         let preset = PromptPreset {
             name: "positions".to_string(),

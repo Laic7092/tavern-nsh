@@ -59,6 +59,8 @@ pub struct Group {
     #[serde(default = "default_auto_mode_delay")]
     pub auto_mode_delay: u32,
     #[serde(default)]
+    pub auto_mode: bool,
+    #[serde(default)]
     pub generation_mode_join_prefix: String,
     #[serde(default)]
     pub generation_mode_join_suffix: String,
@@ -93,6 +95,7 @@ impl Default for Group {
             chats: Vec::new(),
             allow_self_responses: false,
             auto_mode_delay: default_auto_mode_delay(),
+            auto_mode: false,
             generation_mode_join_prefix: String::new(),
             generation_mode_join_suffix: String::new(),
             avatar_url: String::new(),
@@ -336,6 +339,10 @@ fn parse_group_value(value: Value) -> Result<Group, String> {
         .and_then(Value::as_u64)
         .map(|value| value as u32)
         .unwrap_or(default_auto_mode_delay());
+    group.auto_mode = object
+        .get("auto_mode")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     group.generation_mode_join_prefix = object
         .get("generation_mode_join_prefix")
         .and_then(Value::as_str)
@@ -447,6 +454,7 @@ fn group_to_file_value(group: &Group) -> Value {
         "chat_id": group.chat_id,
         "chats": group.chats,
         "auto_mode_delay": group.auto_mode_delay,
+        "auto_mode": group.auto_mode,
         "generation_mode_join_prefix": group.generation_mode_join_prefix,
         "generation_mode_join_suffix": group.generation_mode_join_suffix,
         "speaker_mode": group.speaker_mode,
@@ -1256,6 +1264,28 @@ pub fn group_history_messages(
             message
         })
         .collect()
+}
+
+pub fn export_group_json(state: &AppState, id: &str) -> Result<String, String> {
+    let path = group_path(&state.root, id)?;
+    let raw = std::fs::read_to_string(path).map_err(|_| "找不到群聊".to_string())?;
+    let value: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    let group = parse_group_value(value)?;
+    serde_json::to_string_pretty(&group_to_file_value(&group)).map_err(|error| error.to_string())
+}
+
+pub async fn import_group_json(state: &AppState, raw: &str) -> Result<Group, String> {
+    let value: Value =
+        serde_json::from_str(raw).map_err(|error| format!("群聊数据无效：{error}"))?;
+    let mut object = value
+        .as_object()
+        .cloned()
+        .ok_or_else(|| "群聊数据需要是 JSON 对象".to_string())?;
+    // Imported groups are always created as new entries so existing groups are
+    // never overwritten by a shared export.
+    object.remove("id");
+    let group = save_group(state, &Value::Object(object).to_string()).await?;
+    Ok(group)
 }
 
 #[cfg(test)]

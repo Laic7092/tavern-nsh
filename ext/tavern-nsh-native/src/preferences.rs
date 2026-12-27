@@ -31,6 +31,28 @@ fn default_translation_language() -> String {
     "中文".to_string()
 }
 
+fn default_tag_folders() -> Vec<TagFolder> {
+    Vec::new()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct HotkeyBinding {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub keys: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct TagFolder {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UserPreferences {
     #[serde(default = "default_locale")]
@@ -51,6 +73,15 @@ pub struct UserPreferences {
     pub active_theme_package: Option<String>,
     #[serde(default = "default_translation_language")]
     pub translation_target_language: String,
+    /// Saved tag folders used to filter characters by a named tag group.
+    #[serde(default = "default_tag_folders")]
+    pub tag_folders: Vec<TagFolder>,
+    /// Optional custom keyboard shortcut overrides (action id -> keystroke).
+    #[serde(default)]
+    pub hotkeys: Vec<HotkeyBinding>,
+    /// Play short notification sounds for generation completion and notices.
+    #[serde(default)]
+    pub sound_effects: bool,
 }
 
 impl Default for UserPreferences {
@@ -65,6 +96,9 @@ impl Default for UserPreferences {
             custom_accent: None,
             active_theme_package: None,
             translation_target_language: default_translation_language(),
+            tag_folders: default_tag_folders(),
+            hotkeys: Vec::new(),
+            sound_effects: false,
         }
     }
 }
@@ -193,6 +227,104 @@ pub fn apply_patch(prefs: &mut UserPreferences, patch: &Value) -> Result<(), Str
             return Err("翻译目标语言过长".to_string());
         }
         prefs.translation_target_language = language.to_string();
+    }
+    if let Some(value) = source.get("tag_folders") {
+        let items = value
+            .as_array()
+            .ok_or_else(|| "tag_folders 需要是数组".to_string())?;
+        if items.len() > 100 {
+            return Err("标签文件夹数量不能超过 100".to_string());
+        }
+        let mut folders = Vec::new();
+        let mut seen_ids = std::collections::HashSet::new();
+        for (index, item) in items.iter().enumerate() {
+            let object = item
+                .as_object()
+                .ok_or_else(|| "标签文件夹需要是对象".to_string())?;
+            let name = object
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                return Err("标签文件夹名称不能为空".to_string());
+            }
+            let id = object
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("folder-{}", index + 1));
+            if !seen_ids.insert(id.clone()) {
+                return Err("标签文件夹 ID 不能重复".to_string());
+            }
+            let tags = object
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|tag| tag.trim().to_string())
+                        .filter(|tag| !tag.is_empty())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            folders.push(TagFolder { id, name, tags });
+        }
+        prefs.tag_folders = folders;
+    }
+    if let Some(value) = source.get("hotkeys") {
+        let items = value
+            .as_array()
+            .ok_or_else(|| "hotkeys 需要是数组".to_string())?;
+        if items.len() > 50 {
+            return Err("快捷键数量不能超过 50".to_string());
+        }
+        let mut bindings = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for item in items {
+            let object = item
+                .as_object()
+                .ok_or_else(|| "快捷键需要是对象".to_string())?;
+            let id = object
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            let keys = object
+                .get("keys")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if id.is_empty() {
+                return Err("快捷键动作 ID 不能为空".to_string());
+            }
+            if keys.is_empty() || keys.len() > 64 {
+                return Err("快捷键 keys 不能为空且不能超过 64 字符".to_string());
+            }
+            if !keys
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || "+-/[].,;'".contains(ch))
+            {
+                return Err("快捷键 keys 含有不支持的字符".to_string());
+            }
+            if !seen.insert(id.to_string()) {
+                return Err("快捷键动作 ID 不能重复".to_string());
+            }
+            bindings.push(HotkeyBinding {
+                id: id.to_string(),
+                keys: keys.to_ascii_lowercase(),
+            });
+        }
+        prefs.hotkeys = bindings;
+    }
+    if let Some(value) = source.get("sound_effects") {
+        prefs.sound_effects = value
+            .as_bool()
+            .ok_or_else(|| "sound_effects 需要是布尔值".to_string())?;
     }
     Ok(())
 }

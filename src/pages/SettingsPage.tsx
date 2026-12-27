@@ -30,7 +30,7 @@ import type {
   ProviderSettingsCatalog,
 } from "../types";
 import { AppIcon, type IconName } from "../icons";
-import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
+import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SaveBar, SectionCard, SwitchControl, FormRow } from "../components/ui";
 import { PageActionButton } from "../components/PageFrame";
 import { SettingsFrame } from "./settingsFrame";
 import type { HeaderAction } from "../headerActions";
@@ -289,10 +289,10 @@ function SettingsModelStatus() {
       </View>
       <View class="flex-1 gap-0.5">
         <Text class="text-sm font-medium text-card-foreground">
-          {ready() ? config().model : "还没有配置模型"}
+          {ready() ? config().model : t("settings.model.noModel")}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {ready() ? "点击切换模型或调整连接" : "点击配置连接，配置完成后即可开始聊天"}
+          {ready() ? t("settings.model.switchHint") : t("settings.model.configureHint")}
         </Text>
       </View>
       <Text class="text-base text-muted-foreground">›</Text>
@@ -305,7 +305,7 @@ export function MyPage() {
     <SettingsFrame route="home">
     <PageScaffold testID="settings-panel" maxWidth={720}>
       <Text class="px-1 text-xs text-muted-foreground">
-        配置模型、外观、媒体、扩展与数据；聊天在后台保持打开。
+        {t("settings.home.subtitle")}
       </Text>
       <SettingsProfileCard />
       <SettingsModelStatus />
@@ -329,6 +329,13 @@ export function ModelSettingsPage() {
   const frequencyPenalty = signal(numberText(initial.frequency_penalty));
   const presencePenalty = signal(numberText(initial.presence_penalty));
   const topK = signal(numberText(initial.top_k));
+  const minP = signal(numberText(initial.min_p));
+  const topA = signal(numberText(initial.top_a));
+  const typicalP = signal(numberText(initial.typical_p));
+  const repetitionPenalty = signal(numberText(initial.repetition_penalty));
+  const seed = signal(numberText(initial.seed));
+  const cfgScale = signal(numberText(initial.cfg_scale));
+  const logprobs = signal(initial.logprobs === true);
   const reasoningEffort = signal(initial.reasoning_effort ?? "");
   const includeReasoning = signal<"default" | "on" | "off">(
     initial.include_reasoning === true
@@ -533,6 +540,13 @@ export function ModelSettingsPage() {
     setIfChanged(frequencyPenalty, numberText(updated.frequency_penalty));
     setIfChanged(presencePenalty, numberText(updated.presence_penalty));
     setIfChanged(topK, numberText(updated.top_k));
+    setIfChanged(minP, numberText(updated.min_p));
+    setIfChanged(topA, numberText(updated.top_a));
+    setIfChanged(typicalP, numberText(updated.typical_p));
+    setIfChanged(repetitionPenalty, numberText(updated.repetition_penalty));
+    setIfChanged(seed, numberText(updated.seed));
+    setIfChanged(cfgScale, numberText(updated.cfg_scale));
+    setIfChanged(logprobs, updated.logprobs === true);
     setIfChanged(reasoningEffort, updated.reasoning_effort ?? "");
     setIfChanged(
       includeReasoning,
@@ -618,6 +632,14 @@ export function ModelSettingsPage() {
         model: model(),
         api_key: submittedKey,
         top_k: topK().trim() === "" ? null : topK().trim(),
+        min_p: minP().trim() === "" ? null : minP().trim(),
+        top_a: topA().trim() === "" ? null : topA().trim(),
+        typical_p: typicalP().trim() === "" ? null : typicalP().trim(),
+        repetition_penalty:
+          repetitionPenalty().trim() === "" ? null : repetitionPenalty().trim(),
+        seed: seed().trim() === "" ? null : seed().trim(),
+        cfg_scale: cfgScale().trim() === "" ? null : cfgScale().trim(),
+        logprobs: logprobs(),
         reasoning_effort:
           reasoningEffort().trim() === "" ? null : reasoningEffort().trim(),
         include_reasoning:
@@ -642,6 +664,13 @@ export function ModelSettingsPage() {
       syncIfChanged(baseUrl, updated.base_url);
       syncIfChanged(model, updated.model);
       syncIfChanged(topK, numberText(updated.top_k));
+      syncIfChanged(minP, numberText(updated.min_p));
+      syncIfChanged(topA, numberText(updated.top_a));
+      syncIfChanged(typicalP, numberText(updated.typical_p));
+      syncIfChanged(repetitionPenalty, numberText(updated.repetition_penalty));
+      syncIfChanged(seed, numberText(updated.seed));
+      syncIfChanged(cfgScale, numberText(updated.cfg_scale));
+      syncIfChanged(logprobs, updated.logprobs === true);
       syncIfChanged(reasoningEffort, updated.reasoning_effort ?? "");
       syncIfChanged(
         includeReasoning,
@@ -663,7 +692,7 @@ export function ModelSettingsPage() {
         activeProfileId,
         updated.active_connection_profile_id ?? activeProfileId(),
       );
-      notice.set("设置已保存");
+      notice.set(t("settings.model.saved"));
     } catch (error) {
       settingsError.set(`保存失败：${messageOf(error)}`);
     } finally {
@@ -675,7 +704,7 @@ export function ModelSettingsPage() {
     return {
       key: "save-settings",
       testID: "save-settings",
-      label: saving() ? "保存中…" : "保存设置",
+      label: saving() ? t("settings.model.saving") : t("settings.model.saveSettings"),
       icon: "save",
       disabled: saving(),
       onPress: () => void save(),
@@ -701,19 +730,19 @@ export function ModelSettingsPage() {
         ) : undefined
       }
     >
-          <SectionCard title="连接配置">
+          <SectionCard title={t("settings.model.connectionProfiles")}>
             <View class="gap-2">
               <AppSelect
                 testID="profile-select"
                 triggerTestID="settings-profile-select"
-                pickerTitle="选择连接配置"
+                pickerTitle={t("settings.model.selectProfile")}
                 items={profiles().map((profile) => ({
                   value: profile.id,
                   title: profile.name,
                 }))}
                 value={activeProfileId()}
-                accessibilityLabel="选择连接配置"
-                placeholder="选择连接配置"
+                accessibilityLabel={t("settings.model.selectProfile")}
+                placeholder={t("settings.model.selectProfile")}
                 onChange={(event) => {
                   if (event.value) void chooseProfile(event.value);
                 }}
@@ -721,7 +750,7 @@ export function ModelSettingsPage() {
               <View class="flex-row flex-wrap items-center gap-2">
                 <ActionButton
                   testID="settings-profile-new"
-                  label="新建配置"
+                  label={t("settings.model.newProfile")}
                   tone="outline"
                   disabled={profileBusy()}
                   onPress={() => {
@@ -731,17 +760,17 @@ export function ModelSettingsPage() {
                 />
                 <MoreMenu
                   testID="settings-profile-more"
-                  accessibilityLabel="更多连接配置操作"
+                  accessibilityLabel={t("settings.model.moreProfiles")}
                   disabled={!activeProfile() || profileBusy()}
                   items={[
                     {
                       id: "rename",
-                      label: "重命名",
+                      label: t("settings.model.rename"),
                       testID: "settings-profile-rename",
                     },
                     {
                       id: "delete",
-                      label: "删除当前配置",
+                      label: t("settings.model.deleteProfile"),
                       testID: "settings-profile-delete",
                       destructive: true,
                     },
@@ -757,7 +786,7 @@ export function ModelSettingsPage() {
                       const name = activeProfile()?.name ?? "";
                       if (!profileId) return;
                       void confirmDelete({
-                        title: "删除连接配置",
+                        title: t("settings.model.deleteProfileTitle"),
                         description: `确定删除连接配置「${name}」吗？`,
                       }).then(async (ok) => {
                         if (!ok) return;
@@ -766,7 +795,7 @@ export function ModelSettingsPage() {
                           settingsError.set("");
                           const updated = await deleteConnectionProfile(profileId);
                           syncFromConfig(updated);
-                          notice.set("连接配置已删除");
+                          notice.set(t("settings.model.profileDeleted"));
                         } catch (error) {
                           settingsError.set(`删除连接配置失败：${messageOf(error)}`);
                         } finally {
@@ -785,12 +814,12 @@ export function ModelSettingsPage() {
           >
             <View class="gap-2">
               <Text class="text-xs font-medium text-muted-foreground">
-                服务商
+                {t("settings.model.provider")}
               </Text>
               <AppSelect
                 testID="provider-select"
                 triggerTestID="settings-provider-select"
-                pickerTitle="选择服务商"
+                pickerTitle={t("settings.model.pickProvider")}
                 items={allProviders().map((item) => ({
                   value: item.id,
                   title: item.name,
@@ -798,12 +827,12 @@ export function ModelSettingsPage() {
                 value={provider()}
                 searchable
                 searchTestID="provider-picker-search"
-                searchAccessibilityLabel="搜索服务商"
-                searchPlaceholder="搜索服务商"
+                searchAccessibilityLabel={t("settings.model.searchProvider")}
+                searchPlaceholder={t("settings.model.searchProvider")}
                 accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
                 empty={
                   <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
-                    没有匹配的服务商
+                    {t("settings.model.noProvider")}
                   </Text>
                 }
                 onChange={(event) => {
@@ -815,7 +844,7 @@ export function ModelSettingsPage() {
             {editableEndpoint() ? (
               <View class="gap-2">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  API 格式
+                  {t("settings.model.apiFormat")}
                 </Text>
                 <ChoiceGroup
                   accessibilityLabel="API 格式"
@@ -846,7 +875,7 @@ export function ModelSettingsPage() {
             <View class="flex-row items-end gap-2">
               <View class="flex-1">
                 <Field
-                  label="模型"
+                  label={t("settings.model.model")}
                   testID="settings-model"
                   value={model()}
                   placeholder={modelPlaceholder()}
@@ -856,7 +885,7 @@ export function ModelSettingsPage() {
               <AppSelect
                 testID="model-select"
                 triggerTestID="settings-model-select"
-                pickerTitle="选择模型"
+                pickerTitle={t("settings.model.pickModel")}
                 items={availableModels().map((item) => ({
                   value: item,
                   title: item,
@@ -867,13 +896,13 @@ export function ModelSettingsPage() {
                 disabled={availableModels().length === 0}
                 searchable
                 searchTestID="model-picker-search"
-                searchAccessibilityLabel="搜索模型"
-                searchPlaceholder="搜索模型"
-                accessibilityLabel="选择模型"
-                placeholder="选择模型"
+                searchAccessibilityLabel={t("settings.model.pickModel")}
+                searchPlaceholder={t("settings.model.pickModel")}
+                accessibilityLabel={t("settings.model.pickModel")}
+                placeholder={t("settings.model.pickModel")}
                 empty={
                   <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
-                    没有匹配的模型
+                    {t("settings.model.noModelMatch")}
                   </Text>
                 }
                 onChange={(event) => {
@@ -888,9 +917,9 @@ export function ModelSettingsPage() {
               masked
               placeholder={
                 LOCAL_PROVIDER_IDS.has(provider())
-                  ? "无需 Key"
+                  ? t("settings.model.noKey")
                   : config().has_key
-                    ? "已保存"
+                    ? t("settings.model.keySaved")
                     : "sk-…"
               }
               onChange={(value) => apiKey.set(value)}
@@ -899,14 +928,14 @@ export function ModelSettingsPage() {
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="settings-test-connection"
-                label={probing() ? "测试中…" : "测试连接"}
+                label={probing() ? t("settings.model.testing") : t("settings.model.testConnection")}
                 tone="secondary"
                 disabled={probing()}
                 onPress={() => void probe("test")}
               />
               <ActionButton
                 testID="settings-fetch-models"
-                label={probing() ? "拉取中…" : "拉取模型列表"}
+                label={probing() ? t("settings.model.fetching") : t("settings.model.fetchModels")}
                 disabled={probing()}
                 onPress={() => void probe("fetch")}
               />
@@ -924,7 +953,7 @@ export function ModelSettingsPage() {
                   label="Top K"
                   testID="settings-top-k"
                   value={topK()}
-                  placeholder="接口默认"
+                  placeholder={t("settings.model.defaultPlaceholder")}
                   onChange={(value) => topK.set(value)}
                 />
               </View>
@@ -938,8 +967,72 @@ export function ModelSettingsPage() {
                 />
               </View>
             </FormRow>
+            <FormRow gap="lg">
+              <View class="flex-1">
+                <Field
+                  label="Min P"
+                  testID="settings-min-p"
+                  value={minP()}
+                  placeholder={t("settings.model.defaultPlaceholder")}
+                  onChange={(value) => minP.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="Top A"
+                  testID="settings-top-a"
+                  value={topA()}
+                  placeholder={t("settings.model.defaultPlaceholder")}
+                  onChange={(value) => topA.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="Typical P"
+                  testID="settings-typical-p"
+                  value={typicalP()}
+                  placeholder={t("settings.model.defaultPlaceholder")}
+                  onChange={(value) => typicalP.set(value)}
+                />
+              </View>
+            </FormRow>
+            <FormRow gap="lg">
+              <View class="flex-1">
+                <Field
+                  label="Repetition Penalty"
+                  testID="settings-repetition-penalty"
+                  value={repetitionPenalty()}
+                  placeholder={t("settings.model.defaultPlaceholder")}
+                  onChange={(value) => repetitionPenalty.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="Seed"
+                  testID="settings-seed"
+                  value={seed()}
+                  placeholder={t("settings.model.randomPlaceholder")}
+                  onChange={(value) => seed.set(value)}
+                />
+              </View>
+              <View class="flex-1">
+                <Field
+                  label="CFG Scale"
+                  testID="settings-cfg-scale"
+                  value={cfgScale()}
+                  placeholder={t("settings.model.cfgPlaceholder")}
+                  onChange={(value) => cfgScale.set(value)}
+                />
+              </View>
+            </FormRow>
+            <SwitchControl
+              testID="settings-logprobs"
+              checked={logprobs()}
+              label={t("settings.model.logprobs")}
+              onChange={(checked) => logprobs.set(checked)}
+            />
             <ChoiceGroup
-              accessibilityLabel="推理强度"
+              accessibilityLabel={t("settings.model.reasoningStrength")}
               items={REASONING_EFFORTS.map((item) => ({
                 value: item.id,
                 label: item.label,
@@ -954,23 +1047,23 @@ export function ModelSettingsPage() {
               onChange={(value) => reasoningEffort.set(value)}
             />
             <View class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3">
-              <Text class="text-sm text-card-foreground">思考输出</Text>
+              <Text class="text-sm text-card-foreground">{t("settings.model.thinkingOutput")}</Text>
               <ChoiceGroup
-                accessibilityLabel="思考输出"
+                accessibilityLabel={t("settings.model.thinkingOutput")}
                 items={[
                   {
                     value: "default",
-                    label: "跟随默认",
+                    label: t("settings.model.followDefault"),
                     testID: "settings-include-reasoning-default",
                   },
                   {
                     value: "on",
-                    label: "开启",
+                    label: t("settings.model.on"),
                     testID: "settings-include-reasoning-on",
                   },
                   {
                     value: "off",
-                    label: "关闭",
+                    label: t("settings.model.off"),
                     testID: "settings-include-reasoning-off",
                   },
                 ]}
@@ -983,10 +1076,10 @@ export function ModelSettingsPage() {
 
             <View testID="settings-cache-ttl" class="gap-2">
               <Text class="text-xs font-medium text-muted-foreground">
-                Claude Prompt Cache 断点
+                {t("settings.model.cacheBreakpoint")}
               </Text>
               <ChoiceGroup
-                accessibilityLabel="Claude Prompt Cache 断点"
+                accessibilityLabel={t("settings.model.cacheBreakpoint")}
                 items={CACHE_TTLS.map((item) => ({
                   value: item.id,
                   label: item.label,
@@ -1004,11 +1097,11 @@ export function ModelSettingsPage() {
             >
               <View class="flex-row items-center justify-between gap-2">
                 <Text class="text-xs font-medium text-muted-foreground">
-                  自定义请求头
+                  {t("settings.model.customHeaders")}
                 </Text>
                 <ActionButton
                   testID="settings-header-add"
-                  label="添加"
+                  label={t("settings.model.add")}
                   tone="outline"
                   onPress={addHeader}
                 />
@@ -1024,9 +1117,9 @@ export function ModelSettingsPage() {
                   >
                     <Input
                       testID={`settings-header-name-${index()}`}
-                      accessibilityLabel="请求头名称"
+                      accessibilityLabel={t("settings.model.headerName")}
                       value={entry().name}
-                      placeholder="Header 名称"
+                      placeholder={t("settings.model.headerName")}
                       autoCapitalize="none"
                       autoCorrect={false}
                       onChange={(event: { value: string }) =>
@@ -1038,9 +1131,9 @@ export function ModelSettingsPage() {
                     />
                     <Input
                       testID={`settings-header-value-${index()}`}
-                      accessibilityLabel="请求头值"
+                      accessibilityLabel={t("settings.model.headerValue")}
                       value={entry().value}
-                      placeholder="Header 值"
+                      placeholder={t("settings.model.headerValue")}
                       autoCapitalize="none"
                       autoCorrect={false}
                       onChange={(event: { value: string }) =>
@@ -1052,7 +1145,7 @@ export function ModelSettingsPage() {
                     />
                     <ActionButton
                       testID={`settings-header-remove-${index()}`}
-                      label="移除"
+                      label={t("settings.model.remove")}
                       tone="ghost"
                       onPress={() => removeHeader(index())}
                     />
@@ -1062,7 +1155,7 @@ export function ModelSettingsPage() {
             </View>
 
             <Field
-              label="额外请求体（JSON）"
+              label={t("settings.model.extraBody")}
               testID="settings-extra-body"
               value={extraBody()}
               placeholder='{"thinking": {"type": "enabled"}}'
@@ -1076,10 +1169,10 @@ export function ModelSettingsPage() {
             title={t("settings.model.defaults")}
           >
             <Field
-              label="上下文窗口 context_window"
+              label={t("settings.model.contextWindow")}
               testID="generation-context-window"
               value={contextWindow()}
-              placeholder="接口默认"
+              placeholder={t("settings.model.defaultPlaceholder")}
               onChange={(value) => contextWindow.set(value)}
             />
             <FormRow gap="lg">
@@ -1134,17 +1227,17 @@ export function ModelSettingsPage() {
         open={profileDialog() !== ""}
         testID="settings-profile-dialog"
         accessibilityLabel={
-          profileDialog() === "new" ? "新建连接配置" : "重命名连接配置"
+          profileDialog() === "new" ? t("settings.model.profileDialogNew") : t("settings.model.profileDialogRename")
         }
         size="sm"
         panelClass="gap-3"
         onCancel={() => profileDialog.set("")}
       >
         <Text class="text-base font-semibold text-card-foreground">
-          {profileDialog() === "new" ? "新建连接配置" : "重命名连接配置"}
+          {profileDialog() === "new" ? t("settings.model.profileDialogNew") : t("settings.model.profileDialogRename")}
         </Text>
         <Field
-          label="配置名称"
+          label={t("settings.model.profileName")}
           testID="settings-profile-name-input"
           value={profileNameDraft()}
           placeholder="本地 Ollama"
@@ -1153,14 +1246,14 @@ export function ModelSettingsPage() {
         <View class="flex-row justify-end gap-2">
           <ActionButton
             testID="settings-profile-save-confirm"
-            label={profileDialog() === "new" ? "创建" : "保存"}
+            label={profileDialog() === "new" ? t("settings.model.create") : t("settings.model.save")}
             tone="primary"
             disabled={profileBusy()}
             onPress={() => void submitProfileDialog()}
           />
           <ActionButton
             testID="settings-profile-cancel"
-            label="取消"
+            label={t("settings.model.cancel")}
             tone="outline"
             onPress={() => profileDialog.set("")}
           />

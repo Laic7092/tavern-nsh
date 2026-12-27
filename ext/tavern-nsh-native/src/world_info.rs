@@ -207,12 +207,16 @@ pub struct WorldEntry {
     pub exclude_recursion: bool,
     pub prevent_recursion: bool,
     pub delay_until_recursion: bool,
+    pub sticky: i32,
+    pub cooldown: i32,
+    pub delay: i32,
     pub scan_depth: Option<usize>,
     pub group: String,
     pub group_override: bool,
     pub group_weight: f64,
     pub role: Option<String>,
     pub ignore_budget: bool,
+    pub outlet: String,
     pub match_character_description: bool,
     pub match_character_personality: bool,
     pub match_character_scenario: bool,
@@ -260,6 +264,7 @@ pub struct ActivatedEntry {
     pub reason: String,
     pub recursion_depth: usize,
     pub probability: f64,
+    pub outlet: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub legacy_tail: bool,
 }
@@ -462,6 +467,18 @@ pub fn parse_world_entries(document: &Value, file_id: &str) -> Vec<WorldEntry> {
             field_bool(object, &["preventRecursion", "prevent_recursion"]).unwrap_or(false);
         let delay_until_recursion =
             field_bool(object, &["delayUntilRecursion", "delay_until_recursion"]).unwrap_or(false);
+        let sticky = field_f64(object, &["sticky"])
+            .unwrap_or(0.0)
+            .max(0.0)
+            .round() as i32;
+        let cooldown = field_f64(object, &["cooldown"])
+            .unwrap_or(0.0)
+            .max(0.0)
+            .round() as i32;
+        let delay = field_f64(object, &["delay"])
+            .unwrap_or(0.0)
+            .max(0.0)
+            .round() as i32;
         let scan_depth = field_f64(object, &["scanDepth", "scan_depth"])
             .filter(|value| *value >= 0.0)
             .map(|value| value as usize);
@@ -482,6 +499,11 @@ pub fn parse_world_entries(document: &Value, file_id: &str) -> Vec<WorldEntry> {
             _ => None,
         });
         let ignore_budget = field_bool(object, &["ignoreBudget", "ignore_budget"]).unwrap_or(false);
+        let outlet = field(object, &["outlet_name", "outletName", "outlet"])
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let match_character_description = field_bool(
             object,
             &["match_character_description", "matchCharacterDescription"],
@@ -536,12 +558,16 @@ pub fn parse_world_entries(document: &Value, file_id: &str) -> Vec<WorldEntry> {
             exclude_recursion,
             prevent_recursion,
             delay_until_recursion,
+            sticky,
+            cooldown,
+            delay,
             scan_depth,
             group,
             group_override,
             group_weight,
             role,
             ignore_budget,
+            outlet,
             match_character_description,
             match_character_personality,
             match_character_scenario,
@@ -575,6 +601,10 @@ pub struct WorldEntryItemView {
     pub exclude_recursion: bool,
     pub prevent_recursion: bool,
     pub delay_until_recursion: bool,
+    pub sticky: i32,
+    pub cooldown: i32,
+    pub delay: i32,
+    pub outlet: String,
     pub scan_depth: Option<i64>,
     pub group: String,
     pub group_override: bool,
@@ -747,6 +777,10 @@ pub fn parse_world_entry_items(raw: &str) -> Vec<WorldEntryItemView> {
                 field(entry, &["delayUntilRecursion", "delay_until_recursion"]),
                 false,
             ),
+            sticky: item_number(field(entry, &["sticky"]), 0.0).max(0.0) as i32,
+            cooldown: item_number(field(entry, &["cooldown"]), 0.0).max(0.0) as i32,
+            delay: item_number(field(entry, &["delay"]), 0.0).max(0.0) as i32,
+            outlet: item_text(field(entry, &["outlet_name", "outletName", "outlet"])),
             scan_depth,
             group: item_text(field(entry, &["group"])),
             group_override: item_bool(field(entry, &["groupOverride", "group_override"]), false),
@@ -1084,8 +1118,37 @@ fn activated_entry(
         reason: reason.to_string(),
         recursion_depth,
         probability: entry.probability,
+        outlet: entry.outlet.clone(),
         legacy_tail,
     }
+}
+
+
+/// Distance in messages from the latest message to the most recent trigger of
+/// the entry across the full visible history (0 = latest message triggered).
+/// Used by timed effects (sticky / cooldown / delay) so they remain stable
+/// across prompt previews and generations without mutating chat metadata.
+fn entry_trigger_distance(
+    entry: &WorldEntry,
+    context: &ActivationContext,
+    settings: &WorldInfoSettings,
+) -> Option<usize> {
+    let len = context.messages.len();
+    for (index, message) in context.messages.iter().enumerate().rev() {
+        if message.text.trim().is_empty() {
+            continue;
+        }
+        let mut text = String::new();
+        if settings.include_names && !message.name.trim().is_empty() {
+            text.push_str(message.name);
+            text.push_str(": ");
+        }
+        text.push_str(message.text);
+        if entry_matches(entry, &text, settings).is_some() {
+            return Some(len - 1 - index);
+        }
+    }
+    None
 }
 
 pub fn activate(
@@ -1190,6 +1253,30 @@ pub fn activate(
                 }
                 if pass > 0 && entry.exclude_recursion {
                     continue;
+                }
+                if pass == 0 && (entry.sticky > 0 || entry.cooldown > 0 || entry.delay > 0) {
+                    if entry.delay > 0 && context.messages.len() < entry.delay as usize {
+                        mark_inactive(index, "delay", &active);
+                        continue;
+                    }
+                    let distance = entry_trigger_distance(entry, context, settings);
+                    if let Some(distance) = distance {
+                        let sticky = entry.sticky.max(0) as usize;
+                        if entry.sticky > 0 && distance <= sticky {
+                            active[index] = true;
+                            reasons[index] = "sticky".to_string();
+                            newly += 1;
+                            continue;
+                        }
+                        let cooldown = entry.cooldown.max(0) as usize;
+                        if entry.cooldown > 0
+                            && distance > sticky
+                            && distance <= sticky + cooldown
+                        {
+                            mark_inactive(index, "cooldown", &active);
+                            continue;
+                        }
+                    }
                 }
                 let scan = build_scan_text(entry, context, settings, &extra);
                 if entry_matches(entry, &scan, settings).is_none() {
@@ -1521,6 +1608,10 @@ pub fn normalize_world_entry_draft(value: &Value) -> Result<Value, String> {
                 .or_else(|| source.get("delayUntilRecursion")),
             false
         ),
+        "sticky": draft_int(source.get("sticky"), 0).max(0),
+        "cooldown": draft_int(source.get("cooldown"), 0).max(0),
+        "delay": draft_int(source.get("delay"), 0).max(0),
+        "outlet_name": text("outlet_name").trim(),
         "scan_depth": draft_optional_nonneg_int(
             source
                 .get("scan_depth")
@@ -1591,6 +1682,10 @@ pub fn world_info_editor_defaults() -> Value {
             "exclude_recursion": false,
             "prevent_recursion": false,
             "delay_until_recursion": false,
+            "sticky": 0,
+            "cooldown": 0,
+            "delay": 0,
+            "outlet_name": "",
             "scan_depth": null,
             "group": "",
             "group_override": false,
@@ -1839,13 +1934,23 @@ pub fn apply_entry_patch(entry: &mut Value, patch: &Value) -> Result<(), String>
         }
     }
     if let Some(value) = source.get("sticky") {
-        target.insert("sticky".to_string(), json!(patch_i64(value, 0)));
+        target.insert("sticky".to_string(), json!(patch_i64(value, 0).max(0)));
     }
     if let Some(value) = source.get("cooldown") {
-        target.insert("cooldown".to_string(), json!(patch_i64(value, 0)));
+        target.insert("cooldown".to_string(), json!(patch_i64(value, 0).max(0)));
     }
     if let Some(value) = source.get("delay") {
-        target.insert("delay".to_string(), json!(patch_i64(value, 0)));
+        target.insert("delay".to_string(), json!(patch_i64(value, 0).max(0)));
+    }
+    if let Some(value) = source
+        .get("outlet_name")
+        .or_else(|| source.get("outletName"))
+        .or_else(|| source.get("outlet"))
+    {
+        target.insert(
+            "outlet_name".to_string(),
+            json!(value.as_str().unwrap_or("").trim()),
+        );
     }
     Ok(())
 }
@@ -1947,6 +2052,10 @@ pub fn append_world_entry_doc(document: &mut Value, patch: &Value) -> Result<Str
         "excludeRecursion": false,
         "preventRecursion": false,
         "delayUntilRecursion": false,
+        "sticky": 0,
+        "cooldown": 0,
+        "delay": 0,
+        "outlet_name": "",
         "group": "",
         "groupOverride": false,
         "groupWeight": 100,
@@ -2413,6 +2522,47 @@ mod tests {
         assert_eq!(settings["seed"], 42);
         assert_eq!(settings["entry_format"], Value::Null);
         assert_eq!(settings["separator"], "\n");
+    }
+
+
+    #[test]
+    fn timed_effects_sticky_cooldown_and_delay_work() {
+        let document = json!({
+            "entries": {
+                "1": { "uid": 1, "key": ["spark"], "content": "STICKY", "sticky": 2 },
+                "2": { "uid": 2, "key": ["spark"], "content": "COOLDOWN", "sticky": 1, "cooldown": 3 },
+                "3": { "uid": 3, "key": ["spark"], "content": "DELAY", "delay": 5 }
+            }
+        });
+        let entries = parse_world_entries(&document, "book");
+        let books = vec![LoadedBook { file_id: "book".to_string(), entries }];
+        let mut settings = WorldInfoSettings::default();
+        settings.activation = "keyword".to_string();
+        settings.recursive = false;
+        settings.scan_depth = 1;
+        let context = ActivationContext {
+            messages: &[
+                ActivationMessage { name: "User", is_user: true, is_system: false, text: "spark" },
+                ActivationMessage { name: "User", is_user: true, is_system: false, text: "one" },
+                ActivationMessage { name: "User", is_user: true, is_system: false, text: "two" },
+            ],
+            ..Default::default()
+        };
+        let activation = activate(&books, &context, &settings);
+        let contents: Vec<&str> = activation
+            .dynamic_entries
+            .iter()
+            .map(|entry| entry.content.as_str())
+            .collect();
+        assert!(contents.contains(&"STICKY"), "sticky entry stays active: {contents:?}");
+        assert!(!contents.contains(&"COOLDOWN"), "cooldown blocks re-trigger: {contents:?}");
+        assert!(!contents.contains(&"DELAY"), "delay blocks early activation: {contents:?}");
+        let sticky = activation
+            .dynamic_entries
+            .iter()
+            .find(|entry| entry.content == "STICKY")
+            .expect("sticky entry");
+        assert_eq!(sticky.reason, "sticky");
     }
 
 }

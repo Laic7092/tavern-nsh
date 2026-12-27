@@ -6,6 +6,7 @@ const CHAT: (&str, &[&str]) = ("聊天记录", &["jsonl", "json"]);
 const CHARACTER: (&str, &[&str]) = ("角色卡", &["png", "json"]);
 const CHARACTER_AVATAR: (&str, &[&str]) = ("PNG 图片", &["png"]);
 const WORLD_BOOK: (&str, &[&str]) = ("世界书", &["json"]);
+const GROUP: (&str, &[&str]) = ("群聊", &["json"]);
 const PROMPT_PRESET: (&str, &[&str]) = ("提示词预设", &["json"]);
 const BACKUP: (&str, &[&str]) = ("Tavern NSH 备份", &["json"]);
 const ATTACHMENT: (&str, &[&str]) = (
@@ -25,6 +26,7 @@ fn kind_spec(kind: &str) -> Result<(&'static str, &'static [&'static str]), Stri
         "character" => CHARACTER,
         "character_avatar" => CHARACTER_AVATAR,
         "world_book" => WORLD_BOOK,
+        "group" => GROUP,
         "prompt_preset" => PROMPT_PRESET,
         "backup" => BACKUP,
         "attachment" => ATTACHMENT,

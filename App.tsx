@@ -9,6 +9,8 @@ import {
   openSearch,
   openSettings,
   page,
+  sending,
+  notice,
   type LibrarySection,
 } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, token, View } from "nsh";
@@ -20,6 +22,8 @@ import { ActionButton, AppDialog, ToastHost } from "./src/components/ui";
 import { isCompact, keyboardHeight } from "./src/adaptation";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
 import { applyAccentTheme, preferences } from "./src/preferences";
+import { resolveHotkeys } from "./src/hotkeys";
+import { playFeedbackSound } from "./src/sound";
 import { loadQuickReplySets } from "./src/quickReplies";
 import { t } from "./src/i18n";
 import { settingsTitle } from "./src/pages/settingsFrame";
@@ -66,11 +70,50 @@ function App() {
   });
   const insets = safeArea;
 
-  keymap.bind("mod+k", () => openSearch(), { when: "always" });
-  keymap.bind("mod+f", () => openSearch(), { when: "always" });
-  keymap.bind("mod+1", () => closeOverlay(), { when: "always" });
-  keymap.bind("mod+2", () => openManage(), { when: "always" });
-  keymap.bind("mod+3", () => openSettings("home"), { when: "always" });
+  effect(() => {
+    const bindings = resolveHotkeys(preferences());
+    const actions: Record<string, () => void> = {
+      search: () => openSearch(),
+      manage: () => openManage(),
+      settings: () => openSettings("home"),
+      closeOverlay: () => closeOverlay(),
+    };
+    const unbinds: (() => void)[] = [];
+    for (const [id, handler] of Object.entries(actions)) {
+      const keys = bindings[id]?.trim();
+      if (!keys) continue;
+      try {
+        unbinds.push(keymap.bind(keys, handler, { when: "always" }));
+      } catch {
+        // Invalid custom shortcut: keep the remaining bindings active.
+      }
+    }
+    // Search is also available on Cmd/Ctrl+F by convention.
+    if (bindings.search && bindings.search !== "mod+f") {
+      try {
+        unbinds.push(
+          keymap.bind("mod+f", () => openSearch(), { when: "always" }),
+        );
+      } catch {
+        // ignore invalid legacy binding
+      }
+    }
+    return () => {
+      for (const unbind of unbinds) unbind();
+    };
+  });
+
+  effect(() => {
+    const text = notice();
+    if (text) void playFeedbackSound("notice");
+  });
+
+  let wasSending = false;
+  effect(() => {
+    const active = sending();
+    if (wasSending && !active) void playFeedbackSound("done");
+    wasSending = active;
+  });
 
   return (
     <View

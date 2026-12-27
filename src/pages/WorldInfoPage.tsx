@@ -57,6 +57,10 @@ interface EntryDraft {
   excludeRecursion: boolean;
   preventRecursion: boolean;
   delayUntilRecursion: boolean;
+  sticky: string;
+  cooldown: string;
+  delay: string;
+  outlet: string;
   scanDepth: string;
   group: string;
   groupOverride: boolean;
@@ -126,6 +130,10 @@ const WORLD_INFO_EDITOR_DEFAULTS = JSON.parse(
     exclude_recursion: boolean;
     prevent_recursion: boolean;
     delay_until_recursion: boolean;
+    sticky: number;
+    cooldown: number;
+    delay: number;
+    outlet_name: string;
     scan_depth: number | null;
     group: string;
     group_override: boolean;
@@ -161,6 +169,10 @@ function blankEntryDraft(): EntryDraft {
     excludeRecursion: entry.exclude_recursion,
     preventRecursion: entry.prevent_recursion,
     delayUntilRecursion: entry.delay_until_recursion,
+    sticky: String(entry.sticky ?? 0),
+    cooldown: String(entry.cooldown ?? 0),
+    delay: String(entry.delay ?? 0),
+    outlet: entry.outlet_name ?? "",
     scanDepth: entry.scan_depth === null ? "" : String(entry.scan_depth),
     group: entry.group,
     groupOverride: entry.group_override,
@@ -191,6 +203,10 @@ function draftFromEntry(entry: WorldEntryItem): EntryDraft {
     excludeRecursion: entry.exclude_recursion,
     preventRecursion: entry.prevent_recursion,
     delayUntilRecursion: entry.delay_until_recursion,
+    sticky: String(entry.sticky ?? 0),
+    cooldown: String(entry.cooldown ?? 0),
+    delay: String(entry.delay ?? 0),
+    outlet: entry.outlet ?? "",
     scanDepth: entry.scan_depth === null ? "" : String(entry.scan_depth),
     group: entry.group,
     groupOverride: entry.group_override,
@@ -451,6 +467,44 @@ function EntryEditor(props: {
             />
           </View>
         </FormRow>
+        <FormRow gap="md">
+          <View class="flex-1">
+            <Field
+              label="Sticky 持续消息数"
+              testID="world-edit-sticky"
+              value={props.draft.sticky}
+              placeholder="0"
+              onChange={(value) => props.onChange({ sticky: value })}
+            />
+          </View>
+          <View class="flex-1">
+            <Field
+              label="Cooldown 冷却消息数"
+              testID="world-edit-cooldown"
+              value={props.draft.cooldown}
+              placeholder="0"
+              onChange={(value) => props.onChange({ cooldown: value })}
+            />
+          </View>
+          <View class="flex-1">
+            <Field
+              label="Delay 起始延迟消息数"
+              testID="world-edit-delay"
+              value={props.draft.delay}
+              placeholder="0"
+              onChange={(value) => props.onChange({ delay: value })}
+            />
+          </View>
+          <View class="flex-1">
+            <Field
+              label="Outlet 名称（Position=Outlet）"
+              testID="world-edit-outlet"
+              value={props.draft.outlet}
+              placeholder="例如 outlet"
+              onChange={(value) => props.onChange({ outlet: value })}
+            />
+          </View>
+        </FormRow>
         <View class="flex-row flex-wrap items-center gap-2">
           <SwitchControl
             testID="world-edit-group-override"
@@ -628,6 +682,10 @@ export function WorldInfoPage() {
           exclude_recursion: draft.excludeRecursion,
           prevent_recursion: draft.preventRecursion,
           delay_until_recursion: draft.delayUntilRecursion,
+          sticky: draft.sticky,
+          cooldown: draft.cooldown,
+          delay: draft.delay,
+          outlet_name: draft.outlet,
           scan_depth: draft.scanDepth,
           group: draft.group,
           group_override: draft.groupOverride,

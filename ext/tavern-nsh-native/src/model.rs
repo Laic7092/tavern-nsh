@@ -205,6 +205,63 @@ impl ChatMessageDto {
     }
 }
 
+
+/// Splits model reasoning blocks (`...`, `<thinking>`,
+/// `<reasoning>`, `<thought>`) from visible message content.
+pub fn split_reasoning(text: &str) -> (String, Option<String>) {
+    let Ok(pattern) = regex::Regex::new(
+        r"(?is)<(think|thinking|reasoning|thought)>(.*?)</(?:think|thinking|reasoning|thought)>",
+    ) else {
+        return (text.to_string(), None);
+    };
+    let mut reasoning = Vec::new();
+    let mut spans = Vec::new();
+    for captures in pattern.captures_iter(text) {
+        if let (Some(full), Some(inner)) = (captures.get(0), captures.get(2)) {
+            let trimmed = inner.as_str().trim();
+            if !trimmed.is_empty() {
+                reasoning.push(trimmed.to_string());
+            }
+            spans.push((full.start(), full.end()));
+        }
+    }
+    if spans.is_empty() {
+        return (text.to_string(), None);
+    }
+    let mut clean = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (start, end) in spans {
+        if start > cursor {
+            clean.push_str(&text[cursor..start]);
+        }
+        cursor = end;
+    }
+    if cursor < text.len() {
+        clean.push_str(&text[cursor..]);
+    }
+    let mut normalized = String::with_capacity(clean.len());
+    let mut newline_run = 0usize;
+    for character in clean.chars() {
+        if character == '\n' {
+            newline_run += 1;
+            if newline_run <= 2 {
+                normalized.push(character);
+            }
+        } else {
+            newline_run = 0;
+            normalized.push(character);
+        }
+    }
+    let clean = normalized
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string();
+    (clean, Some(reasoning.join("\n\n")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,4 +321,21 @@ mod tests {
         assert_eq!(last_prompt_visible_index(&hidden_only), None);
         assert_eq!(continue_target_index(&hidden_only), None);
     }
+
+    #[test]
+    fn splits_reasoning_blocks_from_visible_content() {
+        let (clean, reasoning) = split_reasoning(
+            " premises first\n<thinking>step 1\nstep 2</thinking>\n\nFinal answer",
+        );
+        assert_eq!(clean, "premises first\n\nFinal answer");
+        assert_eq!(reasoning.as_deref(), Some("step 1\nstep 2"));
+        let (plain, none) = split_reasoning("just text");
+        assert_eq!(plain, "just text");
+        assert!(none.is_none());
+        let (clean, reasoning) =
+            split_reasoning("<reasoning>内部</reasoning>回复");
+        assert_eq!(clean, "回复");
+        assert_eq!(reasoning.as_deref(), Some("内部"));
+    }
+
 }

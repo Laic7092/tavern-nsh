@@ -102,8 +102,23 @@ export interface ChatMessageExtra {
   visibility?: MessageVisibility | string | null;
   attachments?: MessageAttachment[] | null;
   translation?: MessageTranslation | null;
+  reasoning?: string | null;
+  token_probabilities?: TokenProbabilityEntry[] | null;
   emotion?: string | null;
   [key: string]: unknown;
+}
+
+export interface TokenAlternative {
+  token: string;
+  logprob: number;
+  probability: number;
+}
+
+export interface TokenProbabilityEntry {
+  token: string;
+  logprob: number;
+  probability: number;
+  top?: TokenAlternative[];
 }
 
 export interface ChatMessage {
@@ -198,6 +213,8 @@ export interface PromptLayer {
   section: string;
   injection_position?: number | null;
   injection_depth?: number | null;
+  injection_order?: number | null;
+  outlet_name?: string | null;
 }
 
 export interface PromptPreset {
@@ -234,6 +251,7 @@ export interface Persona {
   description: string;
   avatar: string;
   color: string;
+  world_book?: string;
 }
 
 export interface PersonaLibrary {
@@ -254,6 +272,13 @@ export interface ConnectionProfile {
   frequency_penalty?: number | null;
   presence_penalty?: number | null;
   top_k?: number | null;
+  min_p?: number | null;
+  top_a?: number | null;
+  typical_p?: number | null;
+  repetition_penalty?: number | null;
+  seed?: number | null;
+  cfg_scale?: number | null;
+  logprobs?: boolean | null;
   reasoning_effort?: string | null;
   include_reasoning?: boolean | null;
   custom_headers: CustomHeaderEntry[];
@@ -285,6 +310,7 @@ export interface GroupInfo {
   chats: string[];
   allow_self_responses: boolean;
   auto_mode_delay: number;
+  auto_mode?: boolean;
   generation_mode_join_prefix: string;
   generation_mode_join_suffix: string;
   avatar_url: string;
@@ -358,6 +384,13 @@ export interface LlmConfigInfo {
   frequency_penalty: number | null;
   presence_penalty: number | null;
   top_k: number | null;
+  min_p: number | null;
+  top_a: number | null;
+  typical_p: number | null;
+  repetition_penalty: number | null;
+  seed: number | null;
+  cfg_scale: number | null;
+  logprobs: boolean | null;
   reasoning_effort: string | null;
   include_reasoning: boolean | null;
   custom_headers: CustomHeaderEntry[];
@@ -400,6 +433,13 @@ export interface ProviderConfigPatch {
   api_key?: string;
   user_name?: string;
   top_k?: number | string | null;
+  min_p?: number | string | null;
+  top_a?: number | string | null;
+  typical_p?: number | string | null;
+  repetition_penalty?: number | string | null;
+  seed?: number | string | null;
+  cfg_scale?: number | string | null;
+  logprobs?: boolean | null;
   reasoning_effort?: string | null;
   include_reasoning?: boolean | null;
   custom_headers?: CustomHeaderEntry[];
@@ -448,6 +488,13 @@ export interface AdvancedConfigPatch {
   frequency_penalty?: number | string | null;
   presence_penalty?: number | string | null;
   top_k?: number | string | null;
+  min_p?: number | string | null;
+  top_a?: number | string | null;
+  typical_p?: number | string | null;
+  repetition_penalty?: number | string | null;
+  seed?: number | string | null;
+  cfg_scale?: number | string | null;
+  logprobs?: boolean | null;
   reasoning_effort?: string | null;
   include_reasoning?: boolean | null;
   prompt_cache_ttl?: string;
@@ -498,6 +545,10 @@ export interface WorldEntryItem {
   exclude_recursion: boolean;
   prevent_recursion: boolean;
   delay_until_recursion: boolean;
+  sticky: number;
+  cooldown: number;
+  delay: number;
+  outlet: string;
   scan_depth: number | null;
   group: string;
   group_override: boolean;
@@ -527,6 +578,10 @@ export interface WorldEntryPatch {
   exclude_recursion?: boolean;
   prevent_recursion?: boolean;
   delay_until_recursion?: boolean;
+  sticky?: number;
+  cooldown?: number;
+  delay?: number;
+  outlet_name?: string;
   scan_depth?: number | null;
   group?: string;
   group_override?: boolean;
@@ -554,6 +609,7 @@ export interface PromptActivatedEntry {
   reason: string;
   recursion_depth: number;
   probability: number;
+  outlet?: string;
   legacy_tail?: boolean;
 }
 
@@ -612,6 +668,25 @@ export interface UserPreferences {
   custom_accent?: string | null;
   active_theme_package?: string | null;
   translation_target_language: string;
+  tag_folders?: TagFolder[];
+  hotkeys?: HotkeyBinding[];
+  sound_effects?: boolean;
+}
+
+export interface TagFolder {
+  id: string;
+  name: string;
+  tags: string[];
+}
+
+export interface HotkeyBinding {
+  id: string;
+  keys: string;
+}
+
+export interface CharacterTokenStats {
+  total_tokens: number;
+  fields: { field: string; tokens: number; chars: number }[];
 }
 
 export interface ImageMediaSettings {

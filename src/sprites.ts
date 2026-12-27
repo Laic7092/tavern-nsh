@@ -143,6 +143,12 @@ export function emotionForMessage(
     const found = spriteByName(library, match[1] ?? "");
     if (found) return found;
   }
+  // Automatic local fallback: keyword-based emotion detection.
+  const detected = Tavern.detectMessageEmotion(text);
+  if (detected) {
+    const found = spriteByName(library, detected);
+    if (found) return found;
+  }
   return null;
 }
 

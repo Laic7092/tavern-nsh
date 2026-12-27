@@ -206,6 +206,32 @@ pub async fn read_chat_value(
             object.insert("visibility".to_string(), json!(visibility));
             object.insert("prompt_visible".to_string(), json!(prompt_visible));
             object.insert("display_visible".to_string(), json!(display_visible));
+            let is_assistant = !object
+                .get("is_user")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                && !object
+                    .get("is_system")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            if is_assistant {
+                let mes = object
+                    .get("mes")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let (clean, reasoning) = crate::model::split_reasoning(&mes);
+                if let Some(reasoning) = reasoning {
+                    object.insert("mes".to_string(), json!(clean));
+                    let extra = object.entry("extra".to_string()).or_insert_with(|| json!({}));
+                    if !extra.is_object() {
+                        *extra = json!({});
+                    }
+                    if let Some(extra_object) = extra.as_object_mut() {
+                        extra_object.insert("reasoning".to_string(), json!(reasoning));
+                    }
+                }
+            }
         }
         messages.push(message);
     }

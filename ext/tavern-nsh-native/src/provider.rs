@@ -323,6 +323,94 @@ fn claude_content_value(message: &Value) -> Value {
     }
 }
 
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TokenAlternative {
+    pub token: String,
+    pub logprob: f64,
+    pub probability: f64,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TokenProbability {
+    pub token: String,
+    pub logprob: f64,
+    pub probability: f64,
+    pub top: Vec<TokenAlternative>,
+}
+
+fn probability_of(logprob: f64) -> f64 {
+    logprob.exp().clamp(0.0, 1.0)
+}
+
+fn parse_probability_tokens(value: &Value) -> Vec<TokenProbability> {
+    let content = value
+        .pointer("/choices/0/logprobs/content")
+        .or_else(|| value.pointer("/logprobs/content"))
+        .and_then(Value::as_array);
+    let Some(content) = content else {
+        return Vec::new();
+    };
+    let mut output = Vec::new();
+    for entry in content {
+        let token = entry.get("token").and_then(Value::as_str).unwrap_or("");
+        if token.is_empty() {
+            continue;
+        }
+        let logprob = entry
+            .get("logprob")
+            .and_then(Value::as_f64)
+            .unwrap_or(-1.0);
+        let mut top = Vec::new();
+        if let Some(items) = entry.get("top_logprobs").and_then(Value::as_array) {
+            for item in items {
+                if let (Some(token), Some(logprob)) = (
+                    item.get("token").and_then(Value::as_str),
+                    item.get("logprob").and_then(Value::as_f64),
+                ) {
+                    top.push(TokenAlternative {
+                        token: token.to_string(),
+                        logprob,
+                        probability: probability_of(logprob),
+                    });
+                }
+            }
+        }
+        output.push(TokenProbability {
+            token: token.to_string(),
+            logprob,
+            probability: probability_of(logprob),
+            top,
+        });
+    }
+    output
+}
+
+fn insert_advanced_sampling(body: &mut Map<String, Value>, config: &LlmConfig) {
+    if config.logprobs == Some(true) {
+        body.insert("logprobs".to_string(), json!(true));
+        body.insert("top_logprobs".to_string(), json!(5));
+    }
+    if let Some(value) = config.min_p {
+        body.insert("min_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_a {
+        body.insert("top_a".to_string(), json!(value));
+    }
+    if let Some(value) = config.typical_p {
+        body.insert("typical_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.repetition_penalty {
+        body.insert("repetition_penalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.seed {
+        body.insert("seed".to_string(), json!(value));
+    }
+    if let Some(value) = config.cfg_scale {
+        body.insert("cfg_scale".to_string(), json!(value));
+    }
+}
+
 fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
     let mut body = Map::new();
     body.insert("model".to_string(), json!(config.model.trim()));
@@ -350,6 +438,7 @@ fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
     {
         body.insert("top_k".to_string(), json!(value));
     }
+    insert_advanced_sampling(&mut body, config);
     if let Some(value) = config
         .reasoning_effort
         .as_deref()
@@ -417,6 +506,7 @@ fn build_text_completion_body(config: &LlmConfig, messages: &[Value], stream: bo
     {
         body.insert("top_k".to_string(), json!(value));
     }
+    insert_advanced_sampling(&mut body, config);
     Value::Object(body)
 }
 
@@ -445,6 +535,7 @@ fn build_responses_body(config: &LlmConfig, messages: &[Value], stream: bool) ->
     if let Some(value) = config.top_p {
         body.insert("top_p".to_string(), json!(value));
     }
+    insert_advanced_sampling(&mut body, config);
     Value::Object(body)
 }
 
@@ -511,6 +602,7 @@ fn build_claude_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
     {
         body.insert("top_k".to_string(), json!(value));
     }
+    insert_advanced_sampling(&mut body, config);
     Value::Object(body)
 }
 
@@ -560,6 +652,24 @@ fn build_gemini_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
         && value > 0
     {
         generation.insert("topK".to_string(), json!(value));
+    }
+    if let Some(value) = config.min_p {
+        generation.insert("minP".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_a {
+        generation.insert("topA".to_string(), json!(value));
+    }
+    if let Some(value) = config.typical_p {
+        generation.insert("typicalP".to_string(), json!(value));
+    }
+    if let Some(value) = config.repetition_penalty {
+        generation.insert("repetitionPenalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.seed {
+        generation.insert("seed".to_string(), json!(value));
+    }
+    if let Some(value) = config.cfg_scale {
+        generation.insert("cfgScale".to_string(), json!(value));
     }
     if !generation.is_empty() {
         body.insert("generationConfig".to_string(), Value::Object(generation));
@@ -796,7 +906,7 @@ fn content_of_value(value: &Value) -> String {
     }
 }
 
-fn delta_from_line(line: &str) -> Option<String> {
+fn line_payload(line: &str) -> Option<(String, Vec<TokenProbability>)> {
     let trimmed = line.trim();
     let data = trimmed
         .strip_prefix("data:")
@@ -806,18 +916,28 @@ fn delta_from_line(line: &str) -> Option<String> {
         return None;
     }
     let value: Value = serde_json::from_str(data).ok()?;
+    let tokens = parse_probability_tokens(&value);
     if let Some(delta) = extract_delta(data) {
         if !delta.is_empty() {
-            return Some(delta);
+            return Some((delta, tokens));
         }
     }
     let full = extract_full_text(&value);
-    if !full.is_empty() { Some(full) } else { None }
+    if !full.is_empty() || !tokens.is_empty() {
+        Some((full, tokens))
+    } else {
+        None
+    }
+}
+
+fn delta_from_line(line: &str) -> Option<String> {
+    line_payload(line).map(|(text, _)| text).filter(|text| !text.is_empty())
 }
 
 pub struct StreamOutcome {
     pub text: String,
     pub cancelled: bool,
+    pub logprobs: Vec<TokenProbability>,
 }
 
 pub(crate) fn stop_strings_for(config: &LlmConfig) -> Vec<String> {
@@ -936,6 +1056,7 @@ pub async fn stream_completion(
     let mut buffer = String::new();
     let mut raw_body = String::new();
     let mut filter = StopFilter::new(&stops);
+    let mut logprobs: Vec<TokenProbability> = Vec::new();
     let mut stopped = false;
     'stream: while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
@@ -943,6 +1064,7 @@ pub async fn stream_completion(
             return Ok(StreamOutcome {
                 text: filter.text,
                 cancelled: true,
+                logprobs,
             });
         }
         let bytes = chunk.map_err(|error| error.to_string())?;
@@ -952,11 +1074,12 @@ pub async fn stream_completion(
         while let Some(index) = buffer.find('\n') {
             let line = buffer[..index].trim_end_matches('\r').to_string();
             buffer.drain(..=index);
-            if let Some(delta) = delta_from_line(&line)
-                && filter.push(&delta, &mut on_delta)
-            {
-                stopped = true;
-                break 'stream;
+            if let Some((delta, tokens)) = line_payload(&line) {
+                logprobs.extend(tokens);
+                if !delta.is_empty() && filter.push(&delta, &mut on_delta) {
+                    stopped = true;
+                    break 'stream;
+                }
             }
         }
     }
@@ -965,30 +1088,37 @@ pub async fn stream_completion(
         return Ok(StreamOutcome {
             text: filter.text,
             cancelled: true,
+            logprobs,
         });
     }
     if stopped {
         return Ok(StreamOutcome {
             text: filter.text,
             cancelled: false,
+            logprobs,
         });
     }
     if !buffer.trim().is_empty()
-        && let Some(delta) = delta_from_line(&buffer)
+        && let Some((delta, tokens)) = line_payload(&buffer)
     {
-        filter.push(&delta, &mut on_delta);
+        logprobs.extend(tokens);
+        if !delta.is_empty() {
+            filter.push(&delta, &mut on_delta);
+        }
     }
     if filter.text.is_empty() {
         for line in raw_body.lines() {
-            if let Some(delta) = delta_from_line(line)
-                && filter.push(&delta, &mut on_delta)
-            {
-                break;
+            if let Some((delta, tokens)) = line_payload(line) {
+                logprobs.extend(tokens);
+                if !delta.is_empty() && filter.push(&delta, &mut on_delta) {
+                    break;
+                }
             }
         }
         if filter.text.is_empty()
             && let Ok(value) = serde_json::from_str::<Value>(&raw_body)
         {
+            logprobs.extend(parse_probability_tokens(&value));
             let full = extract_full_text(&value);
             if !full.is_empty() {
                 filter.push(&full, &mut on_delta);
@@ -999,6 +1129,7 @@ pub async fn stream_completion(
     Ok(StreamOutcome {
         text: filter.text,
         cancelled: false,
+        logprobs,
     })
 }
 
@@ -1167,4 +1298,32 @@ mod tests {
         assert!(!outcome.cancelled);
         let _ = server.join();
     }
+
+    #[test]
+    fn parses_openai_logprobs_stream_entries() {
+        let value = json!({
+            "choices": [{
+                "logprobs": {
+                    "content": [{
+                        "token": "hi",
+                        "logprob": -0.2,
+                        "top_logprobs": [
+                            { "token": "hi", "logprob": -0.2 },
+                            { "token": "hello", "logprob": -1.6 }
+                        ]
+                    }]
+                }
+            }]
+        });
+        let tokens = parse_probability_tokens(&value);
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].token, "hi");
+        assert!(tokens[0].probability > 0.8);
+        assert_eq!(tokens[0].top.len(), 2);
+        let line = format!("data: {}", value);
+        let (text, parsed) = line_payload(&line).expect("payload");
+        assert_eq!(text, "");
+        assert_eq!(parsed.len(), 1);
+    }
+
 }

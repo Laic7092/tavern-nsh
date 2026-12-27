@@ -1,4 +1,5 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
+import { Tavern } from "tavern-nsh-native";
 import { Avatar, Button, createNavStack, Input, MenuItem, NavPage, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
@@ -25,7 +26,8 @@ import {
   toggleCharacterFavorite,
   updateCharacter,
 } from "../store";
-import type { CharacterFields, CharacterItem } from "../types";
+import type { CharacterAsset, CharacterFields, CharacterItem, CharacterTokenStats } from "../types";
+import { preferences } from "../preferences";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
@@ -82,6 +84,7 @@ function hasText(value: string | null | undefined): boolean {
 
 function Detail(props: {
   character: CharacterItem;
+  tokenStats: CharacterTokenStats | null;
   onEdit: () => void;
   onDuplicate: () => void;
   onCopy: () => void;
@@ -156,6 +159,64 @@ function Detail(props: {
 
           {props.character.tags.length > 0 ? (
             <TagList tags={props.character.tags} />
+          ) : null}
+
+          {props.character.source && props.character.source.length > 0 ? (
+            <View testID="character-detail-source" class="gap-1">
+              <Text class="text-xs font-medium text-muted-foreground">来源</Text>
+              <Each of={props.character.source} key="index">
+                {(item) => (
+                  <Text class="text-xs text-muted-foreground">
+                    {item()}
+                  </Text>
+                )}
+              </Each>
+            </View>
+          ) : null}
+
+          {props.character.creator_notes_multilingual &&
+          Object.keys(props.character.creator_notes_multilingual).length > 0 ? (
+            <CollapsibleCard
+              title={`多语言作者备注（${Object.keys(props.character.creator_notes_multilingual).length}）`}
+              toggleTestID="toggle-character-multilingual"
+            >
+              <View testID="character-multilingual-notes" class="gap-2">
+                {Object.entries(props.character.creator_notes_multilingual).map(
+                  ([language, text]) => (
+                    <View class="gap-1 rounded-xl border border-border bg-background p-3">
+                      <Text class="text-xs font-medium text-card-foreground">
+                        {language}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {text}
+                      </Text>
+                    </View>
+                  ),
+                )}
+              </View>
+            </CollapsibleCard>
+          ) : null}
+
+          {props.tokenStats ? (
+            <View
+              testID="character-token-stats"
+              class="gap-1 rounded-xl border border-border bg-background p-3"
+            >
+              <Text class="text-xs font-medium text-card-foreground">
+                角色 Token 估算：{props.tokenStats.total_tokens}
+                {config().context_window
+                  ? ` / ${config().context_window}（${Math.round(
+                      (props.tokenStats.total_tokens / config().context_window!) * 100,
+                    )}%）`
+                  : ""}
+              </Text>
+              <Text class="text-xs text-muted-foreground">
+                {props.tokenStats.fields
+                  .filter((item) => item.tokens > 0)
+                  .map((item) => `${item.field} ${item.tokens}`)
+                  .join(" · ")}
+              </Text>
+            </View>
           ) : null}
 
           {props.character.assets && props.character.assets.length > 0 ? (
@@ -421,6 +482,11 @@ export function CharactersPage() {
   const creatorNotes = signal("");
   const nickname = signal("");
   const groupOnlyGreetings = signal<string[]>([]);
+  const source = signal("");
+  const multilingualNotes = signal<{ language: string; text: string }[]>([]);
+  const assets = signal<CharacterAsset[]>([]);
+  const tokenStats = signal<CharacterTokenStats | null>(null);
+  const tagFolder = signal("all");
   const tags = signal("");
   const alternateGreetings = signal<string[]>([]);
   const tagFilter = signal("all");
@@ -436,11 +502,24 @@ export function CharactersPage() {
     return [...values].sort((left, right) => left.localeCompare(right));
   });
 
+  const activeFolder = computed(() => {
+    const id = tagFolder();
+    if (id === "all") return null;
+    return (preferences().tag_folders ?? []).find((folder) => folder.id === id) ?? null;
+  });
+
   const filteredCharacters = computed(() => {
     const needle = query().trim().toLowerCase();
     const activeTag = tagFilter();
+    const folder = activeFolder();
     let list = characters().filter((character) => {
       if (activeTag !== "all" && !(character.tags ?? []).includes(activeTag)) {
+        return false;
+      }
+      if (
+        folder &&
+        !(character.tags ?? []).some((tag) => folder.tags.includes(tag))
+      ) {
         return false;
       }
       if (!needle) return true;
@@ -524,6 +603,9 @@ export function CharactersPage() {
     creatorNotes.set("");
     nickname.set("");
     groupOnlyGreetings.set([]);
+    source.set("");
+    multilingualNotes.set([]);
+    assets.set([]);
     tags.set("");
     alternateGreetings.set([]);
     editing.set(true);
@@ -548,6 +630,13 @@ export function CharactersPage() {
     creatorNotes.set(character.creator_notes);
     nickname.set(character.nickname ?? "");
     groupOnlyGreetings.set([...(character.group_only_greetings ?? [])]);
+    source.set((character.source ?? []).join("\n"));
+    multilingualNotes.set(
+      Object.entries(character.creator_notes_multilingual ?? {}).map(
+        ([language, text]) => ({ language, text }),
+      ),
+    );
+    assets.set((character.assets ?? []).map((asset) => ({ ...asset })));
     tags.set((character.tags ?? []).join(", "));
     alternateGreetings.set([...(character.alternate_greetings ?? [])]);
     editing.set(true);
@@ -603,6 +692,23 @@ export function CharactersPage() {
       group_only_greetings: groupOnlyGreetings()
         .map((greeting) => greeting.trim())
         .filter((greeting) => greeting.length > 0),
+      source: source()
+        .split(/\r?\n/)
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+      creator_notes_multilingual: Object.fromEntries(
+        multilingualNotes()
+          .map((item) => [item.language.trim(), item.text] as const)
+          .filter(([language]) => language.length > 0),
+      ),
+      assets: assets()
+        .map((asset) => ({
+          type: asset.type.trim(),
+          uri: asset.uri.trim(),
+          name: asset.name.trim(),
+          ext: asset.ext.trim(),
+        }))
+        .filter((asset) => asset.type.length > 0 || asset.uri.length > 0),
       fav: existing?.fav === true,
     };
     saving.set(true);
@@ -652,6 +758,23 @@ export function CharactersPage() {
     }
   }
 
+
+  let tokenStatsSeq = 0;
+  effect(() => {
+    const current = characterDetail();
+    if (!current) {
+      tokenStats.set(null);
+      return;
+    }
+    const seq = ++tokenStatsSeq;
+    try {
+      const raw = Tavern.characterTokenStats(JSON.stringify(current));
+      if (seq !== tokenStatsSeq) return;
+      tokenStats.set(JSON.parse(raw) as CharacterTokenStats);
+    } catch {
+      if (seq === tokenStatsSeq) tokenStats.set(null);
+    }
+  });
 
   function charactersListActions(): HeaderAction[] {
     return [
@@ -715,6 +838,26 @@ export function CharactersPage() {
                 class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
               />
               <View class="flex-row flex-wrap items-center gap-2">
+                {(preferences().tag_folders ?? []).length > 0 ? (
+                  <AppSelect
+                    testID="characters-folder-filter-select"
+                    triggerTestID="characters-folder-filter"
+                    pickerTitle="按标签文件夹筛选"
+                    items={[
+                      { value: "all", title: "全部文件夹" },
+                      ...(preferences().tag_folders ?? []).map((folder) => ({
+                        value: folder.id,
+                        title: folder.name,
+                      })),
+                    ]}
+                    value={tagFolder()}
+                    accessibilityLabel="按标签文件夹筛选"
+                    placeholder="全部文件夹"
+                    onChange={(event) => {
+                      if (event.value) tagFolder.set(event.value);
+                    }}
+                  />
+                ) : null}
                 <AppSelect
                   testID="characters-tag-filter-select"
                   triggerTestID="characters-tag-filter"
@@ -1146,6 +1289,166 @@ export function CharactersPage() {
                         multiline
                         onChange={(value) => creatorNotes.set(value)}
                       />
+                      <Field
+                        label="来源 source（每行一条，V3）"
+                        testID="character-edit-source"
+                        value={source()}
+                        multiline
+                        minHeight={60}
+                        onChange={(value) => source.set(value)}
+                      />
+                      <View testID="character-multilingual-editor" class="gap-2">
+                        <View class="flex-row items-center justify-between gap-2">
+                          <Text class="text-xs font-medium text-muted-foreground">
+                            多语言作者备注（V3）
+                          </Text>
+                          <ActionButton
+                            testID="character-add-multilingual"
+                            label="新增语言"
+                            tone="outline"
+                            onPress={() =>
+                              multilingualNotes.update((list) => [
+                                ...list,
+                                { language: "", text: "" },
+                              ])
+                            }
+                          />
+                        </View>
+                        <Each of={multilingualNotes()} key="index">
+                          {(item, index) => (
+                            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+                              <Field
+                                label="语言代码"
+                                testID={`character-multilingual-language-${index()}`}
+                                value={item().language}
+                                placeholder="en / ja / zh"
+                                onChange={(value) =>
+                                  multilingualNotes.update((list) =>
+                                    list.map((entry, current) =>
+                                      current === index()
+                                        ? { ...entry, language: value }
+                                        : entry,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Field
+                                label="备注内容"
+                                testID={`character-multilingual-text-${index()}`}
+                                value={item().text}
+                                multiline
+                                onChange={(value) =>
+                                  multilingualNotes.update((list) =>
+                                    list.map((entry, current) =>
+                                      current === index()
+                                        ? { ...entry, text: value }
+                                        : entry,
+                                    ),
+                                  )
+                                }
+                              />
+                              <View class="flex-row justify-end">
+                                <ActionButton
+                                  testID={`character-remove-multilingual-${index()}`}
+                                  label="删除"
+                                  tone="ghost"
+                                  onPress={() =>
+                                    multilingualNotes.update((list) =>
+                                      list.filter((_, current) => current !== index()),
+                                    )
+                                  }
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                      <View testID="character-assets-editor" class="gap-2">
+                        <View class="flex-row items-center justify-between gap-2">
+                          <Text class="text-xs font-medium text-muted-foreground">
+                            角色卡资产 assets（V3）
+                          </Text>
+                          <ActionButton
+                            testID="character-add-asset"
+                            label="新增资产"
+                            tone="outline"
+                            onPress={() =>
+                              assets.update((list) => [
+                                ...list,
+                                { type: "", uri: "", name: "", ext: "" },
+                              ])
+                            }
+                          />
+                        </View>
+                        <Each of={assets()} key="index">
+                          {(asset, index) => (
+                            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+                              <Field
+                                label="类型 type"
+                                testID={`character-asset-type-${index()}`}
+                                value={asset().type}
+                                placeholder="icon / background / emotion"
+                                onChange={(value) =>
+                                  assets.update((list) =>
+                                    list.map((item, current) =>
+                                      current === index() ? { ...item, type: value } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Field
+                                label="名称 name"
+                                testID={`character-asset-name-${index()}`}
+                                value={asset().name}
+                                onChange={(value) =>
+                                  assets.update((list) =>
+                                    list.map((item, current) =>
+                                      current === index() ? { ...item, name: value } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Field
+                                label="扩展名 ext"
+                                testID={`character-asset-ext-${index()}`}
+                                value={asset().ext}
+                                placeholder="png"
+                                onChange={(value) =>
+                                  assets.update((list) =>
+                                    list.map((item, current) =>
+                                      current === index() ? { ...item, ext: value } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Field
+                                label="URI"
+                                testID={`character-asset-uri-${index()}`}
+                                value={asset().uri}
+                                onChange={(value) =>
+                                  assets.update((list) =>
+                                    list.map((item, current) =>
+                                      current === index() ? { ...item, uri: value } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <View class="flex-row justify-end">
+                                <ActionButton
+                                  testID={`character-remove-asset-${index()}`}
+                                  label="删除"
+                                  tone="ghost"
+                                  onPress={() =>
+                                    assets.update((list) =>
+                                      list.filter((_, current) => current !== index()),
+                                    )
+                                  }
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
       </SectionCard>
     </PageScaffold>
   );
@@ -1153,6 +1456,7 @@ export function CharactersPage() {
   const detailView = characterDetail() ? (
 <Detail
                 character={characterDetail()!}
+                tokenStats={tokenStats()}
                 onEdit={() => {
                   const current = characterDetail();
                   if (current) beginEdit(current);

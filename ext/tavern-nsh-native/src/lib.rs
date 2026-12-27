@@ -55,7 +55,7 @@ use crate::config::{
     normalize_api_format, normalize_cache_ttl, normalize_global_variables,
     normalize_instruct_role, normalize_provider, normalize_stop_strings, parse_custom_headers,
     parse_extra_body, parse_optional_bool, parse_optional_max_tokens, parse_optional_number,
-    parse_optional_reasoning_effort, parse_optional_u32, parse_world_book_list,
+    parse_optional_reasoning_effort, parse_optional_u32, parse_optional_u64, parse_world_book_list,
     profile_secret_key, prompt_budget, prompt_preset_library_json, provider_api_format,
     provider_label, provider_secret_key, provider_status_base_url,
     sync_active_profile_from_config, sync_legacy_persona_fields, upsert_prompt_preset,
@@ -356,6 +356,28 @@ async fn apply_provider_config_patch(
     if let Some(value) = source.get("top_k") {
         config.top_k = parse_optional_u32(value, "top_k", 0, 500)?;
     }
+    if let Some(value) = source.get("min_p") {
+        config.min_p = parse_optional_number(value, "min_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("top_a") {
+        config.top_a = parse_optional_number(value, "top_a", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("typical_p") {
+        config.typical_p = parse_optional_number(value, "typical_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("repetition_penalty") {
+        config.repetition_penalty =
+            parse_optional_number(value, "repetition_penalty", 0.0, 10.0)?;
+    }
+    if let Some(value) = source.get("seed") {
+        config.seed = parse_optional_u64(value, "seed", u64::MAX)?;
+    }
+    if let Some(value) = source.get("cfg_scale") {
+        config.cfg_scale = parse_optional_number(value, "cfg_scale", 0.0, 10.0)?;
+    }
+    if let Some(value) = source.get("logprobs") {
+        config.logprobs = parse_optional_bool(value, "logprobs")?;
+    }
     if let Some(value) = source.get("reasoning_effort") {
         config.reasoning_effort = parse_optional_reasoning_effort(value)?;
     }
@@ -418,6 +440,28 @@ fn apply_options_patch(
     }
     if let Some(value) = source.get("top_k") {
         config.top_k = parse_optional_u32(value, "top_k", 0, 500)?;
+    }
+    if let Some(value) = source.get("min_p") {
+        config.min_p = parse_optional_number(value, "min_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("top_a") {
+        config.top_a = parse_optional_number(value, "top_a", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("typical_p") {
+        config.typical_p = parse_optional_number(value, "typical_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("repetition_penalty") {
+        config.repetition_penalty =
+            parse_optional_number(value, "repetition_penalty", 0.0, 10.0)?;
+    }
+    if let Some(value) = source.get("seed") {
+        config.seed = parse_optional_u64(value, "seed", u64::MAX)?;
+    }
+    if let Some(value) = source.get("cfg_scale") {
+        config.cfg_scale = parse_optional_number(value, "cfg_scale", 0.0, 10.0)?;
+    }
+    if let Some(value) = source.get("logprobs") {
+        config.logprobs = parse_optional_bool(value, "logprobs")?;
     }
     if let Some(value) = source.get("reasoning_effort") {
         config.reasoning_effort = parse_optional_reasoning_effort(value)?;
@@ -631,6 +675,13 @@ async fn resolve_prompt_target(
         .unwrap_or_default();
     let mut config = base_config;
     bindings::apply_bindings_to_config(&mut config, &bindings);
+    if let Some(persona_world) = config
+        .active_persona()
+        .map(|persona| persona.world_book.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        bindings::add_world_book(&mut config.active_world_books, Some(&persona_world));
+    }
     let prompt_override = bindings::prompt_override_of(&bindings);
     let meta = chat_meta::read_prompt_meta(state, character, file).await;
     if let Ok(group) = groups::load_group(state, character).await {
@@ -895,6 +946,48 @@ async fn translate_message_impl(
     .await
 }
 
+fn insert_message_extra(message: &mut Value, key: &str, value: Value) -> Result<(), String> {
+    let object = message
+        .as_object_mut()
+        .ok_or_else(|| "消息格式无效".to_string())?;
+    let extra = object.entry("extra".to_string()).or_insert_with(|| json!({}));
+    if !extra.is_object() {
+        *extra = json!({});
+    }
+    extra
+        .as_object_mut()
+        .expect("extra object")
+        .insert(key.to_string(), value);
+    Ok(())
+}
+
+async fn attach_extra_to_last_message(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    key: &str,
+    value: Value,
+) -> Result<(), String> {
+    let path = chat_file_path(&state.root, character, file)?;
+    let mut lines = read_chat_lines(&path).await?;
+    if lines.len() < 2 {
+        return Ok(());
+    }
+    let line_index = lines.len() - 1;
+    let mut message: Value =
+        serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
+    insert_message_extra(&mut message, key, value)?;
+    lines[line_index] = serde_json::to_string(&message).map_err(|error| error.to_string())?;
+    write_chat_lines(&path, &lines).await
+}
+
+fn token_probability_values(tokens: &[provider::TokenProbability]) -> Option<Value> {
+    if tokens.is_empty() {
+        return None;
+    }
+    serde_json::to_value(tokens).ok()
+}
+
 async fn commit_generated_reply(
     state: &Arc<AppState>,
     character: &str,
@@ -902,6 +995,27 @@ async fn commit_generated_reply(
     target: &GenerationTarget,
     text: &str,
     generation_action: Option<&str>,
+) -> Result<String, String> {
+    commit_generated_reply_with_tokens(
+        state,
+        character,
+        file,
+        target,
+        text,
+        generation_action,
+        &[],
+    )
+    .await
+}
+
+async fn commit_generated_reply_with_tokens(
+    state: &Arc<AppState>,
+    character: &str,
+    file: &str,
+    target: &GenerationTarget,
+    text: &str,
+    generation_action: Option<&str>,
+    token_probabilities: &[provider::TokenProbability],
 ) -> Result<String, String> {
     let script_target = match target {
         GenerationTarget::Append { is_user: true } | GenerationTarget::Draft => "user",
@@ -915,7 +1029,7 @@ async fn commit_generated_reply(
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
         GenerationTarget::Append { is_user } => {
-            let chat = chat_store::add_message(
+            let mut chat = chat_store::add_message(
                 state,
                 character,
                 file,
@@ -924,10 +1038,23 @@ async fn commit_generated_reply(
                 generation_action,
             )
             .await?;
+            if !is_user
+                && let Some(tokens) = token_probability_values(token_probabilities)
+            {
+                attach_extra_to_last_message(
+                    state,
+                    character,
+                    file,
+                    "token_probabilities",
+                    tokens,
+                )
+                .await?;
+                chat = chat_store::read_chat_value(state, character, file).await?;
+            }
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
         GenerationTarget::GroupAppend { speaker } => {
-            let chat = chat_store::add_message_with_speaker(
+            let mut chat = chat_store::add_message_with_speaker(
                 state,
                 character,
                 file,
@@ -937,6 +1064,17 @@ async fn commit_generated_reply(
                 Some((&speaker.id, &speaker.name)),
             )
             .await?;
+            if let Some(tokens) = token_probability_values(token_probabilities) {
+                attach_extra_to_last_message(
+                    state,
+                    character,
+                    file,
+                    "token_probabilities",
+                    tokens,
+                )
+                .await?;
+                chat = chat_store::read_chat_value(state, character, file).await?;
+            }
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
         GenerationTarget::Swipe {
@@ -953,6 +1091,9 @@ async fn commit_generated_reply(
                 serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
             apply_message_speaker(&mut message, speaker.as_ref());
             insert_swipe_into_message(&mut message, text)?;
+            if let Some(tokens) = token_probability_values(token_probabilities) {
+                insert_message_extra(&mut message, "token_probabilities", tokens)?;
+            }
             lines[line_index] =
                 serde_json::to_string(&message).map_err(|error| error.to_string())?;
             write_chat_lines(&path, &lines).await?;
@@ -973,6 +1114,18 @@ async fn commit_generated_reply(
                 serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
             apply_message_speaker(&mut message, speaker.as_ref());
             append_to_message_content(&mut message, text)?;
+            if let Some(tokens) = token_probability_values(token_probabilities) {
+                let mut merged = message
+                    .get("extra")
+                    .and_then(|extra| extra.get("token_probabilities"))
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(items) = tokens.as_array() {
+                    merged.extend(items.iter().cloned());
+                }
+                insert_message_extra(&mut message, "token_probabilities", Value::Array(merged))?;
+            }
             chat_store::set_generation_action(&mut message, generation_action);
             lines[line_index] =
                 serde_json::to_string(&message).map_err(|error| error.to_string())?;
@@ -1063,13 +1216,14 @@ async fn start_generation(
                         None,
                     );
                 } else {
-                    match commit_generated_reply(
+                    match commit_generated_reply_with_tokens(
                         &state,
                         &character,
                         &file,
                         &target,
                         &outcome.text,
                         generation_action.as_deref(),
+                        &outcome.logprobs,
                     )
                     .await
                     {
@@ -1095,13 +1249,14 @@ async fn start_generation(
                 None,
             ),
             Ok(outcome) => {
-                match commit_generated_reply(
+                match commit_generated_reply_with_tokens(
                         &state,
                         &character,
                         &file,
                         &target,
                         &outcome.text,
                         generation_action.as_deref(),
+                        &outcome.logprobs,
                     )
                     .await
                 {
@@ -1338,6 +1493,28 @@ fn parse_profile_patch(
     if let Some(value) = source.get("top_k") {
         profile.top_k = parse_optional_u32(value, "top_k", 0, 500)?;
     }
+    if let Some(value) = source.get("min_p") {
+        profile.min_p = parse_optional_number(value, "min_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("top_a") {
+        profile.top_a = parse_optional_number(value, "top_a", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("typical_p") {
+        profile.typical_p = parse_optional_number(value, "typical_p", 0.0, 1.0)?;
+    }
+    if let Some(value) = source.get("repetition_penalty") {
+        profile.repetition_penalty =
+            parse_optional_number(value, "repetition_penalty", 0.0, 10.0)?;
+    }
+    if let Some(value) = source.get("seed") {
+        profile.seed = parse_optional_u64(value, "seed", u64::MAX)?;
+    }
+    if let Some(value) = source.get("cfg_scale") {
+        profile.cfg_scale = parse_optional_number(value, "cfg_scale", 0.0, 10.0)?;
+    }
+    if let Some(value) = source.get("logprobs") {
+        profile.logprobs = parse_optional_bool(value, "logprobs")?;
+    }
     if let Some(value) = source.get("reasoning_effort") {
         profile.reasoning_effort = parse_optional_reasoning_effort(value)?;
     }
@@ -1440,6 +1617,74 @@ impl Tavern {
         let kernel = current_kernel().await?;
         let list = kernel.list_characters().await?;
         serde_json::to_string(&list).map_err(|error| error.to_string())
+    }
+
+    pub fn character_token_stats(fields_json: String) -> Result<String, String> {
+        let fields: Value =
+            serde_json::from_str(&fields_json).map_err(|error| error.to_string())?;
+        let object = fields
+            .as_object()
+            .ok_or_else(|| "角色数据需要是对象".to_string())?;
+        let data = object.get("data").and_then(Value::as_object).unwrap_or(object);
+        let mut entries: Vec<Value> = Vec::new();
+        let mut total = 0usize;
+        let text_fields = [
+            "description",
+            "personality",
+            "scenario",
+            "first_mes",
+            "mes_example",
+            "system_prompt",
+            "post_history_instructions",
+            "creator_notes",
+        ];
+        for key in text_fields {
+            let text = data.get(key).and_then(Value::as_str).unwrap_or("");
+            let tokens = crate::prompt::estimate_tokens(text);
+            total += tokens;
+            entries.push(json!({
+                "field": key,
+                "tokens": tokens,
+                "chars": text.chars().count()
+            }));
+        }
+        let list_tokens = |key: &str| -> usize {
+            data.get(key)
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(crate::prompt::estimate_tokens)
+                        .sum()
+                })
+                .unwrap_or(0)
+        };
+        let greetings = list_tokens("alternate_greetings");
+        let group_greetings = list_tokens("group_only_greetings");
+        let tags = list_tokens("tags");
+        let book_text = data
+            .get("character_book")
+            .and_then(|book| book.get("entries"))
+            .and_then(Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(|entry| entry.get("content").and_then(Value::as_str))
+                    .map(crate::prompt::estimate_tokens)
+                    .sum::<usize>()
+            })
+            .unwrap_or(0);
+        total += greetings + group_greetings + tags + book_text;
+        entries.push(json!({ "field": "alternate_greetings", "tokens": greetings, "chars": 0 }));
+        entries.push(json!({ "field": "group_only_greetings", "tokens": group_greetings, "chars": 0 }));
+        entries.push(json!({ "field": "character_book", "tokens": book_text, "chars": 0 }));
+        entries.push(json!({ "field": "tags", "tokens": tags, "chars": 0 }));
+        Ok(json!({
+            "total_tokens": total,
+            "fields": entries
+        })
+        .to_string())
     }
 
     pub async fn get_character(name: String) -> Result<String, String> {
@@ -2109,6 +2354,64 @@ impl Tavern {
         groups::delete_group(&kernel, &group_id).await
     }
 
+    pub async fn export_group(group_id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        groups::export_group_json(&kernel, &group_id)
+    }
+
+    pub async fn import_group(group_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let group = groups::import_group_json(&kernel, &group_json).await?;
+        serde_json::to_string(&group).map_err(|error| error.to_string())
+    }
+
+    pub async fn send_group_turn(
+        group_id: String,
+        file: String,
+        speaker: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let config = kernel.read_config().await;
+        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+            return Err("请先在设置中配置模型接口".to_string());
+        }
+        let group = groups::load_group(&kernel, &group_id).await?;
+        let requested = if speaker.trim().is_empty() {
+            None
+        } else {
+            Some(speaker.trim())
+        };
+        let member = groups::choose_speaker_for_chat(&kernel, &group, &file, requested).await?;
+        let saved = groups::persist_active_speaker(&kernel, &group, &file, &member).await?;
+        let resolved = resolve_prompt_target(
+            &kernel,
+            config,
+            &group_id,
+            &file,
+            saved.active_speaker.as_deref(),
+        )
+        .await?;
+        let chat = chat_store::read_chat_value(&kernel, &group_id, &file).await?;
+        let history = chat_store::messages_from_chat_value(&chat);
+        let speaker_info = SpeakerInfo {
+            id: member.character.clone(),
+            name: member.name.clone(),
+        };
+        start_generation(
+            kernel,
+            group_id,
+            file,
+            resolved,
+            history,
+            GenerationTarget::GroupAppend {
+                speaker: speaker_info,
+            },
+            None,
+            None,
+        )
+        .await
+    }
+
     pub async fn create_group_chat(
         group_id: String,
         first_message: String,
@@ -2383,6 +2686,7 @@ impl Tavern {
                 description: String::new(),
                 avatar: String::new(),
                 color: "#6366f1".to_string(),
+                world_book: String::new(),
             },
         };
         if let Some(value) = source.get("name").or_else(|| source.get("user_name")) {
@@ -2409,6 +2713,13 @@ impl Tavern {
             persona.color = value
                 .as_str()
                 .ok_or_else(|| "color 需要是字符串".to_string())?
+                .trim()
+                .to_string();
+        }
+        if let Some(value) = source.get("world_book") {
+            persona.world_book = value
+                .as_str()
+                .ok_or_else(|| "world_book 需要是字符串".to_string())?
                 .trim()
                 .to_string();
         }
@@ -2996,6 +3307,10 @@ impl Tavern {
         media::transcribe_audio(&kernel, &name, &bytes, &language).await
     }
 
+    pub fn detect_message_emotion(text: String) -> Option<String> {
+        crate::sprites::detect_emotion(&text)
+    }
+
     pub async fn get_character_sprites(character: String) -> Result<String, String> {
         let kernel = current_kernel().await?;
         sprites::library_view_json(&kernel.root, &character).await
@@ -3305,6 +3620,28 @@ impl Tavern {
     /// Returns the domain-owned slash-command help text.
     pub fn slash_help_text() -> String {
         slash::help_text().to_string()
+    }
+
+    pub fn split_slash_pipes(line: String) -> Result<String, String> {
+        serde_json::to_string(&slash::split_pipes(&line)).map_err(|error| error.to_string())
+    }
+
+    pub fn interpolate_slash_text_with_pipe(
+        text: String,
+        chat_vars_json: String,
+        global_vars_json: String,
+        user_name: String,
+        char_name: String,
+        pipe: String,
+    ) -> String {
+        slash::interpolate_text_with_pipe(
+            &text,
+            &chat_vars_json,
+            &global_vars_json,
+            &user_name,
+            &char_name,
+            &pipe,
+        )
     }
 
     /// Expands `{{user}}` / `{{char}}` / `{{getvar::x}}` / `{{getglobalvar::x}}`
@@ -4965,6 +5302,7 @@ mod tests {
             description: "旅行者人设描述".to_string(),
             avatar: String::new(),
             color: "#123456".to_string(),
+            world_book: String::new(),
         });
         let preset: PromptPreset = serde_json::from_value(json!({
             "name": "聊天预设",

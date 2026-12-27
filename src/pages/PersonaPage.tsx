@@ -3,12 +3,14 @@ import {
   config,
   deletePersona,
   loadPersonas,
+  loadWorldBooks,
   messageOf,
   savePersona,
   setActivePersona,
+  worldBooks,
 } from "../store";
 import type { Persona, PersonaLibrary } from "../types";
-import { ActionButton, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, AppSelect, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { notify, toastSignal } from "../toast";
 
@@ -25,8 +27,10 @@ export function PersonaPage() {
   const selectedId = signal("");
   const userName = signal("");
   const description = signal("");
+  const worldBook = signal("");
   const savedUserName = signal("");
   const savedDescription = signal("");
+  const savedWorldBook = signal("");
   const saving = signal(false);
   const error = signal("");
 
@@ -40,15 +44,19 @@ export function PersonaPage() {
       selectedId.set("");
       userName.set("");
       description.set("");
+      worldBook.set("");
       savedUserName.set("");
       savedDescription.set("");
+      savedWorldBook.set("");
       return;
     }
     selectedId.set(persona.id);
     userName.set(persona.name);
     description.set(persona.description);
+    worldBook.set(persona.world_book ?? "");
     savedUserName.set(persona.name);
     savedDescription.set(persona.description);
+    savedWorldBook.set(persona.world_book ?? "");
   }
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -66,10 +74,12 @@ export function PersonaPage() {
     if (!id) return true;
     const nextName = userName().trim();
     const nextDescription = description();
+    const nextWorldBook = worldBook().trim();
     if (
       !explicit &&
       nextName === savedUserName() &&
-      nextDescription === savedDescription()
+      nextDescription === savedDescription() &&
+      nextWorldBook === savedWorldBook()
     ) {
       return true;
     }
@@ -84,14 +94,17 @@ export function PersonaPage() {
         id,
         name: nextName,
         description: nextDescription,
+        world_book: nextWorldBook,
       });
       library.set(next);
       const savedPersona = next.personas.find((persona) => persona.id === id);
       const savedName = savedPersona?.name ?? nextName;
       const savedDescriptionValue =
         savedPersona?.description ?? nextDescription;
+      const savedWorldBookValue = savedPersona?.world_book ?? nextWorldBook;
       savedUserName.set(savedName);
       savedDescription.set(savedDescriptionValue);
+      savedWorldBook.set(savedWorldBookValue);
       if (userName() !== savedName) userName.set(savedName);
       notify("用户人设已保存", { testID: "persona-notice" });
       return true;
@@ -102,7 +115,8 @@ export function PersonaPage() {
       saving.set(false);
       if (
         userName().trim() !== savedUserName() ||
-        description() !== savedDescription()
+        description() !== savedDescription() ||
+        worldBook().trim() !== savedWorldBook()
       ) {
         queueSave(500);
       }
@@ -131,12 +145,18 @@ export function PersonaPage() {
     }
   }
   void load();
+  void loadWorldBooks();
 
   effect(() => {
     const nextName = userName();
     const nextDescription = description();
+    const nextWorldBook = worldBook();
     if (!selectedId()) return;
-    if (nextName === savedUserName() && nextDescription === savedDescription()) {
+    if (
+      nextName === savedUserName() &&
+      nextDescription === savedDescription() &&
+      nextWorldBook === savedWorldBook()
+    ) {
       return;
     }
     queueSave(500);
@@ -202,6 +222,7 @@ export function PersonaPage() {
         description: persona.description,
         avatar: persona.avatar,
         color: persona.color,
+        world_book: persona.world_book ?? "",
       });
       library.set(next);
       const created =
@@ -352,6 +373,29 @@ export function PersonaPage() {
           minHeight={120}
           onChange={(value) => description.set(value)}
         />
+        <View class="gap-1.5">
+          <Text class="text-xs font-medium text-muted-foreground">
+            Persona 世界书（仅该人设生效）
+          </Text>
+          <AppSelect
+            testID="persona-world-book"
+            triggerTestID="persona-world-book-select"
+            pickerTitle="选择 Persona 世界书"
+            items={[
+              { value: "", title: "不绑定" },
+              ...worldBooks().map((book) => ({
+                value: book.file_id,
+                title: book.name,
+              })),
+            ]}
+            value={worldBook() || ""}
+            accessibilityLabel="选择 Persona 世界书"
+            placeholder="不绑定"
+            onChange={(event) => {
+              if (event.value !== null) worldBook.set(event.value);
+            }}
+          />
+        </View>
       </SectionCard>
     </PageScaffold>
     </LibrarySectionFrame>

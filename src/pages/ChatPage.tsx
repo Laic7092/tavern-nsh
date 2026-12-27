@@ -103,6 +103,7 @@ import {
   searchChatsByContent,
   selectCharacter,
   selected,
+  sendGroupTurn,
   sendMessage,
   setGroupSpeaker,
   setMessageVisibility,
@@ -135,7 +136,7 @@ import type { CharacterChatEntry } from "../store";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { ListDetailLayout } from "../components/ListDetail";
-import { ActionButton, AppDialog, AppSelect, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MoreMenu } from "../components/ui";
+import { ActionButton, AppDialog, AppSelect, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, DialogScroll, EmptyState, Field, MoreMenu } from "../components/ui";
 import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesNativeIOSHeader, usesSystemHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
@@ -1021,6 +1022,7 @@ export function ChatPage() {
   const renameDraft = signal("");
   const editingIndex = signal(-1);
   const editingText = signal("");
+  const expandedReasoningIndex = signal(-1);
   const contextOpen = signal(false);
   const sidebarCollapsed = signal(false);
   const collapsedCharacter = signal("");
@@ -1044,6 +1046,7 @@ export function ChatPage() {
   let lastScrollOffset = 0;
   let scrollFrame: number | null = null;
   const modelReady = () => config().base_url !== "" && config().model !== "";
+  const tokenDialogIndex = signal(-1);
   const imageDialogOpen = signal(false);
   const imagePrompt = signal("");
   const imageTargetIndex = signal(-1);
@@ -1455,6 +1458,35 @@ export function ChatPage() {
     void refreshContextStats(character, chat.file_name);
   });
 
+  let wasSending = false;
+  let autoGroupTimer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const isSending = sending();
+    const character = selected();
+    const chat = currentChat();
+    const group = character ? groupForCharacter(character) : undefined;
+    if (autoGroupTimer) {
+      clearTimeout(autoGroupTimer);
+      autoGroupTimer = undefined;
+    }
+    const finished = wasSending && !isSending;
+    wasSending = isSending;
+    if (!finished || !group || group.auto_mode !== true || !chat) return;
+    const last = chat.messages[chat.messages.length - 1];
+    if (!last || last.is_user) return;
+    const delayMs = Math.max(1, group.auto_mode_delay ?? 5) * 1000;
+    autoGroupTimer = setTimeout(() => {
+      autoGroupTimer = undefined;
+      void sendGroupTurn(group.id);
+    }, delayMs);
+    return () => {
+      if (autoGroupTimer) {
+        clearTimeout(autoGroupTimer);
+        autoGroupTimer = undefined;
+      }
+    };
+  });
+
   function submitDraft() {
     const text = draft().trim();
     const hasAttachments = pendingAttachments().length > 0;
@@ -1751,6 +1783,13 @@ export function ChatPage() {
         disabled: sending() || visibility === "hidden",
       },
     ];
+    if ((message.extra?.token_probabilities?.length ?? 0) > 0) {
+      items.push({
+        id: "token-probabilities",
+        label: "Token 概率 / 局部候选",
+        testID: `token-prob-${index}`,
+      });
+    }
     items.push(
       {
         id: "translate",
@@ -1955,6 +1994,26 @@ export function ChatPage() {
     );
   }
 
+  function applyTokenAlternative(
+    messageIndex: number,
+    tokenIndex: number,
+    replacement: string,
+  ) {
+    const character = selected();
+    const chat = currentChat();
+    const message = chat?.messages[messageIndex];
+    const tokens = message?.extra?.token_probabilities ?? [];
+    if (!character || !chat || tokens.length === 0 || sending()) return;
+    const text = tokens
+      .map((entry, index) =>
+        index === tokenIndex ? replacement : entry.token,
+      )
+      .join("");
+    tokenDialogIndex.set(-1);
+    void editMessage(character, chat.file_name, messageIndex, text);
+    notice.set("已应用候选 Token");
+  }
+
   function runMessageAction(
     index: number,
     message: ChatMessage,
@@ -1970,6 +2029,7 @@ export function ChatPage() {
         editingText.set(message.mes);
         editingIndex.set(index);
       },
+      "token-probabilities": () => tokenDialogIndex.set(index),
     };
     const local = localActions[action];
     if (local) {
@@ -3150,6 +3210,34 @@ export function ChatPage() {
                               ) : null}
                             </View>
 
+                            {row().message.extra?.reasoning ? (
+                              <View
+                                testID={`message-reasoning-${row().index}`}
+                                class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+                              >
+                                <ActionButton
+                                  testID={`toggle-reasoning-${row().index}`}
+                                  label={
+                                    expandedReasoningIndex() === row().index
+                                      ? "收起思考过程"
+                                      : "查看思考过程"
+                                  }
+                                  tone="ghost"
+                                  onPress={() =>
+                                    expandedReasoningIndex.set(
+                                      expandedReasoningIndex() === row().index
+                                        ? -1
+                                        : row().index,
+                                    )
+                                  }
+                                />
+                                {expandedReasoningIndex() === row().index ? (
+                                  <Text class="text-xs text-muted-foreground">
+                                    {row().message.extra?.reasoning}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            ) : null}
                             {editingIndex() === row().index ? (
                               <View
                                 class="gap-2"
@@ -3994,6 +4082,87 @@ export function ChatPage() {
               onPress={() => newChatPickerOpen.set(false)}
             />
           </View>
+        </AppDialog>
+      ) : null}
+
+      {tokenDialogIndex() >= 0 && currentChat() ? (
+        <AppDialog
+          open={tokenDialogIndex() >= 0}
+          testID="token-probabilities-dialog"
+          accessibilityLabel="Token 概率与局部候选"
+          size="md"
+          panelClass="gap-3"
+          onCancel={() => tokenDialogIndex.set(-1)}
+        >
+          <View class="flex-row items-center justify-between gap-2">
+            <Text class="text-base font-semibold text-card-foreground">
+              Token 概率与局部候选
+            </Text>
+            <ActionButton
+              testID="close-token-probabilities"
+              label="关闭"
+              tone="ghost"
+              onPress={() => tokenDialogIndex.set(-1)}
+            />
+          </View>
+          <Text class="text-xs text-muted-foreground">
+            点击候选 Token 将该位置替换为候选文本并保存消息（局部候选重采样）。
+          </Text>
+          <DialogScroll>
+            <View class="gap-2">
+              <Each
+                of={
+                  currentChat()?.messages[tokenDialogIndex()]?.extra
+                    ?.token_probabilities ?? []
+                }
+                key="index"
+              >
+                {(entry, tokenIndex) => (
+                  <View
+                    testID={`token-row-${tokenIndex()}`}
+                    class="gap-1 rounded-xl border border-border bg-background p-2"
+                  >
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class="text-xs font-medium text-card-foreground">
+                        {JSON.stringify(entry().token)}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {(entry().probability * 100).toFixed(1)}%
+                      </Text>
+                    </View>
+                    {(entry().top ?? []).filter(
+                      (item) => item.token !== entry().token,
+                    ).length > 0 ? (
+                      <View class="flex-row flex-wrap gap-1">
+                        <Each
+                          of={(entry().top ?? []).filter(
+                            (item) => item.token !== entry().token,
+                          )}
+                          key="index"
+                        >
+                          {(alternative) => (
+                            <ActionButton
+                              testID={`token-alt-${tokenIndex()}-${alternative().token}`}
+                              label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
+                              tone="outline"
+                              disabled={sending()}
+                              onPress={() =>
+                                applyTokenAlternative(
+                                  tokenDialogIndex(),
+                                  tokenIndex(),
+                                  alternative().token,
+                                )
+                              }
+                            />
+                          )}
+                        </Each>
+                      </View>
+                    ) : null}
+                  </View>
+                )}
+              </Each>
+            </View>
+          </DialogScroll>
         </AppDialog>
       ) : null}
 

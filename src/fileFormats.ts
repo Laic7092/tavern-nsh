@@ -10,6 +10,7 @@ export type FileFormatKind =
   | "character"
   | "character_avatar"
   | "world_book"
+  | "group"
   | "prompt_preset"
   | "backup"
   | "attachment"

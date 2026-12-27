@@ -27,6 +27,8 @@ import {
   setExtensionEnabled,
 } from "../extensions";
 import { ActionButton, ChoiceGroup, Field, FormRow, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
+import { HOTKEY_ACTIONS, resolveHotkeys } from "../hotkeys";
+import type { TagFolder } from "../types";
 import { PageActionButton } from "../components/PageFrame";
 import { usesNativeIOSHeader } from "../adaptation";
 import type { HeaderAction } from "../headerActions";
@@ -47,6 +49,37 @@ export function AppearanceSettingsPage() {
       patch,
       preferences().locale === "en" ? "Preferences saved" : "已保存偏好设置",
     );
+  }
+
+  const folderName = signal("");
+  const folderTags = signal("");
+
+  function currentFolders(): TagFolder[] {
+    return preferences().tag_folders ?? [];
+  }
+
+  function saveFolders(folders: TagFolder[]) {
+    persist({ tag_folders: folders });
+  }
+
+  function addFolder() {
+    const name = folderName().trim();
+    if (!name) return;
+    const folders = currentFolders();
+    const id = `folder-${Date.now()}`;
+    saveFolders([
+      ...folders,
+      {
+        id,
+        name,
+        tags: folderTags()
+          .split(/[,，\n]/)
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0),
+      },
+    ]);
+    folderName.set("");
+    folderTags.set("");
   }
 
   const accentItems = () => {
@@ -154,6 +187,135 @@ export function AppearanceSettingsPage() {
             }
           />
         </View>
+      </SectionCard>
+
+      <SectionCard title={t("settings.appearance.tagFolders")}>
+        <Text class="text-xs text-muted-foreground">
+          {t("settings.appearance.tagFoldersHint")}
+        </Text>
+        {(preferences().tag_folders ?? []).length === 0 ? (
+          <Text class="text-xs text-muted-foreground">{t("settings.appearance.tagFoldersEmpty")}</Text>
+        ) : null}
+        {currentFolders().map((folder, index) => (
+          <View
+            testID={`tag-folder-row-${index}`}
+            class="gap-2 rounded-xl border border-border bg-background p-2.5"
+          >
+            <Field
+              label={t("settings.appearance.tagFolderName")}
+              testID={`tag-folder-name-${index}`}
+              value={folder.name}
+              onChange={(value) =>
+                saveFolders(
+                  currentFolders().map((item) =>
+                    item.id === folder.id ? { ...item, name: value } : item,
+                  ),
+                )
+              }
+            />
+            <Field
+              label={t("settings.appearance.tagFolderTags")}
+              testID={`tag-folder-tags-${index}`}
+              value={folder.tags.join(", ")}
+              onChange={(value) =>
+                saveFolders(
+                  currentFolders().map((item) =>
+                    item.id === folder.id
+                      ? {
+                          ...item,
+                          tags: value
+                            .split(/[,，\n]/)
+                            .map((tag) => tag.trim())
+                            .filter((tag) => tag.length > 0),
+                        }
+                      : item,
+                  ),
+                )
+              }
+            />
+            <View class="flex-row justify-end">
+              <ActionButton
+                testID={`tag-folder-remove-${index}`}
+                label={t("settings.appearance.tagFolderRemove")}
+                tone="ghost"
+                onPress={() =>
+                  saveFolders(
+                    currentFolders().filter((item) => item.id !== folder.id),
+                  )
+                }
+              />
+            </View>
+          </View>
+        ))}
+        <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+          <Field
+            label={t("settings.appearance.tagFolderNewName")}
+            testID="tag-folder-new-name"
+            value={folderName()}
+            onChange={(value) => folderName.set(value)}
+          />
+          <Field
+            label={t("settings.appearance.tagFolderNewTags")}
+            testID="tag-folder-new-tags"
+            value={folderTags()}
+            onChange={(value) => folderTags.set(value)}
+          />
+          <View class="flex-row justify-end">
+            <ActionButton
+              testID="tag-folder-add"
+              label={t("settings.appearance.tagFolderAdd")}
+              tone="outline"
+              onPress={addFolder}
+            />
+          </View>
+        </View>
+      </SectionCard>
+
+      <SectionCard title={t("settings.appearance.hotkeys")}>
+        <SwitchControl
+          testID="appearance-sound-effects"
+          checked={preferences().sound_effects === true}
+          label={t("settings.appearance.soundEffects")}
+          onChange={(checked) => persist({ sound_effects: checked })}
+        />
+        {HOTKEY_ACTIONS.map((action) => {
+          const current =
+            resolveHotkeys(preferences())[action.id] ?? action.defaultKeys;
+          return (
+            <View class="gap-1.5">
+              <Field
+                label={
+                  action.id === "search"
+                    ? t("settings.appearance.hotkeySearch")
+                    : action.id === "manage"
+                      ? t("settings.appearance.hotkeyManage")
+                      : action.id === "settings"
+                        ? t("settings.appearance.hotkeySettings")
+                        : t("settings.appearance.hotkeyClose")
+                }
+                testID={`hotkey-${action.id}`}
+                value={current}
+                placeholder={action.defaultKeys}
+                onChange={(value) => {
+                  const keys = value.trim().toLowerCase();
+                  const existing = (preferences().hotkeys ?? []).filter(
+                    (entry) => entry.id !== action.id,
+                  );
+                  if (!keys) {
+                    persist({ hotkeys: existing });
+                    return;
+                  }
+                  persist({
+                    hotkeys: [...existing, { id: action.id, keys }],
+                  });
+                }}
+              />
+            </View>
+          );
+        })}
+        <Text class="text-xs text-muted-foreground">
+          {t("settings.appearance.hotkeysHint")}
+        </Text>
       </SectionCard>
     </PageScaffold>
     </SettingsFrame>

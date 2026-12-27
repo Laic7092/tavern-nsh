@@ -1,16 +1,20 @@
-import { signal, Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import {
   characters,
   characterId,
   deleteGroup,
+  exportGroup,
   groupError,
   groups,
+  importGroup,
   notice,
   page,
   refreshGroups,
   saveGroup,
   startGroupChat,
 } from "../store";
+import { pickImport } from "../filePicker";
+import { fileFilter } from "../fileFormats";
 import type { CharacterItem, GroupInfo, GroupSpeakerMode } from "../types";
 import { speakerModeLabel } from "../groupPresentation";
 import { ActionButton, ChoiceGroup, confirmDelete, Field, FormRow, MoreMenu, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
@@ -41,6 +45,7 @@ export function GroupPage() {
   const generationMode = signal(0);
   const allowSelfResponses = signal(false);
   const autoModeDelay = signal("5");
+  const autoMode = signal(false);
   const joinPrefix = signal("");
   const joinSuffix = signal("");
 
@@ -66,6 +71,7 @@ export function GroupPage() {
     generationMode.set(0);
     allowSelfResponses.set(false);
     autoModeDelay.set("5");
+    autoMode.set(false);
     joinPrefix.set("");
     joinSuffix.set("");
   }
@@ -83,6 +89,7 @@ export function GroupPage() {
     generationMode.set(group.generation_mode ?? 0);
     allowSelfResponses.set(group.allow_self_responses ?? false);
     autoModeDelay.set(String(group.auto_mode_delay ?? 5));
+    autoMode.set(group.auto_mode === true);
     joinPrefix.set(group.generation_mode_join_prefix ?? "");
     joinSuffix.set(group.generation_mode_join_suffix ?? "");
   }
@@ -139,6 +146,7 @@ export function GroupPage() {
         1,
         Number.parseInt(autoModeDelay() || "5", 10) || 5,
       ),
+      auto_mode: autoMode(),
       generation_mode_join_prefix: joinPrefix(),
       generation_mode_join_suffix: joinSuffix(),
       chat_id: existing?.chat_id ?? "",
@@ -177,6 +185,34 @@ export function GroupPage() {
     if (ok) await deleteGroup(group.id);
   }
 
+  async function exportGroupClipboard(group: GroupInfo) {
+    try {
+      const json = await exportGroup(group);
+      await Clipboard.writeText(json);
+      notice.set(`群聊已导出到剪贴板：${group.name}`);
+    } catch (error) {
+      groupError.set(`导出群聊失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async function importGroupFile() {
+    try {
+      const picked = await pickImport({
+        title: "导入群聊",
+        filters: [fileFilter("group")],
+      });
+      if (!picked) return;
+      const text = new TextDecoder().decode(picked.bytes);
+      await importGroup(text);
+    } catch (error) {
+      if (!groupError()) {
+        groupError.set(
+          `导入群聊失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
   const availableCharacters = () =>
     characters().filter((character) => !memberIds().includes(characterId(character)));
 
@@ -188,12 +224,20 @@ export function GroupPage() {
           <SectionCard
             title="群聊列表"
             action={
-              <ActionButton
-                testID="group-new"
-                label="新建群聊"
-                tone="primary"
-                onPress={beginCreate}
-              />
+              <View class="flex-row flex-wrap items-center gap-2">
+                <ActionButton
+                  testID="group-import"
+                  label="导入"
+                  tone="outline"
+                  onPress={() => void importGroupFile()}
+                />
+                <ActionButton
+                  testID="group-new"
+                  label="新建群聊"
+                  tone="primary"
+                  onPress={beginCreate}
+                />
+              </View>
             }
           >
             {groups().length === 0 ? (
@@ -246,6 +290,11 @@ export function GroupPage() {
                             testID: `group-edit-${group().id}`,
                           },
                           {
+                            id: "export",
+                            label: "导出 JSON",
+                            testID: `group-export-${group().id}`,
+                          },
+                          {
                             id: "delete",
                             label: "删除群聊",
                             testID: `group-delete-${group().id}`,
@@ -254,6 +303,7 @@ export function GroupPage() {
                         ]}
                         onSelect={(id) => {
                           if (id === "edit") beginEdit(group());
+                          if (id === "export") void exportGroupClipboard(group());
                           if (id === "delete") void removeGroup(group());
                         }}
                       />
@@ -340,6 +390,12 @@ export function GroupPage() {
                 checked={allowSelfResponses()}
                 label="允许连续自我回复"
                 onChange={(checked) => allowSelfResponses.set(checked)}
+              />
+              <SwitchControl
+                testID="group-auto-mode"
+                checked={autoMode()}
+                label="自动模式（回复后按间隔继续下一位）"
+                onChange={(checked) => autoMode.set(checked)}
               />
               <FormRow gap="md">
                 <View class="flex-1">

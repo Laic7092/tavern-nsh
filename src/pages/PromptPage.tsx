@@ -927,27 +927,57 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                               layer().injection_position === 1
                                 ? null
                                 : (layer().injection_depth ?? 0),
+                            injection_order:
+                              layer().injection_position === 1
+                                ? null
+                                : (layer().injection_order ?? 100),
                           })
                         }
                       />
                       {layer().injection_position === 1 ? (
-                        <View style={{ width: 130 }}>
-                          <Field
-                            label="注入深度 depth"
-                            testID={`prompt-layer-depth-${index()}`}
-                            value={String(layer().injection_depth ?? 0)}
-                            onChange={(value) =>
-                              updateLayer(index(), {
-                                injection_depth: Math.max(
-                                  0,
-                                  Number.parseInt(value || "0", 10) || 0,
-                                ),
-                              })
-                            }
-                          />
-                        </View>
+                        <>
+                          <View style={{ width: 130 }}>
+                            <Field
+                              label="注入深度 depth"
+                              testID={`prompt-layer-depth-${index()}`}
+                              value={String(layer().injection_depth ?? 0)}
+                              onChange={(value) =>
+                                updateLayer(index(), {
+                                  injection_depth: Math.max(
+                                    0,
+                                    Number.parseInt(value || "0", 10) || 0,
+                                  ),
+                                })
+                              }
+                            />
+                          </View>
+                          <View style={{ width: 130 }}>
+                            <Field
+                              label="注入顺序 injection_order"
+                              testID={`prompt-layer-order-${index()}`}
+                              value={String(layer().injection_order ?? 100)}
+                              onChange={(value) =>
+                                updateLayer(index(), {
+                                  injection_order:
+                                    Number.parseInt(value || "100", 10) || 0,
+                                })
+                              }
+                            />
+                          </View>
+                        </>
                       ) : null}
                     </View>
+                    <Field
+                      label="Outlet 名称（消费世界书 Outlet 条目；留空按层 id 匹配）"
+                      testID={`prompt-layer-outlet-${index()}`}
+                      value={layer().outlet_name ?? ""}
+                      placeholder="留空不启用"
+                      onChange={(value) =>
+                        updateLayer(index(), {
+                          outlet_name: value.trim() === "" ? null : value.trim(),
+                        })
+                      }
+                    />
                   </View>
                 ) : null}
               </View>

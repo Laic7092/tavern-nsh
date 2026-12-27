@@ -61,12 +61,102 @@ pub fn interpolate_text(
     user_name: &str,
     char_name: &str,
 ) -> String {
+    interpolate_text_with_pipe(
+        text,
+        chat_vars_json,
+        global_vars_json,
+        user_name,
+        char_name,
+        "",
+    )
+}
+
+pub fn interpolate_text_with_pipe(
+    text: &str,
+    chat_vars_json: &str,
+    global_vars_json: &str,
+    user_name: &str,
+    char_name: &str,
+    pipe: &str,
+) -> String {
     let mut ctx = MacroContext::default();
     ctx.set("user", if user_name.trim().is_empty() { "User" } else { user_name });
     ctx.set("char", if char_name.trim().is_empty() { "角色" } else { char_name });
+    ctx.set("pipe", pipe);
     ctx.set_variables(parse_var_map(chat_vars_json));
     ctx.set_global_variables(parse_var_map(global_vars_json));
     ctx.render(text)
+}
+
+/// Splits a slash-command line on top-level `|` pipes, respecting quotes,
+/// escaped pipes and `{: ... :}` closures.
+pub fn split_pipes(line: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut closure_depth = 0usize;
+    let chars: Vec<char> = line.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let character = chars[index];
+        if escaped {
+            current.push(character);
+            escaped = false;
+            index += 1;
+            continue;
+        }
+        if character == '\\' {
+            escaped = true;
+            current.push(character);
+            index += 1;
+            continue;
+        }
+        if let Some(active) = quote {
+            current.push(character);
+            if character == active {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if character == '"' || character == '\'' {
+            quote = Some(character);
+            current.push(character);
+            index += 1;
+            continue;
+        }
+        if character == '{' && chars.get(index + 1) == Some(&':') {
+            closure_depth += 1;
+            current.push(character);
+            current.push(':');
+            index += 2;
+            continue;
+        }
+        if character == ':' && chars.get(index + 1) == Some(&'}') && closure_depth > 0 {
+            closure_depth -= 1;
+            current.push(character);
+            current.push('}');
+            index += 2;
+            continue;
+        }
+        if character == '|' && closure_depth == 0 {
+            let trimmed = current.trim();
+            if !trimmed.is_empty() {
+                parts.push(trimmed.to_string());
+            }
+            current.clear();
+            index += 1;
+            continue;
+        }
+        current.push(character);
+        index += 1;
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        parts.push(trimmed.to_string());
+    }
+    parts
 }
 
 pub fn evaluate_condition(
@@ -372,9 +462,8 @@ pub fn pick_option(raw: &str) -> Result<String, String> {
 
 /// Canonical slash-command help text (declared once in Rust).
 pub fn help_text() -> &'static str {
-    "可用命令：/help、/echo <文本>、/send <文本>、/sys <文本>、/narrate <文本>、/comment <文本>、/pass <文本>、/continue、/regenerate、/impersonate、/stop、/persona [name <名称>|人设]、/char <角色名>、/reset [global]、/setvar、/getvar、/addvar、/incvar、/decvar、/hasvar、/delvar、/setvarkey、/getvarkey，以及对应的 setglobalvar/getglobalvar/addglobalvar/incglobalvar/decglobalvar/hasglobalvar/delglobalvar/setglobalvarkey/getglobalvarkey；/roll [NdM±修正]、/random <最小> <最大>、/pick <选项1,选项2>。支持 {{getvar::名}}、{{getglobalvar::名}}、{{if 条件}}...{{else}}...{{/if}}、{{random::a::b}}、{{pick::a::b}}、{{roll::1d20}}、{{time}} 等宏。"
+    "可用命令：/help、/echo <文本>、/send <文本>、/gen <文本>、/sys <文本>、/narrate <文本>、/comment <文本>、/pass <文本>、/continue、/regenerate、/impersonate、/nudge、/stop、/newchat、/rename <名称>、/delchat、/checkpoint [名称]、/preset <名称>、/profile <名称>、/persona [name <名称>|人设]、/char <角色名>、/settemp <值>、/settop_p <值>、/settop_k <值>、/setmax <值>、/setmodel <模型>、/reset [global]、/setvar、/getvar、/addvar、/incvar、/decvar、/hasvar、/delvar、/setvarkey、/getvarkey，以及对应的 setglobalvar/getglobalvar/addglobalvar/incglobalvar/decglobalvar/hasglobalvar/delglobalvar/setglobalvarkey/getglobalvarkey；/roll [NdM±修正]、/random <最小> <最大>、/pick <选项1,选项2>。支持 {{getvar::名}}、{{getglobalvar::名}}、{{pipe}}、{{if 条件}}...{{else}}...{{/if}}、{{random::a::b}}、{{pick::a::b}}、{{roll::1d20}}、{{time}} 等宏，命令之间可用 | 管道连接，支持 {: ... :} 嵌套片段。"
 }
-
 /// Parses a slash-command line into `{ is_command, command, raw_args }`.
 pub fn parse_invocation(line: &str) -> Value {
     let trimmed = line.trim();
@@ -475,6 +564,36 @@ mod tests {
         let plain = parse_invocation("  普通文本 ");
         assert_eq!(plain["is_command"], false);
         assert_eq!(plain["command"], "");
+    }
+
+
+    #[test]
+    fn splits_pipes_respecting_quotes_and_closures() {
+        assert_eq!(
+            split_pipes(r#"/echo "a|b" | /setvar x {{pipe}} | /if {{getvar::x}} | /echo ok"#),
+            vec![
+                r#"/echo "a|b""#.to_string(),
+                "/setvar x {{pipe}}".to_string(),
+                "/if {{getvar::x}}".to_string(),
+                "/echo ok".to_string(),
+            ]
+        );
+        assert_eq!(
+            split_pipes("/echo {: /pick a,b :} | /send {{pipe}}"),
+            vec![
+                "/echo {: /pick a,b :}".to_string(),
+                "/send {{pipe}}".to_string(),
+            ]
+        );
+        let rendered = interpolate_text_with_pipe(
+            "值={{pipe}}",
+            "{}",
+            "{}",
+            "User",
+            "Char",
+            "42",
+        );
+        assert_eq!(rendered, "值=42");
     }
 
 }

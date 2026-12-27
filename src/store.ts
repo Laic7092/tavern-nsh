@@ -448,6 +448,39 @@ export async function deleteGroup(groupId: string) {
   }
 }
 
+export async function exportGroup(group: GroupInfo): Promise<string> {
+  return Tavern.exportGroup(group.id);
+}
+
+export async function importGroup(json: string): Promise<GroupInfo> {
+  try {
+    groupError.set("");
+    notice.set("");
+    const group = JSON.parse(await Tavern.importGroup(json)) as GroupInfo;
+    await refreshGroups();
+    notice.set(`已导入群聊：${group.name}`);
+    return group;
+  } catch (error) {
+    groupError.set(`导入群聊失败：${messageOf(error)}`);
+    throw error;
+  }
+}
+
+export async function sendGroupTurn(groupId: string) {
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat || sending()) return;
+  const cfg = config();
+  if (!cfg.base_url || !cfg.model) return;
+  await runGeneration(
+    character,
+    chat.file_name,
+    () => Tavern.sendGroupTurn(groupId, chat.file_name, ""),
+    () => reloadChat(character, chat.file_name),
+    "send",
+  );
+}
+
 export async function startGroupChat(group: GroupInfo) {
   const target = groupVirtualCharacter(group);
   openChatPane();

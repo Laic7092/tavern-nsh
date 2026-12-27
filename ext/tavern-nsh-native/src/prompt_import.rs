@@ -123,6 +123,8 @@ struct SourcePrompt {
     content: Option<String>,
     injection_position: Option<i32>,
     injection_depth: Option<i32>,
+    injection_order: Option<i32>,
+    outlet_name: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -153,6 +155,17 @@ fn read_source_prompts(source: &JsonObject) -> Vec<SourcePrompt> {
             .get("injection_depth")
             .and_then(Value::as_i64)
             .map(|value| value as i32);
+        let injection_order = prompt
+            .get("injection_order")
+            .and_then(Value::as_i64)
+            .map(|value| value as i32);
+        let outlet_name = prompt
+            .get("outlet_name")
+            .or_else(|| prompt.get("outletName"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
         prompts.push(SourcePrompt {
             identifier: if identifier.is_empty() {
                 name.clone()
@@ -168,6 +181,8 @@ fn read_source_prompts(source: &JsonObject) -> Vec<SourcePrompt> {
             content: content_of(prompt.get("content")),
             injection_position,
             injection_depth,
+            injection_order,
+            outlet_name,
         });
     }
     prompts
@@ -251,6 +266,17 @@ fn normalize_layers(value: Option<&Value>) -> Option<Vec<PromptLayer>> {
                         .get("injection_depth")
                         .and_then(Value::as_i64)
                         .map(|value| value as i32),
+                    injection_order: layer
+                        .get("injection_order")
+                        .and_then(Value::as_i64)
+                        .map(|value| value as i32),
+                    outlet_name: layer
+                        .get("outlet_name")
+                        .or_else(|| layer.get("outletName"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string),
                 }
             })
             .collect(),
@@ -408,6 +434,8 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
                 section: section.to_string(),
                 injection_position: def.injection_position,
                 injection_depth: def.injection_depth,
+                injection_order: def.injection_order,
+                outlet_name: def.outlet_name.clone(),
             });
             continue;
         }
@@ -424,6 +452,8 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
             section: if after_history { "tail" } else { "prefix" }.to_string(),
             injection_position: def.injection_position,
             injection_depth: def.injection_depth,
+            injection_order: def.injection_order,
+            outlet_name: def.outlet_name.clone(),
         });
     }
 
@@ -439,6 +469,8 @@ pub fn import_prompt_preset_json(text: &str, fallback_name: &str) -> Result<Prom
             section: if is_tail_id(id) { "tail" } else { "prefix" }.to_string(),
             injection_position: None,
             injection_depth: None,
+            injection_order: None,
+            outlet_name: None,
         });
     }
 

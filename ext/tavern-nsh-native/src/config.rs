@@ -232,6 +232,9 @@ pub struct Persona {
     pub avatar: String,
     #[serde(default)]
     pub color: String,
+    /// Optional Persona-linked World Info book (SillyTavern Persona Lorebook).
+    #[serde(default)]
+    pub world_book: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -261,6 +264,20 @@ pub struct ConnectionProfile {
     #[serde(default)]
     pub top_k: Option<u32>,
     #[serde(default)]
+    pub min_p: Option<f64>,
+    #[serde(default)]
+    pub top_a: Option<f64>,
+    #[serde(default)]
+    pub typical_p: Option<f64>,
+    #[serde(default)]
+    pub repetition_penalty: Option<f64>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    #[serde(default)]
+    pub cfg_scale: Option<f64>,
+    #[serde(default)]
+    pub logprobs: Option<bool>,
+    #[serde(default)]
     pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub include_reasoning: Option<bool>,
@@ -289,6 +306,13 @@ impl Default for ConnectionProfile {
             frequency_penalty: None,
             presence_penalty: None,
             top_k: None,
+            min_p: None,
+            top_a: None,
+            typical_p: None,
+            repetition_penalty: None,
+            seed: None,
+            cfg_scale: None,
+            logprobs: None,
             reasoning_effort: None,
             include_reasoning: None,
             custom_headers: Vec::new(),
@@ -314,6 +338,13 @@ impl ConnectionProfile {
             frequency_penalty: config.frequency_penalty,
             presence_penalty: config.presence_penalty,
             top_k: config.top_k,
+            min_p: config.min_p,
+            top_a: config.top_a,
+            typical_p: config.typical_p,
+            repetition_penalty: config.repetition_penalty,
+            seed: config.seed,
+            cfg_scale: config.cfg_scale,
+            logprobs: config.logprobs,
             reasoning_effort: config.reasoning_effort.clone(),
             include_reasoning: config.include_reasoning,
             custom_headers: config.custom_headers.clone(),
@@ -334,6 +365,13 @@ impl ConnectionProfile {
         config.frequency_penalty = self.frequency_penalty;
         config.presence_penalty = self.presence_penalty;
         config.top_k = self.top_k;
+        config.min_p = self.min_p;
+        config.top_a = self.top_a;
+        config.typical_p = self.typical_p;
+        config.repetition_penalty = self.repetition_penalty;
+        config.seed = self.seed;
+        config.cfg_scale = self.cfg_scale;
+        config.logprobs = self.logprobs;
         config.reasoning_effort = self.reasoning_effort.clone();
         config.include_reasoning = self.include_reasoning;
         config.custom_headers = self.custom_headers.clone();
@@ -432,6 +470,20 @@ pub struct LlmConfig {
     #[serde(default)]
     pub top_k: Option<u32>,
     #[serde(default)]
+    pub min_p: Option<f64>,
+    #[serde(default)]
+    pub top_a: Option<f64>,
+    #[serde(default)]
+    pub typical_p: Option<f64>,
+    #[serde(default)]
+    pub repetition_penalty: Option<f64>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    #[serde(default)]
+    pub cfg_scale: Option<f64>,
+    #[serde(default)]
+    pub logprobs: Option<bool>,
+    #[serde(default)]
     pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub include_reasoning: Option<bool>,
@@ -490,6 +542,13 @@ impl Default for LlmConfig {
             frequency_penalty: None,
             presence_penalty: None,
             top_k: None,
+            min_p: None,
+            top_a: None,
+            typical_p: None,
+            repetition_penalty: None,
+            seed: None,
+            cfg_scale: None,
+            logprobs: None,
             reasoning_effort: None,
             include_reasoning: None,
             custom_headers: Vec::new(),
@@ -569,6 +628,7 @@ pub fn ensure_personas(config: &mut LlmConfig) -> bool {
             description: config.persona.clone(),
             avatar: String::new(),
             color: "#6366f1".to_string(),
+            world_book: String::new(),
         });
         config.active_persona_id = Some("persona-default".to_string());
         changed = true;
@@ -684,6 +744,13 @@ pub struct LlmConfigView {
     pub frequency_penalty: Option<f64>,
     pub presence_penalty: Option<f64>,
     pub top_k: Option<u32>,
+    pub min_p: Option<f64>,
+    pub top_a: Option<f64>,
+    pub typical_p: Option<f64>,
+    pub repetition_penalty: Option<f64>,
+    pub seed: Option<u64>,
+    pub cfg_scale: Option<f64>,
+    pub logprobs: Option<bool>,
     pub reasoning_effort: Option<String>,
     pub include_reasoning: Option<bool>,
     pub custom_headers: Vec<CustomHeaderEntry>,
@@ -937,6 +1004,27 @@ pub fn build_generate_payload(
     {
         payload.insert("top_k".to_string(), json!(value));
     }
+    if let Some(value) = config.min_p {
+        payload.insert("min_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.top_a {
+        payload.insert("top_a".to_string(), json!(value));
+    }
+    if let Some(value) = config.typical_p {
+        payload.insert("typical_p".to_string(), json!(value));
+    }
+    if let Some(value) = config.repetition_penalty {
+        payload.insert("repetition_penalty".to_string(), json!(value));
+    }
+    if let Some(value) = config.seed {
+        payload.insert("seed".to_string(), json!(value));
+    }
+    if let Some(value) = config.cfg_scale {
+        payload.insert("cfg_scale".to_string(), json!(value));
+    }
+    if let Some(value) = config.logprobs {
+        payload.insert("logprobs".to_string(), json!(value));
+    }
     if let Some(value) = config
         .reasoning_effort
         .as_deref()
@@ -980,6 +1068,39 @@ pub fn parse_optional_u32(
             Ok(Some(parsed))
         }
         _ => Err(format!("{name} 需要是整数")),
+    }
+}
+
+pub fn parse_optional_u64(
+    value: &Value,
+    name: &str,
+    maximum: u64,
+) -> Result<Option<u64>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Number(number) => {
+            let parsed = number
+                .as_u64()
+                .ok_or_else(|| format!("{name} 需要是非负整数"))?;
+            if parsed > maximum {
+                return Err(format!("{name} 超出范围"));
+            }
+            Ok(Some(parsed))
+        }
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            let parsed: u64 = trimmed
+                .parse()
+                .map_err(|_| format!("{name} 需要是非负整数"))?;
+            if parsed > maximum {
+                return Err(format!("{name} 超出范围"));
+            }
+            Ok(Some(parsed))
+        }
+        _ => Err(format!("{name} 需要是非负整数")),
     }
 }
 

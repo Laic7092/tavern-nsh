@@ -24,9 +24,9 @@
 | 上下文预算、截断与提示词预览 | 支持 | token 为估算，非精确 tokenizer；预算/预览与摘要、Author's Note 注入保持一致 |
 | 消息翻译与译文留存 | 部分 | 支持配置目标语言、对单条消息调用当前模型翻译并保留原文/移除译文；无多翻译提供商、自动/批量翻译与译文编辑 |
 | 检查点 / 快照回滚 | 支持 | 命名保存、恢复、删除；恢复前自动备份；快照存于聊天元数据，不改变正常聊天导入导出 |
-| 群聊、多角色对话 | 支持 | 群定义保存于 `default-user/groups`，采用 SillyTavern 兼容群组字段（自然/列表/手动/池化发言策略、SWAP/APPEND/APPEND_DISABLED 拼接模式、disabled_members、chat_id/chats、allow_self_responses、自动模式间隔、拼接前后缀、fav/avatar_url），成员头像消息附 `original_avatar`；支持消息编辑删除/分支/续写与重新生成；无群组设置文件导入导出 UI，自动模式仅保存间隔，无后台自动轮询生成 |
+| 群聊、多角色对话 | 支持 | 群定义保存于 `default-user/groups`，采用 SillyTavern 兼容群组字段（自然/列表/手动/池化发言策略、SWAP/APPEND/APPEND_DISABLED 拼接模式、disabled_members、chat_id/chats、allow_self_responses、自动模式与间隔、拼接前后缀、fav/avatar_url），成员头像消息附 `original_avatar`；支持消息编辑删除/分支/续写与重新生成；支持群组 JSON 导出到剪贴板与文件导入；自动模式在当前聊天页按间隔继续触发（应用关闭后不后台运行） |
 | 消息附件、图片、语音、多模态输入 | 部分 | 支持从输入框附加本地图片/文件、消息内附件预览/移除与持久化；OpenAI Chat Completions / Claude Messages 请求会携带图片 content parts。无拖拽、语音消息、远程 URL 附件与附件编辑中的路径选择器 |
-| Token 概率与局部重采样 | 未做 | |
+| Token 概率与局部重采样 | 部分 | 支持 OpenAI 兼容 logprobs 捕获、消息 Token 概率/候选展示与候选 Token 替换编辑；无采样器级局部重采样与非 OpenAI logprobs |
 
 ## 角色
 
@@ -38,10 +38,10 @@
 | 角色新建、编辑、复制、删除、搜索 | 支持 | 核心字段可编辑 |
 | 备选开场白查看、使用与编辑 | 支持 | 编辑角色时可增删改备选开场白 |
 | Character Book 编辑并同步世界书 | 支持 | |
-| 角色卡 V2/V3 完整字段与扩展透传编辑 | 部分 | 支持 V3 字段与 assets 解析/透传/导出（PNG 写入 ccv3 并回填 V2 chara）；UI 可编辑昵称与群聊专用开场白并展示 assets；creator_notes_multilingual / source / assets 未提供 UI 编辑，扩展字段透传覆盖有限 |
-| 标签筛选、收藏、排序、标签文件夹 | 部分 | 支持标签筛选、收藏切换与排序；无标签文件夹管理 |
-| 角色 Token 统计与预算提示 | 未做 | |
-| 角色表情 / 立绘映射 | 部分 | 支持在角色详情管理情绪标签到本地图片的映射，聊天按 `[标签]` / `{{emotion:标签}}` / `extra.emotion` 显示并回退普通头像；仅手动映射，无自动情绪识别 |
+| 角色卡 V2/V3 完整字段与扩展透传编辑 | 支持 | 支持 V3 字段与 assets 解析/透传/导出（PNG 写入 ccv3 并回填 V2 chara）；UI 可编辑昵称、群聊专用开场白、creator_notes_multilingual、source 与 assets；扩展字段透传覆盖有限 |
+| 标签筛选、收藏、排序、标签文件夹 | 支持 | 支持标签筛选、收藏切换、排序与标签文件夹管理/按文件夹筛选 |
+| 角色 Token 统计与预算提示 | 支持 | 角色详情展示按字段 Token 估算与上下文占比 |
+| 角色表情 / 立绘映射 | 部分 | 支持在角色详情管理情绪标签到本地图片的映射，聊天按 `[标签]` / `{{emotion:标签}}` / `extra.emotion` 显示并回退普通头像；支持基于文本关键词的自动情绪回退，无模型级情绪识别 |
 
 ## 世界书与内容资产
 
@@ -51,9 +51,9 @@
 | --- | --- | --- |
 | 世界书导入、导出、条目增删改、搜索、高级匹配字段 | 支持 | 导出 JSON 到剪贴板；无按聊天独立启用世界书之外的导出限制 |
 | static / keyword 激活、递归扫描、概率触发、分组、扫描预览、预算与溢出提示 | 支持 | 支持按聊天覆盖启用世界书与聊天世界书 |
-| sticky / cooldown / 定时效果 | 未做 | 无按消息轮次或时间生效的持续激活机制 |
-| 世界书按 depth / position 注入到历史指定位置 | 部分 | 支持角色前/后、Author's Note 前/后、示例前/后及指定深度与 role 注入；未显式配置 position 的历史动态条目仍按尾部兼容放置；outlet 无扩展消费端 |
-| Persona 世界书 | 未做 | 多 Persona 库已支持，但无 Persona 绑定世界书 |
+| sticky / cooldown / 定时效果 | 支持 | 按聊天消息轮次推导 sticky / cooldown / delay，消息编辑或回退后随之重算 |
+| 世界书按 depth / position 注入到历史指定位置 | 支持 | 支持角色前/后、Author's Note 前/后、示例前/后及指定深度与 role 注入；未显式配置 position 的旧动态条目按尾部兼容；Outlet 条目由提示词层 outlet_name 或层 id 消费，未消费时回落尾部 |
+| Persona 世界书 | 支持 | 每个 Persona 可绑定一个世界书，生成时与全局/聊天绑定世界书合并 |
 | 用户名称与单文本人设 | 支持 | 已升级为多 Persona 库：新建/编辑/复制/删除、默认人设与按聊天绑定；头像/颜色仅保留字段 |
 | 快捷回复集管理、填入与命令脚本执行 | 支持 | 支持斜杠命令脚本，普通文本仍填入输入框；无自动触发、排序/分组 |
 
@@ -67,13 +67,13 @@
 | 稳定前缀 → 历史 → 尾部指令装配与缓存断点 | 支持 | Claude cache_control 支持 |
 | 自定义固定前缀层 / 尾部层、顺序、角色、启停、覆盖 | 支持 | |
 | 提示词预览、稳定前缀/尾部标记与上下文统计 | 支持 | |
-| ST 的 depth / order 消息插入语义 | 部分 | 支持层顺序、角色、绝对深度注入（Prompt Manager injection_position / injection_depth）导入与编辑；未覆盖 injection_order 等全部 Prompt Manager 语义 |
+| ST 的 depth / order 消息插入语义 | 支持 | 支持层顺序、角色、绝对深度注入（injection_position / injection_depth）、同深度 injection_order 排序与 outlet_name 消费，导入导出保留对应字段 |
 | Utility Prompts、Author's Note、Instruct Mode | 支持 | 全部可配置并接入预览与生成；Instruct 为通用消息包装，非各模型专属模板 |
 | Context Template 与自定义停止词 | 支持 | 最大历史消息数/上下文窗口覆盖；停止词在流式生成中截断并移除 |
 | 聊天摘要 / 轻量记忆注入 | 支持 | 每聊天保存摘要，可手动编辑、模型生成或清除，按可配置深度注入提示词 |
-| Tokenizer、CFG 与高级采样参数 | 部分 | 支持 temperature / max_tokens / top_p / top_k / frequency_penalty / presence_penalty；token 仍为估算，无 CFG、min_p / top_a / typical_p / 重复惩罚 / seed 等 |
+| Tokenizer、CFG 与高级采样参数 | 部分 | 支持 temperature / max_tokens / top_p / top_k / frequency_penalty / presence_penalty / min_p / top_a / typical_p / repetition_penalty / seed / cfg_scale；token 为本地估算，非模型精确 tokenizer |
 | 完整 SillyTavern 宏语言 | 部分 | 支持核心/环境/时间/变量/条件/随机选择/骰子/裁剪/注释宏（含 `{{random}}`、`{{pick}}`、`{{roll}}`、`{{time}}`、`{{date}}`、`{{datetimeformat}}`、`{{if}}...{{else}}...{{/if}}`、`{{trim}}`、变量键操作等）；部分聊天上下文宏与扩展状态宏仍简化，宏内变量写入不持久化 |
-| Reasoning 内容展示与续写 | 部分 | 采样参数与解析基础可用，展示链路与自动解析/续写未完整 |
+| Reasoning 内容展示与续写 | 部分 | 支持 `<think>` / `<thinking>` / `<reasoning>` / `<thought>` 解析、消息内折叠展示与续写；不单独整合 provider 结构化 reasoning 流与自动检测续接 |
 
 ## 模型与连接
 
@@ -99,7 +99,7 @@
 | 预设内嵌正则随预设导入、保存、激活与回写 | 支持 | |
 | 全局搜索、数据备份与恢复 | 支持 | 无历史用量统计与索引 |
 | 本地扩展 / 主题包导入 MVP | 支持 | JSON 清单可携带快捷回复、正则、提示词预设、世界书与主题强调色，支持启停、移除及写入现有内容库；不执行 JS，不解析任意 CSS |
-| 斜杠命令、STscript 脚本语言 | 部分 | 支持常用聊天、变量增删改查/键操作、掷骰、随机/选择命令、多行脚本、`/if`...`/else`...`/endif` 条件块、注释与快捷回复脚本；无管道/嵌套脚本、完整命令集与生成参数命令 |
+| 斜杠命令、STscript 脚本语言 | 部分 | 支持常用聊天/资产/变量/掷骰/随机/选择命令、多行脚本、`/if`...`/else`...`/endif` 条件块、`\|` 管道与 `{{pipe}}`、`{: ... :}` 嵌套片段、生成参数与模型/预设/连接配置切换命令、快捷回复脚本；无完整 STscript 命令集与全部高级语义 |
 | 扩展运行时（第三方扩展生态） | 暂不做 | 仅清单式数据/主题包，不支持第三方 JS 扩展 API、UI 注入、扩展命令与运行时 |
 | Data Bank、向量检索与向量记忆 | 暂不做 | 无文档导入、分块、embedding、检索注入与向量世界书；当前仅支持聊天摘要 |
 | 图像生成 | 部分 | OpenAI 兼容 `/images/generations` 设置与生图并附加到消息；无 A1111 / ComfyUI / NovelAI 等其他生图协议及图库、图生图能力 |
@@ -119,7 +119,7 @@
 | 三 Tab 导航、移动端导航栈与桌面分栏 | 支持 | 仍需真机与桌面人工走查 |
 | 深浅色跟随系统、安全区与键盘避让 | 支持 | |
 | 全局搜索、命令面板、基础快捷键 | 支持 | 无完整快捷键自定义 |
-| 国际化 | 部分 | 中文默认、可切换英文；覆盖主导航、我的、聊天主要 chrome 与设置标题，非全量文案 |
+| 国际化 | 部分 | 中文默认、可切换英文；覆盖主导航、设置、个性化、媒体、扩展、聊天主要 chrome 与主要设置字段；角色/世界书/群聊/人设等编辑页长文案仍以中文为主 |
 | 界面显示偏好与主题强调色 | 支持 | 聊天宽度/密度、消息时间戳、头像形状/大小、强调色预设与本地持久化；不改变系统深浅色跟随 |
-| 快捷键自定义、音效 | 未做 | |
+| 快捷键自定义、音效 | 支持 | 可绑定搜索/管理/设置/关闭覆盖层快捷键（偏好与设置页），支持提示与生成完成合成音效开关 |
 | 桌面安装包、签名、更新器 | 暂不做 | 当前重点为 iOS 安装包 |
