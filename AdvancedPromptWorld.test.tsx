@@ -42,7 +42,7 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
       data: new TextEncoder().encode(ADVANCED_WORLD),
     },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
@@ -135,7 +135,7 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
 test("prompt preset manages layers, tail content and stable prefix hash", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
@@ -226,7 +226,7 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
 test("prompt presets stay focused while persona and generation live elsewhere", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   expect(app.shows("id:prompt-layer-0")).toBe(false);
@@ -238,7 +238,8 @@ test("prompt presets stay focused while persona and generation live elsewhere", 
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   expect(app.shows("id:settings-base-url")).toBe(false);
 
-  await app.press("id:nav-settings");
+  await app.press("id:overlay-close");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -309,7 +310,7 @@ const ST_JAILBREAK_PRESET = JSON.stringify({
 test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
   await app.waitFor("id:prompt-more", { timeout: 15000 });
@@ -358,7 +359,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
 test("builtin jailbreak preset can be enabled with one click", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");

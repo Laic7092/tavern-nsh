@@ -121,7 +121,6 @@ test("chat context token usage and budget warning", async () => {
   await app.press("id:import-chat");
   await pickDeviceFile(app);
   await app.waitFor("id:chat-row-长篇会话.jsonl", { timeout: 15000 });
-  await app.press("id:chat-context");
   await app.waitFor("id:context-warning", { timeout: 15000 });
   expect(
     app

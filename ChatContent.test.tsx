@@ -33,7 +33,7 @@ async function importChat(app: Awaited<ReturnType<typeof openTestApp>>, name: st
 }
 
 async function configureLocalModel(app: Awaited<ReturnType<typeof openTestApp>>) {
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -43,7 +43,7 @@ async function configureLocalModel(app: Awaited<ReturnType<typeof openTestApp>>)
   await app.type("id:settings-model", "demo-model");
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
 }
 
@@ -197,14 +197,14 @@ test("chat quick actions are wired and require model configuration", async () =>
   await app.waitFor("id:input-action-continue", { timeout: 15000 });
   await app.press("id:input-action-continue");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
 
   await app.press("id:chat-input-actions");
   await app.waitFor("id:input-action-impersonate", { timeout: 15000 });
   await app.press("id:input-action-impersonate");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
 
   await app.press("id:chat-input-actions");

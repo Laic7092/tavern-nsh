@@ -73,6 +73,10 @@ export const ICONS = {
     symbol: "paperclip",
     path: '<path d="M20 11.5l-8.5 8.5a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8"/>',
   },
+  info: {
+    symbol: "info.circle",
+    path: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>',
+  },
   more: {
     symbol: "ellipsis",
     path: '<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>',

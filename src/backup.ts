@@ -2,7 +2,7 @@ import { Clipboard, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { pickImport } from "./filePicker";
 import { fileFilter } from "./fileFormats";
-import { boot, messageOf, resetMountedPages } from "./store";
+import { boot, messageOf, resetMountedOverlays } from "./store";
 
 export interface BackupSummary {
   files: number;
@@ -53,9 +53,9 @@ export async function importBackup() {
       await Tavern.importBackupBytes(picked.bytes),
     ) as { files: number; bytes: number };
     await boot();
-    // Restored data replaces everything on disk: drop cached tabs so they
+    // Restored data replaces everything on disk: drop cached overlays so they
     // remount and reload fresh data on the next visit.
-    resetMountedPages();
+    resetMountedOverlays();
     backupImported.set(result);
     backupNotice.set(
       `已导入备份：${result.files} 个文件，共 ${result.bytes} 字节`,

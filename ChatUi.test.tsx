@@ -1,21 +1,10 @@
 import { expect, test } from "nsh/test";
 import { openTestApp, pickDeviceFile } from "./testUtils";
 
-test("chat character picker and chat manager dialogs", async () => {
+test("chat character navigation and chat manager dialogs", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   app.onDialog(() => "取消");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-
-  await app.press("id:character-switcher");
-  await app.waitFor("id:character-search", { timeout: 15000 });
-  await app.type("id:character-search", "不存在的角色");
-  await app.waitFor("text:没有匹配的角色", { timeout: 15000 });
-  await app.clear("id:character-search");
-  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
-  await app.press("role:option[Seraphina]");
-  await app.waitUntil(() => !app.shows("id:character-search"), {
-    timeout: 15000,
-  });
 
   await app.press("id:chat-more");
   await app.waitFor("id:rename-chat", { timeout: 15000 });

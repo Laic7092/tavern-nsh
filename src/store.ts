@@ -45,7 +45,8 @@ import type {
   WorldInfoSettings,
 } from "./types";
 
-export type Page = "chat" | "library" | "settings" | "search";
+export type OverlayPage = "library" | "settings" | "search";
+export type Page = "chat" | OverlayPage;
 export type LibrarySection =
   | "characters"
   | "groups"
@@ -59,6 +60,13 @@ export type ChatRoute = "list" | "chat" | "context";
 export type LibraryRoute = "home" | LibrarySection;
 
 export const page = signal<Page>("chat");
+/** Focused asset editor opened from the current chat instead of the management directory. */
+export const contextAsset = signal<LibrarySection | null>(null);
+/** Focused settings page opened from the current chat (e.g. model setup) without the settings directory. */
+export const contextualSettings = signal<SettingsSection | null>(null);
+/** Requests the characters section to open directly on a character detail. */
+export const characterDeepLink = signal<{ id: number; avatar: string; target: "detail" } | null>(null);
+let characterDeepLinkSeq = 0;
 export const chatStack = createNavStack<ChatRoute>(
   isCompact() ? ["list"] : ["chat"],
 );
@@ -81,29 +89,39 @@ export function openChatPane() {
   chatStack.push("chat");
 }
 /**
- * Main tabs that have been mounted at least once. Separate booleans keep a
- * tab's subtree stable: visiting another tab does not re-run its conditional.
+ * Overlay surfaces stay mounted after their first visit so their stacks and
+ * local filters survive closing and reopening. Chat itself is always mounted.
  */
-export const mountedPages = {
-  chat: signal(page() === "chat"),
+export const mountedOverlays = {
   library: signal(page() === "library"),
   settings: signal(page() === "settings"),
   search: signal(page() === "search"),
 };
 export function showPage(next: Page) {
   batch(() => {
-    mountedPages[next].set(true);
+    if (next !== "chat") mountedOverlays[next].set(true);
     page.set(next);
   });
 }
-/** Unmount all cached tab subtrees except the current one (after full reset). */
-export function resetMountedPages() {
+function clearContextModes() {
+  contextAsset.set(null);
+  contextualSettings.set(null);
+}
+export function closeOverlay() {
+  clearContextModes();
+  showPage("chat");
+}
+export function openSearch() {
+  clearContextModes();
+  showPage("search");
+}
+/** Unmount cached overlay subtrees except the current one (after full data reset). */
+export function resetMountedOverlays() {
+  const current = page();
   batch(() => {
-    const current = page();
-    mountedPages.chat.set(current === "chat");
-    mountedPages.library.set(current === "library");
-    mountedPages.settings.set(current === "settings");
-    mountedPages.search.set(current === "search");
+    mountedOverlays.library.set(current === "library");
+    mountedOverlays.settings.set(current === "settings");
+    mountedOverlays.search.set(current === "search");
   });
 }
 export const libraryStack = createNavStack<LibraryRoute>(
@@ -114,12 +132,6 @@ export const librarySection = computed<LibrarySection>(() => {
   const top = routes[routes.length - 1];
   return top && top !== "home" ? top : "characters";
 });
-/** Compact library is inside a section page (hidden bottom tab bar). */
-export const libraryInSection = computed(() => {
-  if (!isCompact()) return false;
-  const routes = libraryStack.routes();
-  return routes[routes.length - 1] !== "home";
-});
 export function selectLibrarySection(section: LibrarySection) {
   libraryStack.setRoutes(isCompact() ? ["home", section] : [section]);
   if (section === "characters" && !characterDetail() && characters()[0]) {
@@ -127,11 +139,64 @@ export function selectLibrarySection(section: LibrarySection) {
   }
 }
 export function openLibrarySection(section: LibrarySection) {
+  clearContextModes();
   selectLibrarySection(section);
   showPage("library");
 }
+/** Open a single asset editor from the current chat, returning to chat/context on close. */
+export function openContextAsset(section: LibrarySection) {
+  clearContextModes();
+  contextAsset.set(section);
+  selectLibrarySection(section);
+  showPage("library");
+}
+/** Open the management sheet: category list on compact, last section on desktop. */
+export function openManage() {
+  clearContextModes();
+  if (isCompact()) {
+    libraryStack.setRoutes(["home"]);
+  } else {
+    const routes = libraryStack.routes();
+    if (routes[0] === "home" || routes.length === 0) {
+      libraryStack.setRoutes(["characters"]);
+    }
+    if (librarySection() === "characters" && !characterDetail() && characters()[0]) {
+      void showCharacterDetail(characters()[0]);
+    }
+  }
+  showPage("library");
+}
 export function showLibraryHome() {
+  if (contextAsset()) {
+    closeOverlay();
+    return;
+  }
   libraryStack.setRoutes(["home"]);
+}
+
+/** Open management on the character section, optionally deep-linked to a detail. */
+export function openCharacterDetail(
+  character?: CharacterItem | null,
+  options?: { contextual?: boolean },
+) {
+  const target = character ?? selected() ?? characters()[0] ?? null;
+  if (!target) {
+    if (options?.contextual) openContextAsset("characters");
+    else openLibrarySection("characters");
+    return;
+  }
+  clearContextModes();
+  contextAsset.set(options?.contextual ? "characters" : null);
+  characterDetail.set(target);
+  characterDeepLinkSeq += 1;
+  characterDeepLink.set({
+    id: characterDeepLinkSeq,
+    avatar: target.avatar,
+    target: "detail",
+  });
+  selectLibrarySection("characters");
+  showPage("library");
+  void showCharacterDetail(target);
 }
 
 export const settingsStack = createNavStack<SettingsSection>(["home"]);
@@ -142,6 +207,7 @@ export const settingsSection = computed<SettingsSection>(() => {
 });
 
 export function openSettings(section: SettingsSection) {
+  clearContextModes();
   const target = !isCompact() && section === "home" ? "model" : section;
   settingsStack.setRoutes(
     isCompact()
@@ -151,6 +217,12 @@ export function openSettings(section: SettingsSection) {
       : [target],
   );
   showPage("settings");
+}
+/** Open one settings editor from the current chat, with back returning to the conversation. */
+export function openContextSettings(section: SettingsSection) {
+  openSettings(section);
+  contextualSettings.set(section);
+  if (isCompact()) settingsStack.setRoutes([section]);
 }
 export const ready = signal(false);
 export const dataRoot = signal("");

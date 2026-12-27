@@ -2,6 +2,7 @@ import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } 
 import { Avatar, Button, createNavStack, Input, MenuItem, NavPage, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
+  characterDeepLink,
   characters,
   charactersError,
   config,
@@ -398,6 +399,17 @@ export function CharactersPage() {
   function showRoute(route: Route) {
     showListDetailRoute(stack, route, { primaryKind: "detail" });
   }
+
+  let handledDeepLink = -1;
+  effect(() => {
+    const request = characterDeepLink();
+    if (!request || page() !== "library") return;
+    if (request.id === handledDeepLink) return;
+    if (characterDetail()?.avatar !== request.avatar) return;
+    handledDeepLink = request.id;
+    showRoute({ kind: request.target });
+  });
+
   const name = signal("");
   const description = signal("");
   const personality = signal("");

@@ -1,10 +1,10 @@
-import { computed, host, keyboardFrame, platform, signal, windowSize } from "nsh";
+import { computed, host, keyboardFrame, platform, windowSize } from "nsh";
 import type { NavStackState } from "nsh/base";
 
 /**
  * 框架适配规则的唯一入口。
  *
- * 页面只消费这里的语义结果（isCompact / usesSplitView / appSidebar / dialog size 等），
+ * 页面只消费这里的语义结果（isCompact / usesSplitView / pageSpacing / dialog size 等），
  * 不再自己组合窗口宽度、平台 os、idiom 或测试宿主参数。
  */
 
@@ -31,9 +31,6 @@ export const isTerminalIdiom = platform.idiom === "terminal";
 /** Native surfaces are only used on real devices, never in the test host. */
 export const usesNativeSheet = computed(() => isIOS && !isTestHost());
 export const usesNativeMenu = computed(() => isNativeMobile && !isTestHost());
-export const usesNativeTabBar = computed(
-  () => isCompact() && isNativeMobile && !isTestHost(),
-);
 /** Compact real iOS pages expose their primary action through the system navigation bar. */
 export const usesNativeIOSHeader = computed(
   () => isCompact() && isIOS && !isTestHost(),
@@ -56,15 +53,6 @@ export const keyboardOpen = computed(() => keyboardHeight() > 0);
 export const chatInputKeyProps = platform.desktop
   ? { submitBehavior: "submit" as const, returnKeyType: "send" as const }
   : { submitBehavior: "newline" as const, returnKeyType: "default" as const };
-
-/** Desktop sidebar has exactly two states; compact uses bottom tabs instead. */
-export const sidebarCollapsed = signal(false);
-
-export const appSidebar = computed(() => {
-  if (isCompact()) return { expanded: false, width: 0 };
-  const expanded = !sidebarCollapsed();
-  return { expanded, width: expanded ? 232 : 64 };
-});
 
 /** Shared page frame spacing used by PageScaffold and page-level content. */
 export const pageSpacing = computed(() =>

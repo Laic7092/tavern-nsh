@@ -92,7 +92,7 @@ test("preset regex scripts render display text without mutating chat and apply p
     { timeout: 15000 },
   );
 
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await importPreset(app);
@@ -106,7 +106,7 @@ test("preset regex scripts render display text without mutating chat and apply p
     { timeout: 15000 },
   );
 
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("DOG says hi")),
     { timeout: 15000 },
@@ -127,12 +127,12 @@ test("preset regex scripts render display text without mutating chat and apply p
   expect(app.texts().some((text) => text.includes("DOG says hi"))).toBe(true);
 
   // Disabling the preset restores the raw stored chat text.
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-preset-use-default", { timeout: 15000 });
   await app.press("id:prompt-preset-use-default");
   await app.waitFor("text:已切换到内置默认分层", { timeout: 15000 });
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("CAT says hi")),
     { timeout: 15000 },
@@ -143,7 +143,7 @@ test("preset regex scripts render display text without mutating chat and apply p
 test("duplicating a preset preserves embedded regex scripts", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await importPreset(app);
@@ -157,7 +157,7 @@ test("duplicating a preset preserves embedded regex scripts", async () => {
     { timeout: 15000 },
   );
 
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
   await importRegexChat(app);
   await app.waitUntil(

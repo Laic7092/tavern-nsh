@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { openTestApp } from "./testUtils";
 
 async function openModelSettings(app: Awaited<ReturnType<typeof openTestApp>>) {
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });

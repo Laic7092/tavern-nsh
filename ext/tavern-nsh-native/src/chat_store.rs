@@ -30,6 +30,28 @@ fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
+/// Canonical human-readable timestamp used in chat file names (UTC).
+pub(crate) fn timestamp_name(millis: u64) -> String {
+    let total_seconds = millis / 1000;
+    let days = (total_seconds / 86_400) as i64;
+    let rem = total_seconds % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe as i64 + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!(
+        "{year:04}-{month:02}-{day:02}@{hour:02}h{minute:02}m{second:02}s"
+    )
+}
+
 pub(crate) async fn read_chat_lines(path: &std::path::Path) -> Result<Vec<String>, String> {
     let raw = tokio::fs::read_to_string(path)
         .await
@@ -347,14 +369,11 @@ pub async fn create_chat(
         "角色名称",
     )?;
     let character_dto = state.get_character(&character_name).await?;
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or(0);
+    let millis = now_millis();
     let file = unique_chat_name(
         state,
         &character_name,
-        &format!("{character_name} - {millis}"),
+        &format!("{character_name} - {}", timestamp_name(millis)),
     )
     .await?;
     let path = chat_file_path(&state.root, &character_name, &file)?;

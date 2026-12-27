@@ -986,7 +986,11 @@ pub async fn create_group_chat(
     let group = load_group(state, group_id).await?;
     let speaker = choose_speaker_for_chat(state, &group, "", group.active_speaker.as_deref()).await?;
     let millis = now_millis();
-    let base = format!("{} - {millis}", crate::storage::safe_stem(&group.name, "群聊"));
+    let base = format!(
+        "{} - {}",
+        crate::storage::safe_stem(&group.name, "群聊"),
+        crate::chat_store::timestamp_name(millis)
+    );
     let file = unique_chat_name(state, &group.id, &base).await?;
     let path = crate::chat_ops::chat_file_path(&state.root, &group.id, &file)?;
     let user_name = if user_name.trim().is_empty() {

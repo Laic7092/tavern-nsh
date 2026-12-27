@@ -4,7 +4,7 @@ import { openTestApp } from "./testUtils";
 test("provider templates and provider parameters save through settings", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -40,7 +40,7 @@ test("provider templates and provider parameters save through settings", async (
 test("provider settings validate errors and connection failures", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -89,7 +89,7 @@ test("provider settings validate errors and connection failures", async () => {
 test("provider catalog includes OpenCode Go and saves it", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -118,7 +118,7 @@ test("provider catalog includes OpenCode Go and saves it", async () => {
 test("custom request headers and extra body save through settings", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });

@@ -54,7 +54,7 @@ test("regex scripts can be created, previewed, toggled, persisted and deleted", 
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-regex");
   await app.waitFor("id:regex-new", { timeout: 15000 });
   await app.press("id:regex-new");
@@ -80,10 +80,8 @@ test("regex scripts can be created, previewed, toggled, persisted and deleted", 
   await app.waitFor("id:regex-script-regex-1", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("已保存正则脚本"))).toBe(true);
 
-  await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
-  await app.press("id:nav-library");
   await app.press("id:library-tab-regex");
   await app.waitFor("id:regex-script-regex-1", { timeout: 15000 });
   await app.press("id:regex-script-regex-1");
@@ -114,7 +112,7 @@ test("character book entries edit, sync to world book and export PNG", async () 
       data: new TextEncoder().encode(CHARACTER_WITH_BOOK),
     },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:characters-import");
@@ -172,7 +170,6 @@ test("character book entries edit, sync to world book and export PNG", async () 
   await app.back();
   await app.waitFor("id:character-detail", { timeout: 15000 });
 
-  await app.press("id:nav-library");
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-book-角色书测试世界", { timeout: 15000 });
   await app.press("id:world-book-角色书测试世界");
@@ -180,7 +177,6 @@ test("character book entries edit, sync to world book and export PNG", async () 
   expect(app.texts()).toContain("更新条目内容");
   expect(app.texts()).toContain("星图指向古老高塔。");
 
-  await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:character-more");

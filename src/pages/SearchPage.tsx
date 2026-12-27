@@ -1,5 +1,6 @@
 import { computed, List, Text, token, View } from "nsh";
 import { Button, createNavStack, Input, NavStack } from "nsh/base";
+import { closeOverlay } from "../store";
 import {
   openSearchResult,
   runGlobalSearch,
@@ -11,6 +12,7 @@ import {
   searchResults,
   type SearchKind,
 } from "../search";
+import { COMMAND_ENTRIES, runCommandEntry } from "../commands";
 import { pageSpacing, isCompact } from "../adaptation";
 import { PageFrame } from "../components/PageFrame";
 import { SectionTabs } from "../components/ui";
@@ -18,19 +20,30 @@ import { AppIcon } from "../icons";
 import { toastSignal } from "../toast";
 import { t } from "../i18n";
 
-const FILTERS: { id: "all" | SearchKind; label: string }[] = [
-  { id: "all", label: "全部" },
-  { id: "character", label: "角色" },
-  { id: "chat", label: "聊天" },
-  { id: "world", label: "世界书" },
-  { id: "quickreply", label: "快捷回复" },
+const QUICK_COMMAND_IDS = [
+  "action-character-detail",
+  "page-library-characters",
+  "page-library-worldinfo",
+  "page-library-prompts",
+  "page-library-persona",
+  "page-library-quickreplies",
+  "page-settings-model",
+  "page-settings-data",
 ];
 
-const KIND_LABELS: Record<SearchKind, string> = {
-  character: "角色",
-  chat: "聊天",
-  world: "世界书",
-  quickreply: "快捷回复",
+const FILTERS: { id: "all" | SearchKind; labelKey: string }[] = [
+  { id: "all", labelKey: "search.kindAll" },
+  { id: "character", labelKey: "search.kindCharacter" },
+  { id: "chat", labelKey: "search.kindChat" },
+  { id: "world", labelKey: "search.kindWorld" },
+  { id: "quickreply", labelKey: "search.kindQuickReply" },
+];
+
+const KIND_LABEL_KEYS: Record<SearchKind, string> = {
+  character: "search.kindCharacter",
+  chat: "search.kindChat",
+  world: "search.kindWorld",
+  quickreply: "search.kindQuickReply",
 };
 
 export function SearchPage() {
@@ -45,10 +58,82 @@ export function SearchPage() {
     return list.filter((result) => result.kind === filter);
   });
 
+  const matchingCommands = computed(() => {
+    const raw = searchQuery().trim().toLowerCase();
+    if (raw === "") {
+      return COMMAND_ENTRIES.filter(
+        (entry) =>
+          entry.id !== "action-search" &&
+          QUICK_COMMAND_IDS.includes(entry.id),
+      );
+    }
+    return COMMAND_ENTRIES.filter((entry) => {
+      if (entry.id === "action-search") return false;
+      const haystack = [
+        t(entry.labelKey),
+        t(entry.detailKey),
+        ...entry.keywords,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(raw);
+    });
+  });
+
+  function changeQuery(value: string) {
+    searchQuery.set(value);
+    if (searchRan()) searchRan.set(false);
+  }
+
+  function quickJumpBlock() {
+    if (searchRan() || matchingCommands().length === 0) return null;
+    return (
+      <View testID="search-commands" class="gap-2 pb-4 pt-1">
+        <Text class="px-1 text-xs font-medium text-muted-foreground">
+          {t("search.quickJump")}
+        </Text>
+        <View class="flex-row flex-wrap gap-2">
+          <Each of={matchingCommands()} key={(entry) => entry.id}>
+            {(entry) => (
+              <Button
+                testID={`search-command-${entry().id}`}
+                accessibilityLabel={t(entry().labelKey)}
+                onPress={() => runCommandEntry(entry().id)}
+                class="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 active:opacity-80"
+                style={{ width: isCompact() ? "100%" : "48%" }}
+              >
+                <AppIcon
+                  name={entry().icon}
+                  size={16}
+                  color={token("primary")}
+                />
+                <View class="flex-1 gap-0.5">
+                  <Text
+                    class="text-left text-xs font-medium text-card-foreground"
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {t(entry().labelKey)}
+                  </Text>
+                  <Text
+                    class="text-left text-[11px] text-muted-foreground"
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {t(entry().detailKey)}
+                  </Text>
+                </View>
+                <Text class="text-xs text-muted-foreground">›</Text>
+              </Button>
+            )}
+          </Each>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <NavStack testID="search-nav" class="flex-1" state={stack}>
       {() => (
-        <PageFrame testID="search-page" title={t("shell.search")}>
+        <PageFrame testID="search-page" title={t("shell.search")} onBack={closeOverlay} backTestID="search-back" rootBack>
           <View testID="search-panel" class="flex-1 flex-col bg-background">
             <View class="border-b border-border bg-card">
               <View
@@ -63,16 +148,24 @@ export function SearchPage() {
                   paddingBottom: spacing().sectionBottom,
                 }}
               >
+                <View class="gap-1">
+                  <Text class="text-sm font-semibold text-card-foreground">
+                    {t("shell.search")}
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">
+                    {t("search.subtitle")}
+                  </Text>
+                </View>
                 <View class="flex-row items-center gap-2">
                   <View class="flex-1">
                     <Input
                       testID="search-input"
-                      accessibilityLabel="搜索"
+                      accessibilityLabel={t("shell.search")}
                       value={searchQuery()}
-                      placeholder="搜索角色、对话、世界书…"
+                      placeholder={t("search.placeholder")}
                       returnKeyType="search"
                       autoFocus={!isCompact()}
-                      onChange={(event: { value: string }) => searchQuery.set(event.value)}
+                      onChange={(event: { value: string }) => changeQuery(event.value)}
                       onSubmit={() => void runGlobalSearch()}
                       class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
                     />
@@ -88,7 +181,7 @@ export function SearchPage() {
                       class="text-sm font-medium"
                       style={{ color: token("primary-foreground") }}
                     >
-                      {searchLoading() ? "搜索中…" : "搜索"}
+                      {searchLoading() ? t("search.running") : t("shell.search")}
                     </Text>
                   </Button>
                 </View>
@@ -99,7 +192,7 @@ export function SearchPage() {
                     accessibilityLabel="搜索类型"
                     items={FILTERS.map((filter) => ({
                       value: filter.id,
-                      label: filter.label,
+                      label: t(filter.labelKey),
                       testID: `search-filter-${filter.id}`,
                     }))}
                     value={searchKindFilter()}
@@ -107,7 +200,7 @@ export function SearchPage() {
                   />
                   {searchRan() ? (
                     <Text testID="search-count" class="px-1 text-xs text-muted-foreground">
-                      找到 {searchResults().length} 条结果
+                      {t("search.count", { count: searchResults().length })}
                     </Text>
                   ) : null}
                 </View>
@@ -133,26 +226,31 @@ export function SearchPage() {
                 contentClass="gap-2 py-3 pb-20"
                 header={
                   !searchRan() ? (
-                    <View class="items-center gap-2 py-16">
-                      <View class="h-12 w-12 items-center justify-center rounded-2xl bg-muted">
-                        <AppIcon
-                          name="search"
-                          size={22}
-                          color={token("muted-foreground")}
-                        />
-                      </View>
-                      <Text class="text-sm text-muted-foreground">
-                        搜索角色、对话、世界书和快捷回复
-                      </Text>
+                    <View class="gap-2">
+                      {quickJumpBlock()}
+                      {searchQuery().trim() === "" ? (
+                        <View class="items-center gap-2 py-10">
+                          <View class="h-12 w-12 items-center justify-center rounded-2xl bg-muted">
+                            <AppIcon
+                              name="search"
+                              size={22}
+                              color={token("muted-foreground")}
+                            />
+                          </View>
+                          <Text class="text-sm text-muted-foreground">
+                            {t("search.emptyHint")}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   ) : filteredResults().length === 0 ? (
                     <View
                       testID="search-empty"
                       class="items-center gap-1 rounded-2xl border border-border bg-card py-12"
                     >
-                      <Text class="text-sm text-muted-foreground">没有匹配的结果</Text>
+                      <Text class="text-sm text-muted-foreground">{t("search.noResults")}</Text>
                       <Text class="text-xs text-muted-foreground">
-                        换一个关键词或类型试试
+                        {t("search.noResultsHint")}
                       </Text>
                     </View>
                   ) : undefined
@@ -167,7 +265,7 @@ export function SearchPage() {
                       <View class="flex-1 gap-1">
                         <View class="flex-row items-center gap-2">
                           <Text class="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                            {KIND_LABELS[result().kind]}
+                            {t(KIND_LABEL_KEYS[result().kind])}
                           </Text>
                           <Text
                             class="flex-1 text-sm font-semibold text-card-foreground"

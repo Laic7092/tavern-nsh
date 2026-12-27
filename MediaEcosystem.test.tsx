@@ -56,7 +56,7 @@ test("message translation renders, persists, clears and fails gracefully", async
 test("media settings persist and image/TTS/STT actions fail gracefully without network", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-media");
   await app.waitFor("id:media-panel", { timeout: 15000 });
@@ -84,9 +84,6 @@ test("media settings persist and image/TTS/STT actions fail gracefully without n
     true,
   );
 
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-media");
   await app.waitFor("id:media-panel", { timeout: 15000 });
   expect(app.value("id:media-translation-language")).toBe("English");
   expect(app.value("id:image-base-url")).toBe("http://[::1");
@@ -99,7 +96,7 @@ test("media settings persist and image/TTS/STT actions fail gracefully without n
   expect(app.value("id:image-api-key")).toBe("");
   expect(app.texts().some((text) => text.includes("已保存"))).toBe(true);
 
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:message-more-0", { timeout: 15000 });
 
   await app.press("id:message-more-0");

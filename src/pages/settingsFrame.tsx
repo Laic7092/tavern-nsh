@@ -1,7 +1,12 @@
 import type { JSX } from "nsh";
 import { PageFrame } from "../components/PageFrame";
 import { isCompact } from "../adaptation";
-import { settingsStack, type SettingsSection } from "../store";
+import {
+  closeOverlay,
+  contextualSettings,
+  settingsStack,
+  type SettingsSection,
+} from "../store";
 import { type HeaderAction } from "../headerActions";
 import { t } from "../i18n";
 
@@ -26,10 +31,15 @@ export function SettingsFrame(props: {
       testID={isHome ? "settings-page" : `settings-page-${props.route}`}
       title={title}
       headerTestID="settings-header"
-      backTestID="settings-back"
       onBack={
-        isCompact() && !isHome ? () => settingsStack.pop() : undefined
+        isCompact()
+          ? contextualSettings() !== null || isHome
+            ? closeOverlay
+            : () => settingsStack.pop()
+          : undefined
       }
+      backTestID={isHome ? "settings-close" : "settings-back"}
+      rootBack={isCompact() && (isHome || contextualSettings() !== null)}
       hidesBottomBarWhenPushed={isCompact() && !isHome}
       primaryAction={props.primaryAction}
     >

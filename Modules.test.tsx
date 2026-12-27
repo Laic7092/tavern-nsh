@@ -5,7 +5,7 @@ test("quick replies can be created, edited, used and deleted", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
@@ -28,7 +28,7 @@ test("quick replies can be created, edited, used and deleted", async () => {
   await app.press("id:quick-reply-use-0");
   await app.waitFor("id:message-input", { timeout: 15000 });
   expect(app.value("id:message-input")).toBe("你好，旅人");
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-set-测试快捷集", { timeout: 15000 });
   await app.press("id:quick-reply-set-测试快捷集");
@@ -43,7 +43,7 @@ test("global search finds quick replies and opens them", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
@@ -53,6 +53,7 @@ test("global search finds quick replies and opens them", async () => {
   await app.type("id:quick-reply-label-0", "星标");
   await app.type("id:quick-reply-message-0", "星河流转的秘密藏在旧塔之下");
   await app.waitFor("id:quick-reply-set-星河检索集", { timeout: 15000 });
+  await app.press("id:overlay-close");
   await app.press("id:open-search");
   await app.waitFor("id:search-input", { timeout: 15000 });
   await app.type("id:search-input", "星河流转");
@@ -61,6 +62,7 @@ test("global search finds quick replies and opens them", async () => {
   expect(app.texts().some((text) => text.includes("星河流转的秘密"))).toBe(true);
   await app.press("id:search-open-0");
   await app.waitFor("id:quick-reply-set-星河检索集", { timeout: 15000 });
+  await app.press("id:overlay-close");
   await app.press("id:open-search");
   await app.waitFor("id:search-input", { timeout: 15000 });
   await app.clear("id:search-input");
@@ -76,7 +78,7 @@ test("backup export and import restores quick reply data", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
@@ -86,7 +88,8 @@ test("backup export and import restores quick reply data", async () => {
   await app.type("id:quick-reply-label-0", "保真");
   await app.type("id:quick-reply-message-0", "这份内容需要通过备份恢复");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
-  await app.press("id:nav-settings");
+  await app.press("id:overlay-close");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-data");
   await app.waitFor("id:backup-panel", { timeout: 15000 });
@@ -102,7 +105,8 @@ test("backup export and import restores quick reply data", async () => {
     parsed.files.some((file) => file.path.includes("QuickReplies/")),
   ).toBe(true);
   expect(parsed.files.some((file) => file.path.endsWith("secrets.json"))).toBe(false);
-  await app.press("id:nav-library");
+  await app.press("id:overlay-close");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
   await app.press("id:quick-reply-set-备份保真集");
@@ -111,7 +115,8 @@ test("backup export and import restores quick reply data", async () => {
   await app.waitUntil(() => !app.shows("id:quick-reply-set-备份保真集"), {
     timeout: 15000,
   });
-  await app.press("id:nav-settings");
+  await app.press("id:overlay-close");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-data");
   await app.waitFor("id:backup-panel", { timeout: 15000 });
@@ -127,7 +132,8 @@ test("backup export and import restores quick reply data", async () => {
   await pickDeviceFile(app);
   await app.waitFor("id:backup-import-summary", { timeout: 30000 });
   expect(app.texts().some((text) => text.includes("已导入备份"))).toBe(true);
-  await app.press("id:nav-library");
+  await app.press("id:overlay-close");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
   await app.press("id:quick-reply-set-备份保真集");

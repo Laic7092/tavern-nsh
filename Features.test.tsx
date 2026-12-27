@@ -62,7 +62,7 @@ test("chat message edit, rename and delete", async () => {
   await app.waitFor("id:chat-row-测试聊天.jsonl", { timeout: 15000 });
   await app.press("id:message-more-0");
   await app.press("id:delete-message-0");
-  await app.waitFor("text:还没有消息", { timeout: 15000 });
+  await app.waitFor("id:chat-welcome", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("测试聊天"))).toBe(true);
 });
 
@@ -73,7 +73,7 @@ test("world book entries can be edited, added, deleted and enabled", async () =>
   app.onPick(() => [
     { name: "FeatureLore.json", type: "application/json", data: new TextEncoder().encode(WORLD_JSON) },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
@@ -107,7 +107,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   app.onPick(() => [
     { name: "PreviewLore.json", type: "application/json", data: new TextEncoder().encode(WORLD_JSON) },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
@@ -130,7 +130,8 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   expect(app.value("id:persona-user-name")).toBe("旅人");
   expect(app.value("id:persona-content")).toBe("旅者人设");
 
-  await app.press("id:nav-settings");
+  await app.press("id:overlay-close");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -150,7 +151,8 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
 
-  await app.press("id:nav-library");
+  await app.press("id:overlay-close");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   expect(app.shows("id:prompt-persona")).toBe(false);
@@ -179,7 +181,7 @@ test("character import, edit, alternate greeting and create", async () => {
   app.onPick(() => [
     { name: "Imported.json", type: "application/json", data: new TextEncoder().encode(CHARACTER_JSON) },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:characters-import");
@@ -195,7 +197,7 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.waitFor("text:修改后的简介", { timeout: 15000 });
   await app.press("id:use-alternate-greeting-0");
   await app.waitFor("text:另一句开场白", { timeout: 15000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:characters-new", { timeout: 15000 });
   await app.press("id:characters-new");

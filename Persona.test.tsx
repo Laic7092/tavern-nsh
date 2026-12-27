@@ -5,7 +5,7 @@ test("persona library supports create, edit, activate, duplicate and delete", as
   const app = await openTestApp({ width: 1200, height: 900 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   await app.waitFor("id:persona-user-name", { timeout: 15000 });
@@ -73,7 +73,7 @@ test("persona library supports create, edit, activate, duplicate and delete", as
     { timeout: 15000 },
   );
 
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:chat-context", { timeout: 15000 });
   await app.press("id:chat-context");
   await app.waitFor("id:prompt-preview-button", { timeout: 15000 });
@@ -84,7 +84,7 @@ test("persona library supports create, edit, activate, duplicate and delete", as
     { timeout: 15000 },
   );
 
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   await app.waitUntil(

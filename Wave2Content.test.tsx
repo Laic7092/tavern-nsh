@@ -163,7 +163,7 @@ test("prompt modules configure author note, context template, instruct mode and 
   await importChat(app, "模块预览.json", FOUR_MESSAGE_CHAT);
   await app.waitFor("text:最近消息丁", { timeout: 15000 });
 
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   await app.press("id:toggle-prompt-modules");
@@ -207,8 +207,8 @@ test("prompt modules configure author note, context template, instruct mode and 
   expect(app.texts().some((text) => text.includes("旧消息甲"))).toBe(false);
   expect(app.texts().some((text) => text.includes("旧消息乙"))).toBe(false);
 
-  await app.press("id:nav-chat");
-  await app.press("id:nav-library");
+  await app.press("id:overlay-close");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-prompts");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   if (!app.shows("id:prompt-modules-panel")) {
@@ -319,7 +319,7 @@ test("slash commands, variables and quick-reply scripts execute", async () => {
     timeout: 15000,
   });
 
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
@@ -332,11 +332,10 @@ test("slash commands, variables and quick-reply scripts execute", async () => {
     "/setvar hero 旅人\n/pass 脚本变量={{getvar::hero}}",
   );
   await app.waitFor("id:quick-reply-set-脚本集", { timeout: 15000 });
-  await app.press("id:nav-chat");
-  await app.press("id:chat-context");
-  await app.waitFor("id:context-panel", { timeout: 15000 });
-  await app.waitFor("id:context-quick-reply-脚本集-1", { timeout: 15000 });
-  await app.press("id:context-quick-reply-脚本集-1");
+  await app.press("id:overlay-close");
+  await app.press("id:composer-quick-toggle");
+  await app.waitFor("id:composer-quick-reply-脚本集-1", { timeout: 15000 });
+  await app.press("id:composer-quick-reply-脚本集-1");
   await app.waitUntil(() => app.value("id:message-input") === "脚本变量=旅人", {
     timeout: 15000,
   });
@@ -353,7 +352,7 @@ test("world book export, alternate greetings editing and character favorites/fil
       data: new TextEncoder().encode(WORLD_JSON),
     },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");

@@ -23,7 +23,7 @@ const COMPANION_CARD = JSON.stringify({
 });
 
 async function configureModel(app: Awaited<ReturnType<typeof openTestApp>>) {
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
@@ -36,6 +36,8 @@ async function configureModel(app: Awaited<ReturnType<typeof openTestApp>>) {
   await app.type("id:settings-model", "demo-model");
   await app.press("id:save-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.press("id:overlay-close");
+  await app.waitFor("id:message-input", { timeout: 15000 });
 }
 
 test("groups can be created, edited, started and send messages", async () => {
@@ -50,16 +52,17 @@ test("groups can be created, edited, started and send messages", async () => {
       data: new TextEncoder().encode(COMPANION_CARD),
     },
   ]);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
   await pickDeviceFile(app);
   await app.waitFor("text:伙伴", { timeout: 15000 });
 
+  await app.press("id:overlay-close");
   await configureModel(app);
 
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-groups");
   await app.waitFor("id:groups-panel", { timeout: 15000 });
   await app.press("id:group-new");
@@ -109,7 +112,7 @@ test("groups can be created, edited, started and send messages", async () => {
     { timeout: 20000 },
   );
 
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-groups");
   await app.waitFor("role:button[更多群聊操作 测试群聊]", { timeout: 15000 });
   await app.press("role:button[更多群聊操作 测试群聊]");

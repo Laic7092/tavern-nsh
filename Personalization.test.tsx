@@ -25,7 +25,7 @@ const TIMESTAMP_CHAT = JSON.stringify({
 test("appearance preferences persist, apply and switch locale to English", async () => {
   const app = await openTestApp({ width: 1600, height: 900 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   await app.press("id:settings-entry-appearance");
   await app.waitFor("id:appearance-panel", { timeout: 15000 });
@@ -35,8 +35,7 @@ test("appearance preferences persist, apply and switch locale to English", async
     () =>
       app.texts().some((text) => text.includes("Interface language")) &&
       app.texts().includes("English") &&
-      app.texts().includes("My") &&
-      app.texts().includes("Library"),
+      app.texts().includes("Settings"),
     { timeout: 15000 },
   );
   expect(app.texts().some((text) => text.includes("Accent theme"))).toBe(true);
@@ -57,8 +56,7 @@ test("appearance preferences persist, apply and switch locale to English", async
   await app.press("id:appearance-avatar-size-lg");
   await app.wait(150);
 
-  // Returning to My keeps translated headings/entries and persisted controls.
-  await app.press("id:nav-settings");
+  // The settings sidebar keeps translated headings/entries and persisted controls.
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("Model & generation"))).toBe(
     true,
@@ -75,11 +73,11 @@ test("appearance preferences persist, apply and switch locale to English", async
     true,
   );
 
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
-  expect(app.texts()).toContain("Chat");
-  expect(app.texts()).toContain("Library");
-  expect(app.texts()).toContain("My");
+  expect(app.texts()).toContain("Search");
+  expect(app.texts()).toContain("Manage & assets");
+  expect(app.texts()).toContain("Settings");
   expect(app.texts()).toContain("Send");
   const sendStyle = app.viewStyle("id:send-button");
   expect(sendStyle?.backgroundColor).toBe("#0369a1ff");

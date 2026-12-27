@@ -4,6 +4,7 @@ import { Tavern } from "tavern-nsh-native";
 import {
   activateConnectionProfile,
   config,
+  contextualSettings,
   deleteConnectionProfile,
   listProviderModels,
   loadProviderCatalog,
@@ -204,39 +205,32 @@ const SETTINGS_CATEGORIES: {
     titleKey: "my.entry.data",
     detailKey: "my.entry.dataDetail",
   },
-  {
-    section: null,
-    testID: "settings-entry-sync",
-    icon: "cloud",
-    titleKey: "my.entry.sync",
-    detailKey: "my.entry.syncDetail",
-    badgeKey: "my.soon",
-    disabled: true,
-  },
 ];
 
 function SettingsProfileCard() {
+  const userName = computed(() => config().user_name?.trim() || "User");
   return (
     <View
       testID="settings-profile-card"
       class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
     >
-      <View class="h-11 w-11 items-center justify-center rounded-full bg-muted">
-        <AppIcon name="person" size={20} color={token("foreground")} />
+      <View class="h-11 w-11 items-center justify-center rounded-full bg-primary/10">
+        <Text class="text-base font-semibold text-primary">
+          {userName().slice(0, 1).toUpperCase()}
+        </Text>
       </View>
       <View class="flex-1 gap-0.5">
-        <Text class="text-sm font-semibold text-card-foreground">
-          {t("my.profile")}
+        <Text
+          testID="settings-profile-name"
+          class="text-sm font-semibold text-card-foreground"
+          style={{ numberOfLines: 1 }}
+        >
+          {userName()}
         </Text>
         <Text class="text-xs text-muted-foreground">
           {t("my.profileDetail")}
         </Text>
       </View>
-      <Badge tone="muted">
-        <Text class="text-[11px] text-muted-foreground">
-          {t("my.placeholder")}
-        </Text>
-      </Badge>
     </View>
   );
 }
@@ -279,11 +273,42 @@ function SettingsCategoryList(props: {
   );
 }
 
+function SettingsModelStatus() {
+  const ready = computed(
+    () => config().base_url !== "" && config().model !== "",
+  );
+  return (
+    <Button
+      testID="settings-model-status"
+      accessibilityLabel="模型配置"
+      onPress={() => openSettings("model")}
+      class="w-full flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 active:opacity-80"
+    >
+      <View class="h-9 w-9 items-center justify-center rounded-xl bg-muted">
+        <AppIcon name="settings" size={18} color={token("foreground")} />
+      </View>
+      <View class="flex-1 gap-0.5">
+        <Text class="text-sm font-medium text-card-foreground">
+          {ready() ? config().model : "还没有配置模型"}
+        </Text>
+        <Text class="text-xs text-muted-foreground">
+          {ready() ? "点击切换模型或调整连接" : "点击配置连接，配置完成后即可开始聊天"}
+        </Text>
+      </View>
+      <Text class="text-base text-muted-foreground">›</Text>
+    </Button>
+  );
+}
+
 export function MyPage() {
   return (
     <SettingsFrame route="home">
     <PageScaffold testID="settings-panel" maxWidth={720}>
+      <Text class="px-1 text-xs text-muted-foreground">
+        配置模型、外观、媒体、扩展与数据；聊天在后台保持打开。
+      </Text>
       <SettingsProfileCard />
+      <SettingsModelStatus />
       <SettingsCategoryList />
     </PageScaffold>
     </SettingsFrame>
@@ -1161,8 +1186,14 @@ export function SettingsPage() {
   let initialized = false;
   effect(() => {
     const compact = isCompact();
+    const contextual = contextualSettings() !== null;
     const routes = settingsStack.routes();
     const top = routes[routes.length - 1] ?? "home";
+    if (contextual) {
+      initialized = true;
+      previousCompact = compact;
+      return;
+    }
     if (compact && (!initialized || !previousCompact)) {
       if (routes[0] !== "home") {
         settingsStack.setRoutes(
@@ -1181,24 +1212,32 @@ export function SettingsPage() {
   function desktopLayout() {
     return (
       <View testID="settings-desktop" class="flex-1 flex-row bg-background">
-        <View
-          class="flex-col border-r border-border bg-card"
-          style={{ width: 264 }}
-        >
-          <Scroll class="flex-1">
-            <View testID="settings-panel" class="gap-3 p-3">
-              <Text class="px-1 text-sm font-semibold text-card-foreground">
-                {t("settings.home.title")}
-              </Text>
-              <SettingsProfileCard />
-              <SettingsCategoryList
-                selected={settingsSection()}
-                hideDetail
-                chevron={false}
-              />
-            </View>
-          </Scroll>
-        </View>
+        {contextualSettings() === null ? (
+          <View
+            class="flex-col border-r border-border bg-card"
+            style={{ width: 264 }}
+          >
+            <Scroll class="flex-1">
+              <View testID="settings-panel" class="gap-3 p-3">
+                <View class="gap-0.5 px-1">
+                  <Text class="text-sm font-semibold text-card-foreground">
+                    {t("settings.home.title")}
+                  </Text>
+                  <Text class="text-[11px] text-muted-foreground">
+                    模型、外观、媒体、扩展与数据备份
+                  </Text>
+                </View>
+                <SettingsProfileCard />
+                <SettingsModelStatus />
+                <SettingsCategoryList
+                  selected={settingsSection()}
+                  hideDetail
+                  chevron={false}
+                />
+              </View>
+            </Scroll>
+          </View>
+        ) : null}
         <View class="flex-1 bg-background">
           <NavStack
             testID="settings-nav"

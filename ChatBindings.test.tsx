@@ -40,6 +40,9 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   await app.waitFor("text:Seraphina", { timeout: 30000 });
 
   // Import two world books used as chat lore / extra world.
+  await app.press("id:open-manage");
+  await app.press("id:library-tab-worldinfo");
+  await app.waitFor("id:world-import", { timeout: 15000 });
   for (const [name, content] of [
     ["ChatLore.json", "聊天专属世界书内容"],
     ["ExtraLore.json", "额外世界书内容"],
@@ -51,9 +54,6 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
         data: worldBook(content),
       },
     ]);
-    await app.press("id:nav-library");
-    await app.press("id:library-tab-worldinfo");
-    await app.waitFor("id:world-import", { timeout: 15000 });
     await app.press("id:world-import");
     await pickDeviceFile(app);
     await app.waitFor(`id:world-book-${name.replace(/\.json$/i, "")}`, {
@@ -91,7 +91,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   });
 
   // Import two named chats to verify isolation between chats.
-  await app.press("id:nav-chat");
+  await app.press("id:overlay-close");
   await app.waitFor("id:import-chat", { timeout: 15000 });
   for (const [name, message] of [
     ["聊天A.json", "A聊天内容"],
@@ -177,7 +177,6 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   // Switch to chat B: none of chat A's overrides may leak.
   await app.press("id:chat-row-聊天B.jsonl");
   await app.waitFor("text:B聊天内容", { timeout: 15000 });
-  await app.press("id:chat-context");
   await app.waitFor("id:chat-bindings-panel", { timeout: 15000 });
   await app.press("id:prompt-preview-button");
   await app.waitFor("id:prompt-preview-panel", { timeout: 15000 });
@@ -201,7 +200,6 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   // Return to chat A: its bindings are still persisted.
   await app.press("id:chat-row-聊天A.jsonl");
   await app.waitFor("text:A聊天内容", { timeout: 15000 });
-  await app.press("id:chat-context");
   await app.waitFor("id:chat-bindings-panel", { timeout: 15000 });
   await app.press("id:prompt-preview-button");
   await app.waitFor("id:prompt-preview-panel", { timeout: 15000 });

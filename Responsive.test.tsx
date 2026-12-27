@@ -2,69 +2,79 @@ import { expect, test } from "nsh/test";
 import { openTestApp, pickDeviceFile } from "./testUtils";
 
 test("mobile layout switches panes and keeps navigation usable", async () => {
-  const app = await openTestApp( { width: 420, height: 780 });
-  await app.waitFor("id:character-switcher", { timeout: 30000 });
-  await app.press("id:character-switcher");
-  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
-  await app.press("role:option[Seraphina]");
+  const app = await openTestApp({ width: 420, height: 780 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
   await app.press("id:new-chat");
   await app.waitFor("id:message-input", { timeout: 15000 });
-  // Persistent chrome stays compact in a mobile conversation: no global
-  // topbar, short header/input, no quick-action row, and no tab bar on the
-  // pushed conversation page.
-  expect(app.shows("id:nav-search")).toBe(false);
   expect(app.shows("id:context-usage")).toBe(false);
   expect(app.shows("id:chat-quick-actions")).toBe(false);
-  expect(app.shows("id:nav-chat")).toBe(false);
+  expect(app.shows("id:app-sidebar")).toBe(false);
   const input = app.layout("id:message-input");
-  const headerAction = app.layout("id:chat-context");
+  const contextAction = app.layout("id:chat-context");
   expect(input?.height ?? 99).toBeLessThanOrEqual(40);
-  expect(headerAction).not.toBeNull();
-  // The action menu sits to the left of the input box.
+  expect(contextAction).not.toBeNull();
+  // The conversation header carries only the context entry; no global or chat-management actions.
+  expect(app.shows("id:open-search")).toBe(false);
+  expect(app.shows("id:open-settings")).toBe(false);
+  expect(app.shows("id:chat-more")).toBe(false);
   const actions = app.layout("id:chat-input-actions");
   expect(actions).not.toBeNull();
   expect(actions!.x).toBeLessThan(input!.x);
   await app.press("id:chat-input-actions");
   await app.waitFor("id:input-action-regenerate", { timeout: 5000 });
-  await app.waitFor("id:input-action-context", { timeout: 5000 });
-  await app.press("id:input-action-context");
+  expect(app.shows("id:input-action-context")).toBe(false);
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => !app.shows("id:input-action-regenerate"), {
+    timeout: 5000,
+  });
+  await app.press("id:chat-context");
   await app.waitFor("id:context-page", { timeout: 15000 });
   await app.back();
   await app.waitUntil(() => !app.shows("id:context-page"), {
     timeout: 15000,
   });
   await app.back();
-  await app.waitFor("id:character-switcher", { timeout: 15000 });
-  expect(app.shows("id:nav-search")).toBe(true);
-  expect(app.shows("id:nav-chat")).toBe(true);
-  await app.press("id:nav-library");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
+  expect(app.shows("id:open-search")).toBe(true);
+  expect(app.shows("id:open-manage")).toBe(true);
+
+  await app.press("id:open-manage");
   await app.waitFor("id:library-home", { timeout: 15000 });
   expect(app.layout("id:library-home-page")?.height ?? 0).toBeGreaterThan(650);
   expect(app.shows("id:characters-search")).toBe(false);
   await app.press("id:library-home-entry-characters");
   await app.waitFor("id:characters-search", { timeout: 15000 });
-  expect(app.shows("id:nav-library")).toBe(false);
+  expect(app.shows("id:library-home")).toBe(false);
   await app.press("id:character-list-row-Seraphina");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.back();
   await app.waitFor("id:characters-search", { timeout: 15000 });
   await app.press("id:library-back");
   await app.waitFor("id:library-home", { timeout: 15000 });
-  expect(app.shows("id:nav-library")).toBe(true);
+  expect(app.shows("id:library-close")).toBe(true);
+  await app.press("id:library-close");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
+  await app.press("id:open-manage");
+  await app.waitFor("id:library-home", { timeout: 15000 });
   await app.press("id:library-home-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:library-back");
   await app.waitFor("id:library-home", { timeout: 15000 });
-  await app.press("id:nav-settings");
+  await app.press("id:library-close");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
+
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   const panel = app.layout("id:settings-panel");
   expect(panel?.width ?? 0).toBeLessThanOrEqual(420);
   expect(app.shows("id:settings-profile-card")).toBe(true);
-  expect(app.shows("id:settings-entry-sync")).toBe(true);
+  expect(app.shows("id:settings-entry-sync")).toBe(false);
   await app.press("id:settings-entry-model");
   await app.waitFor("id:settings-base-url", { timeout: 15000 });
   await app.back();
   await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:settings-close");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
 });
 
 const LONG_CHAT = JSON.stringify({
@@ -80,7 +90,7 @@ const LONG_CHAT = JSON.stringify({
 
 test("mobile scroll-to-bottom floats over the message area without shifting input", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
-  await app.waitFor("id:character-switcher", { timeout: 30000 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
   app.onPick(() => [
     {
       name: "长聊天.json",
@@ -111,23 +121,18 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
     height: 780,
     safeArea: { top: 47, right: 0, bottom: 34, left: 0 },
   });
-  await app.waitFor("id:character-switcher", { timeout: 30000 });
-  const navBefore = app.layout("id:nav-chat");
-  expect(navBefore).not.toBeNull();
-  // Bottom navigation stays above the home indicator.
-  expect(navBefore!.y + navBefore!.height).toBeLessThanOrEqual(780 - 34);
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  expect(app.shows("id:compact-tabbar")).toBe(false);
+  expect(app.shows("id:app-sidebar")).toBe(false);
 
-  await app.press("id:character-switcher");
-  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
-  await app.press("role:option[Seraphina]");
   await app.press("id:new-chat");
   await app.waitFor("id:message-input", { timeout: 15000 });
-  const headerAction = app.layout("id:chat-context");
+  const contextAction = app.layout("id:chat-context");
   const input = app.layout("id:message-input");
-  expect(headerAction).not.toBeNull();
+  expect(contextAction).not.toBeNull();
   expect(input).not.toBeNull();
   // Native navigation header clears the status bar / notch; the input clears the home indicator.
-  expect(headerAction!.y).toBeGreaterThanOrEqual(47);
+  expect(contextAction!.y).toBeGreaterThanOrEqual(47);
   expect(input!.y + input!.height).toBeLessThanOrEqual(780 - 34);
 
   // On iOS the return key inserts a newline; sending uses the button.
@@ -148,37 +153,31 @@ test("iOS safe area, keyboard and sheet dialogs stay clear of system chrome", as
     timeout: 15000,
   });
 
-  // The conversation is a pushed page, so the bottom tabs are already gone;
-  // the software keyboard still lifts the input above it.
+  // The software keyboard lifts the input above it.
   await app.setKeyboardHeight(300);
   await app.waitUntil(() => {
     const current = app.layout("id:message-input");
     return !!current && current.y + current.height <= 780 - 300;
   }, { timeout: 5000 });
-  expect(app.shows("id:nav-chat")).toBe(false);
   expect(app.layout("id:chat-context")?.y ?? 0).toBeGreaterThanOrEqual(47);
   await app.setKeyboardHeight(0);
   await app.waitUntil(() => {
     const current = app.layout("id:message-input");
     return !!current && current.y + current.height <= 780 - 34;
   }, { timeout: 5000 });
-  expect(app.shows("id:nav-chat")).toBe(false);
 
-  // Library also uses a native NavPage header and system safe area.
+  // Management also uses a page header and system safe area.
   await app.back();
-  await app.waitFor("id:character-switcher", { timeout: 15000 });
-  await app.press("id:nav-library");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
+  await app.press("id:open-manage");
   await app.waitFor("id:library-home", { timeout: 15000 });
   expect(app.layout("id:library-home")?.y ?? 0).toBeGreaterThanOrEqual(47);
-  expect(app.layout("id:nav-search")?.y ?? 0).toBeGreaterThanOrEqual(47);
+  expect(app.layout("id:library-close")?.y ?? 0).toBeGreaterThanOrEqual(47);
 });
 
 test("native iOS navigation stack goes back from a chat to the list", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
-  await app.waitFor("id:character-switcher", { timeout: 30000 });
-  await app.press("id:character-switcher");
-  await app.waitFor("role:option[Seraphina]", { timeout: 15000 });
-  await app.press("role:option[Seraphina]");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
   await app.press("id:new-chat");
   await app.waitFor("id:chat-page", { timeout: 15000 });
   await app.waitFor("id:message-input", { timeout: 15000 });
@@ -186,15 +185,15 @@ test("native iOS navigation stack goes back from a chat to the list", async () =
   expect(app.shows("id:chat-back-edge")).toBe(false);
   await app.back();
   await app.waitFor("id:chat-list-page", { timeout: 15000 });
-  await app.waitFor("id:character-switcher", { timeout: 15000 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
   expect(app.shows("id:message-input")).toBe(false);
-  expect(app.shows("id:nav-chat")).toBe(true);
+  expect(app.shows("id:open-manage")).toBe(true);
 });
 
 test("mobile secondary pages use framework stacks and native back", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
-  await app.waitFor("id:character-switcher", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.press("id:open-manage");
   await app.waitFor("id:library-home", { timeout: 15000 });
   await app.press("id:library-home-entry-characters");
   await app.waitFor("id:characters-search", { timeout: 15000 });
@@ -237,8 +236,8 @@ test("mobile secondary pages use framework stacks and native back", async () => 
 
 test("mobile library keeps section state when returning home and switching sections", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
-  await app.waitFor("id:nav-library", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.press("id:open-manage");
   await app.waitFor("id:library-home", { timeout: 15000 });
   await app.press("id:library-home-entry-characters");
   await app.waitFor("id:characters-search", { timeout: 15000 });
@@ -259,10 +258,63 @@ test("mobile library keeps section state when returning home and switching secti
   expect(app.value("id:characters-search")).toBe("Seraphina");
 });
 
+test("sidebar merges character navigation with sessions", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.waitFor("id:character-sessions-Seraphina", { timeout: 15000 });
+  await app.waitFor("id:chat-row-default_Seraphina - 2026-12-26@03h59m32s.jsonl", {
+    timeout: 15000,
+  });
+  expect(app.shows("id:character-switcher")).toBe(false);
+  expect(app.shows("id:new-chat")).toBe(true);
+  await app.press("id:open-search");
+  await app.waitFor("id:search-page", { timeout: 15000 });
+  await app.press("id:overlay-close");
+  await app.waitFor("id:chat-sidebar", { timeout: 15000 });
+});
+
+test("context inspector opens contextual asset editors and character detail", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.press("id:chat-context");
+  await app.waitFor("id:context-assets-panel", { timeout: 15000 });
+  await app.press("id:context-open-worldinfo");
+  await app.waitFor("id:world-import", { timeout: 15000 });
+  expect(app.shows("id:library-sidebar")).toBe(false);
+  expect(app.shows("id:open-manage")).toBe(false);
+  expect(app.texts()).toContain("返回本次对话");
+  expect(app.layout("id:overlay-panel")?.width ?? 9999).toBeLessThanOrEqual(980);
+  await app.press("id:overlay-close");
+  await app.waitFor("id:chat-sidebar", { timeout: 15000 });
+  expect(app.shows("id:open-manage")).toBe(true);
+  await app.waitFor("id:context-edit-character", { timeout: 15000 });
+  await app.press("id:context-edit-character");
+  await app.waitFor("id:character-detail", { timeout: 15000 });
+  await app.waitFor("id:character-detail-name", { timeout: 15000 });
+  expect(app.texts()).toContain("Seraphina");
+  expect(app.shows("id:library-sidebar")).toBe(false);
+});
+
+test("contextual model settings opened from chat hide the settings directory", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.press("id:chat-context");
+  await app.waitFor("id:context-assets-panel", { timeout: 15000 });
+  await app.press("id:context-open-settings");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
+  expect(app.shows("id:settings-panel")).toBe(false);
+  expect(app.shows("id:open-manage")).toBe(false);
+  expect(app.texts()).toContain("返回本次对话");
+  expect(app.layout("id:overlay-panel")?.width ?? 9999).toBeLessThanOrEqual(980);
+  await app.press("id:overlay-close");
+  await app.waitFor("id:context-assets-panel", { timeout: 15000 });
+  expect(app.shows("id:chat-sidebar")).toBe(true);
+});
+
 test("desktop settings shows the category sidebar and content side by side", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-settings");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   expect(app.shows("id:settings-panel")).toBe(true);
   expect(app.shows("id:settings-back")).toBe(false);
@@ -276,37 +328,35 @@ test("desktop settings shows the category sidebar and content side by side", asy
   expect(app.shows("id:settings-panel")).toBe(true);
 });
 
-test("desktop sidebar collapses to an icon column and expands again", async () => {
+test("desktop keeps chat as the root and opens management and settings above it", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  const expanded = app.layout("id:app-sidebar");
-  expect(expanded).not.toBeNull();
-  expect(expanded!.width).toBeGreaterThan(150);
-  await app.press("id:sidebar-toggle");
-  await app.waitUntil(
-    () => (app.layout("id:app-sidebar")?.width ?? 999) < 100,
-    { timeout: 5000 },
-  );
-  expect(app.shows("id:nav-chat")).toBe(true);
+  expect(app.shows("id:app-sidebar")).toBe(false);
   expect(app.shows("id:open-search")).toBe(true);
-  expect(app.shows("id:open-command-palette")).toBe(true);
-  expect(app.shows("id:sidebar-model-status")).toBe(true);
-  await app.press("id:nav-library");
-  await app.waitFor("id:characters-search", { timeout: 15000 });
-  await app.press("id:sidebar-toggle");
-  await app.waitUntil(
-    () => (app.layout("id:app-sidebar")?.width ?? 0) > 150,
-    { timeout: 5000 },
-  );
+  expect(app.shows("id:open-manage")).toBe(true);
+  expect(app.shows("id:open-settings")).toBe(true);
+
+  await app.type("id:chat-search", "缓存");
+  await app.press("id:open-manage");
+  await app.waitFor("id:library-sidebar", { timeout: 15000 });
+  expect(app.shows("id:characters-search")).toBe(true);
+  await app.press("id:library-tab-worldinfo");
+  await app.waitFor("id:world-import", { timeout: 15000 });
+  await app.press("id:overlay-close");
+  await app.press("id:open-settings");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
+  await app.press("id:overlay-close");
+  await app.waitFor("id:chat-search", { timeout: 15000 });
+  expect(app.value("id:chat-search")).toBe("缓存");
+  expect(app.shows("id:library-sidebar")).toBe(false);
 });
 
 test("narrow search chat result opens the conversation", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
   await app.waitFor("id:chat-list", { timeout: 30000 });
-  await app.press("id:nav-search");
+  await app.press("id:open-search");
   await app.waitFor("id:search-page", { timeout: 10000 });
   expect(app.shows("id:search-palette")).toBe(false);
-  expect(app.shows("id:nav-search")).toBe(true);
   await app.waitFor("id:search-input", { timeout: 10000 });
   await app.type("id:search-input", "forest");
   await app.press("id:search-button");
@@ -316,7 +366,7 @@ test("narrow search chat result opens the conversation", async () => {
   await app.press("id:search-open-0");
   await app.waitFor("id:message-input", { timeout: 15000 });
   expect(app.shows("id:chat-page")).toBe(true);
-  expect(app.shows("id:nav-search")).toBe(false);
+  expect(app.shows("id:search-page")).toBe(false);
 });
 
 test("viewport resizing keeps compact and wide navigation coherent", async () => {
@@ -330,33 +380,31 @@ test("viewport resizing keeps compact and wide navigation coherent", async () =>
   await app.setViewport(420, 780);
   await app.waitFor("id:chat-page", { timeout: 15000 });
   expect(app.shows("id:chat-list")).toBe(false);
-  expect(app.shows("id:nav-chat")).toBe(false);
   await app.back();
   await app.waitFor("id:chat-list", { timeout: 15000 });
-  expect(app.shows("id:nav-chat")).toBe(true);
+  expect(app.shows("id:open-manage")).toBe(true);
 
-  // Wide library detail -> narrow stays on detail with valid back.
+  // Wide management detail -> narrow stays on detail with valid back.
   await app.setViewport(1200, 800);
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.setViewport(420, 780);
-  await app.waitUntil(
-    () => app.shows("id:character-detail") && !app.shows("id:nav-library"),
-    { timeout: 5000 },
-  );
+  await app.waitUntil(() => app.shows("id:character-detail"), {
+    timeout: 5000,
+  });
   await app.back();
   await app.waitFor("id:characters-search", { timeout: 15000 });
-  expect(app.shows("id:nav-library")).toBe(false);
   await app.press("id:library-back");
   await app.waitFor("id:library-home", { timeout: 15000 });
-  expect(app.shows("id:nav-library")).toBe(true);
+  expect(app.shows("id:library-home")).toBe(true);
 
   // Compact library home -> wide shows the selected detail again.
   await app.setViewport(1200, 800);
   await app.waitFor("id:character-detail", { timeout: 15000 });
 
   // Wide settings -> narrow keeps the page; back returns to the category list.
-  await app.press("id:nav-settings");
+  await app.press("id:overlay-close");
+  await app.press("id:open-settings");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.setViewport(420, 780);
   await app.waitUntil(
@@ -366,4 +414,44 @@ test("viewport resizing keeps compact and wide navigation coherent", async () =>
   await app.back();
   await app.waitFor("id:settings-panel", { timeout: 15000 });
   expect(app.shows("id:settings-profile-card")).toBe(true);
+});
+
+test("desktop chat sidebar collapses and restores", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("id:chat-sidebar", { timeout: 30000 });
+  expect(app.shows("id:toggle-sidebar")).toBe(true);
+  await app.press("id:toggle-sidebar");
+  await app.waitUntil(() => !app.shows("id:chat-sidebar"), {
+    timeout: 5000,
+  });
+  expect(app.shows("id:message-input")).toBe(true);
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("id:chat-sidebar", { timeout: 5000 });
+});
+
+test("search overlay combines content search with quick jumps", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.press("id:open-search");
+  await app.waitFor("id:search-commands", { timeout: 15000 });
+  await app.press("id:search-command-page-library-worldinfo");
+  await app.waitFor("id:world-import", { timeout: 15000 });
+  expect(app.shows("id:search-page")).toBe(false);
+});
+
+test("compact contextual asset editors return to the conversation context", async () => {
+  const app = await openTestApp({ width: 420, height: 780 });
+  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
+  await app.press("id:new-chat");
+  await app.waitFor("id:message-input", { timeout: 15000 });
+  await app.press("id:chat-context");
+  await app.waitFor("id:context-assets-panel", { timeout: 15000 });
+  await app.press("id:context-open-worldinfo");
+  await app.waitFor("id:world-import", { timeout: 15000 });
+  await app.press("id:library-back");
+  await app.waitFor("id:context-assets-panel", { timeout: 15000 });
+  await app.press("id:context-open-settings");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
+  await app.press("id:settings-back");
+  await app.waitFor("id:context-assets-panel", { timeout: 15000 });
 });

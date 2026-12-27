@@ -5,7 +5,7 @@ test("character detail groups advanced fields and guards delete", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   app.onDialog(() => "取消");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
 
@@ -38,7 +38,7 @@ const PNG_AVATAR_BYTES = (() => {
 test("character edit page uploads and saves a new avatar", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:nav-library");
+  await app.press("id:open-manage");
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:edit-character");

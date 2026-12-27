@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { effect, View } from "nsh";
+import { computed, effect, View } from "nsh";
 import type { NavStackState } from "nsh/base";
 import { createNavStack, NavPage, NavStack, SplitView } from "nsh/base";
 import {
@@ -32,8 +32,13 @@ export function ListDetailLayout<R>(props: {
   sidebarPage?: (content: JSX.Element) => JSX.Element;
   /** Custom inline layout; receives the framed list pane. */
   inline?: (parts: { list: JSX.Element }) => JSX.Element;
+  /** Let the detail surface reclaim the sidebar width on larger layouts. */
+  sidebarHidden?: () => boolean;
+  /** Native split-view sidebar visibility changes (e.g. system sidebar toggle). */
+  onSidebarVisibilityChange?: (visible: boolean) => void;
 }) {
   const sidebarStack = createNavStack(["list"]);
+  const sidebarVisible = computed(() => !(props.sidebarHidden?.() ?? false));
   let previousCompact = isCompact();
   effect(() => {
     const compact = isCompact();
@@ -90,6 +95,12 @@ export function ListDetailLayout<R>(props: {
       <SplitView
         testID={`${props.testID}-split`}
         class="flex-1"
+        columnVisibility={sidebarVisible() ? "all" : "detailOnly"}
+        onColumnVisibilityChange={(event) => {
+          props.onSidebarVisibilityChange?.(
+            event.columnVisibility !== "detailOnly",
+          );
+        }}
         sidebarWidth={sidebar.splitWidth}
         sidebar={
           <NavStack
@@ -130,31 +141,51 @@ export function ListDetailLayout<R>(props: {
   }
 
   function inlineLayout() {
-    const framedList = frameList("inline");
-    if (props.inline) return props.inline({ list: framedList });
     return (
       <View class="flex-1 flex-row">
-        {framedList}
-        <View class="flex-1 bg-background">
-          <NavStack
-            testID={`${props.testID}-detail-stack`}
-            class="flex-1"
-            state={props.stack}
-          >
-            {(route) => props.detailPage(route, props.detail(route))}
-          </NavStack>
-        </View>
+        <If when={sidebarVisible()}>
+          {() =>
+            props.inline ? (
+              props.inline({ list: frameList("inline") })
+            ) : (
+              <>
+                {frameList("inline")}
+                <View class="flex-1 bg-background">
+                  <NavStack
+                    testID={`${props.testID}-detail-stack`}
+                    class="flex-1"
+                    state={props.stack}
+                  >
+                    {(route) => props.detailPage(route, props.detail(route))}
+                  </NavStack>
+                </View>
+              </>
+            )
+          }
+        </If>
+        <If when={!sidebarVisible()}>
+          {() => (
+            <View class="flex-1 bg-background">
+              <NavStack
+                testID={`${props.testID}-detail-stack`}
+                class="flex-1"
+                state={props.stack}
+              >
+                {(route) => props.detailPage(route, props.detail(route))}
+              </NavStack>
+            </View>
+          )}
+        </If>
       </View>
     );
   }
 
   return (
-    <>
-      {usesSplitView()
-        ? splitLayout()
-        : isCompact()
-          ? compactLayout()
-          : inlineLayout()}
-    </>
+    <If
+      when={usesSplitView()}
+      else={isCompact() ? compactLayout() : inlineLayout()}
+    >
+      {() => splitLayout()}
+    </If>
   );
 }
