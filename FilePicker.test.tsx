@@ -109,7 +109,7 @@ test("link import validates the URL and reports the error in the dialog", async 
   });
 });
 
-test("link import works from the normal app and shows network failures", async () => {
+test("import always opens the in-app sheet with local file and network link choices", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:nav-library");
@@ -117,13 +117,23 @@ test("link import works from the normal app and shows network failures", async (
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
+  await app.waitFor("id:file-picker-source-device", { timeout: 15000 });
+  await app.waitFor("id:file-picker-source-url", { timeout: 15000 });
+  // The dialog opens on local file; it does not launch the OS picker by itself.
+  await app.waitFor("id:file-picker-device", { timeout: 15000 });
+  expect(app.shows("id:file-picker-url")).toBe(false);
+  const activeBg = app.viewStyle("id:file-picker-source-device")?.backgroundColor;
+  expect(activeBg).toBeTruthy();
   await app.press("id:file-picker-source-url");
   await app.waitFor("id:file-picker-url", { timeout: 15000 });
-  await app.type("id:file-picker-url", "http://127.0.0.1:99999/card.png");
-  await app.press("id:file-picker-url-confirm");
-  await app.waitFor("id:file-picker-url-error", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("下载失败"))).toBe(true);
-  expect(app.shows("id:file-picker-dialog")).toBe(true);
+  expect(app.accessibility("id:file-picker-source-url")?.selected).toBe(true);
+  expect(app.accessibility("id:file-picker-source-device")?.selected).toBe(false);
+  expect(app.viewStyle("id:file-picker-source-url")?.backgroundColor).toBe(activeBg);
+  expect(app.viewStyle("id:file-picker-source-device")?.backgroundColor).not.toBe(activeBg);
+  await app.press("id:file-picker-source-device");
+  await app.waitFor("id:file-picker-device", { timeout: 15000 });
+  expect(app.accessibility("id:file-picker-source-device")?.selected).toBe(true);
+  expect(app.viewStyle("id:file-picker-source-device")?.backgroundColor).toBe(activeBg);
   await app.press("id:file-picker-cancel");
   await app.waitUntil(() => !app.shows("id:file-picker-dialog"), {
     timeout: 15000,

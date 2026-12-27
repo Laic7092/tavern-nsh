@@ -1,8 +1,9 @@
-import { batch, Clipboard, host, signal } from "nsh";
+import { batch, Clipboard, computed, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickImport, type PickedLocalFile } from "./filePicker";
 import { fileFilter, fileStem } from "./fileFormats";
+import { isCompact } from "./adaptation";
 import { invalidateAvatarCache } from "./avatarCache";
 import { createAttachmentFromBytes } from "./attachments";
 import { loadMediaSettings } from "./media";
@@ -44,7 +45,7 @@ import type {
   WorldInfoSettings,
 } from "./types";
 
-export type Page = "chat" | "library" | "settings";
+export type Page = "chat" | "library" | "settings" | "search";
 export type LibrarySection =
   | "characters"
   | "groups"
@@ -54,8 +55,31 @@ export type LibrarySection =
   | "quickreplies"
   | "regex";
 export type SettingsSection = "home" | "model" | "data" | "appearance" | "media" | "extensions";
+export type ChatRoute = "list" | "chat" | "context";
+export type LibraryRoute = "home" | LibrarySection;
 
 export const page = signal<Page>("chat");
+export const chatStack = createNavStack<ChatRoute>(
+  isCompact() ? ["list"] : ["chat"],
+);
+/** Whether a conversation or its context page is open above the compact chat list. */
+export const chatPaneOpen = computed(() => {
+  const routes = chatStack.routes();
+  const top = routes[routes.length - 1];
+  return top === "chat" || top === "context";
+});
+/** Show the conversation on compact hosts; desktop always shows it beside the list. */
+export function openChatPane() {
+  if (!isCompact()) return;
+  const routes = chatStack.routes();
+  const top = routes[routes.length - 1];
+  if (top === "chat") return;
+  if (top === "context") {
+    chatStack.pop();
+    return;
+  }
+  chatStack.push("chat");
+}
 /**
  * Main tabs that have been mounted at least once. Separate booleans keep a
  * tab's subtree stable: visiting another tab does not re-run its conditional.
@@ -64,6 +88,7 @@ export const mountedPages = {
   chat: signal(page() === "chat"),
   library: signal(page() === "library"),
   settings: signal(page() === "settings"),
+  search: signal(page() === "search"),
 };
 export function showPage(next: Page) {
   batch(() => {
@@ -78,16 +103,52 @@ export function resetMountedPages() {
     mountedPages.chat.set(current === "chat");
     mountedPages.library.set(current === "library");
     mountedPages.settings.set(current === "settings");
+    mountedPages.search.set(current === "search");
   });
 }
-export const librarySection = signal<LibrarySection>("characters");
-export const settingsSection = signal<SettingsSection>("home");
+export const libraryStack = createNavStack<LibraryRoute>(
+  isCompact() ? ["home"] : ["characters"],
+);
+export const librarySection = computed<LibrarySection>(() => {
+  const routes = libraryStack.routes();
+  const top = routes[routes.length - 1];
+  return top && top !== "home" ? top : "characters";
+});
+/** Compact library is inside a section page (hidden bottom tab bar). */
+export const libraryInSection = computed(() => {
+  if (!isCompact()) return false;
+  const routes = libraryStack.routes();
+  return routes[routes.length - 1] !== "home";
+});
+export function selectLibrarySection(section: LibrarySection) {
+  libraryStack.setRoutes(isCompact() ? ["home", section] : [section]);
+  if (section === "characters" && !characterDetail() && characters()[0]) {
+    void showCharacterDetail(characters()[0]);
+  }
+}
+export function openLibrarySection(section: LibrarySection) {
+  selectLibrarySection(section);
+  showPage("library");
+}
+export function showLibraryHome() {
+  libraryStack.setRoutes(["home"]);
+}
+
 export const settingsStack = createNavStack<SettingsSection>(["home"]);
+export const settingsSection = computed<SettingsSection>(() => {
+  const routes = settingsStack.routes();
+  const top = routes[routes.length - 1] ?? "home";
+  return isCompact() ? top : top === "home" ? "model" : top;
+});
 
 export function openSettings(section: SettingsSection) {
-  settingsSection.set(section);
+  const target = !isCompact() && section === "home" ? "model" : section;
   settingsStack.setRoutes(
-    section === "home" ? ["home"] : ["home", section],
+    isCompact()
+      ? target === "home"
+        ? ["home"]
+        : ["home", target]
+      : [target],
   );
   showPage("settings");
 }
@@ -317,6 +378,7 @@ export async function deleteGroup(groupId: string) {
 
 export async function startGroupChat(group: GroupInfo) {
   const target = groupVirtualCharacter(group);
+  openChatPane();
   showPage("chat");
   try {
     chatError.set("");
@@ -489,17 +551,24 @@ export async function deleteChat(
     } else {
       await Tavern.deleteChatWithMode(characterId(character), file, mode);
     }
-    deletedMessage.set(null);
-    contextStats.set(null);
-    currentChat.set(null);
-    streamingText.set("");
-    const list = await refreshChatList(character);
-    if (list.length === 0) {
-      await createNewChat(character);
-      return;
+    const isCurrent =
+      selected()?.avatar === character.avatar &&
+      currentChat()?.file_name === file;
+    if (isCurrent) {
+      deletedMessage.set(null);
+      contextStats.set(null);
+      currentChat.set(null);
+      streamingText.set("");
     }
-    const next = chats()[0];
-    if (next) await reloadChat(character, next.file_name);
+    const list = await refreshChatList(character);
+    if (isCurrent) {
+      if (list.length === 0) {
+        await createNewChat(character);
+        return;
+      }
+      const next = list[0];
+      if (next) await reloadChat(character, next.file_name);
+    }
     notice.set(
       mode === "tree"
         ? "已删除分支树"
@@ -1122,6 +1191,7 @@ export async function deleteCharacter(character: CharacterItem) {
 }
 
 export async function startChatWith(character: CharacterItem) {
+  openChatPane();
   showPage("chat");
   if (selected()?.avatar !== character.avatar) {
     await selectCharacter(character);
@@ -1132,6 +1202,7 @@ export async function startChatWithGreeting(
   character: CharacterItem,
   greeting: string,
 ) {
+  openChatPane();
   showPage("chat");
   if (selected()?.avatar !== character.avatar) {
     await selectCharacter(character);

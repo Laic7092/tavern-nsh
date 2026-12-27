@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 function base64Bytes(encoded: string): Uint8Array {
   const binary = atob(encoded);
@@ -38,6 +38,7 @@ test("character expression sprite maps, persists, renders in chat and falls back
     { name: "smile.png", type: "image/png", data: PNG_BYTES },
   ]);
   await app.press("id:sprite-add");
+  await pickDeviceFile(app);
   await app.waitFor("id:sprite-row-happy", { timeout: 15000 });
   await app.waitFor("id:sprite-preview-happy", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("已保存表情立绘"))).toBe(
@@ -63,6 +64,7 @@ test("character expression sprite maps, persists, renders in chat and falls back
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:message-sprite-1", { timeout: 15000 });
   await app.waitFor("id:message-avatar-3", { timeout: 15000 });
   expect(app.shows("id:message-sprite-3")).toBe(false);

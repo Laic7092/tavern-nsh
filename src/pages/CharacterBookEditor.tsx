@@ -437,7 +437,7 @@ export function CharacterBookEditor() {
                 editingId() === "" ? (
                   <View testID="book-empty">
                     <EmptyState
-                      glyph="📖"
+                      icon="book"
                       title={
                         (bookDraft()?.entries.length ?? 0) === 0
                           ? "角色世界书还没有条目"
@@ -508,7 +508,7 @@ export function CharacterBookEditor() {
             </View>
           ) : (
             <EmptyState
-              glyph="📖"
+              icon="book"
               title="还没有读取到世界书"
               class="py-12"
             />

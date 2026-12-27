@@ -1,9 +1,7 @@
 import { View } from "nsh";
 import {
-  characterDetail,
-  characters,
   librarySection,
-  showCharacterDetail,
+  selectLibrarySection,
   type LibrarySection,
 } from "../store";
 import { pageSpacing } from "../adaptation";
@@ -22,12 +20,6 @@ const SECTIONS: { value: LibrarySection; labelKey: string }[] = [
 
 export function LibraryTabs() {
   const spacing = pageSpacing;
-  function selectSection(section: LibrarySection) {
-    librarySection.set(section);
-    if (section === "characters" && !characterDetail() && characters()[0]) {
-      void showCharacterDetail(characters()[0]);
-    }
-  }
   return (
     <View class="border-b border-border bg-card">
       <View
@@ -50,7 +42,7 @@ export function LibraryTabs() {
             testID: `library-tab-${item.value}`,
           }))}
           value={librarySection()}
-          onChange={(section) => selectSection(section)}
+          onChange={(section) => selectLibrarySection(section)}
         />
       </View>
     </View>

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const CHECKPOINT_CHAT = JSON.stringify({
   user_name: "User",
@@ -91,6 +91,7 @@ async function importChat(
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
 }
 
 test("checkpoints save, restore with backup and delete", async () => {
@@ -356,6 +357,7 @@ test("world book export, alternate greetings editing and character favorites/fil
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:world-book-ExportLore", { timeout: 15000 });
   await app.waitFor("id:world-detail-more", { timeout: 15000 });
   await app.press("id:world-detail-more");
@@ -385,10 +387,13 @@ test("world book export, alternate greetings editing and character favorites/fil
     ];
   });
   await app.press("id:characters-import");
+  await pickDeviceFile(app);
   await app.waitFor("text:开场测试", { timeout: 15000 });
   await app.press("id:characters-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:character-list-row-Alpha", { timeout: 15000 });
   await app.press("id:characters-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:character-list-row-Beta", { timeout: 15000 });
 
   await app.press("id:character-list-row-开场测试");

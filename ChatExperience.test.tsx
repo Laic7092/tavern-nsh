@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const SWIPE_CHAT = [
   JSON.stringify({
@@ -34,6 +34,7 @@ test("chat swipes import, switch, edit, delete and duplicate", async () => {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:chat-row-swipes.jsonl", { timeout: 15000 });
   await app.waitFor("text:候选一", { timeout: 15000 });
   await app.waitFor("id:swipe-indicator-0", { timeout: 15000 });
@@ -94,6 +95,7 @@ test("chat export and import JSON object format", async () => {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:chat-row-bundle.jsonl", { timeout: 15000 });
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已导入聊天")),

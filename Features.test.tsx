@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const WORLD_JSON = JSON.stringify({
   entries: {
@@ -77,6 +77,7 @@ test("world book entries can be edited, added, deleted and enabled", async () =>
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:world-book-FeatureLore", { timeout: 15000 });
   await app.waitFor("id:world-entry-0", { timeout: 15000 });
   await app.press("id:edit-world-entry-0");
@@ -110,6 +111,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:world-book-PreviewLore", { timeout: 15000 });
   await app.press("id:toggle-world-active");
   await app.waitFor("text:已启用注入", { timeout: 15000 });
@@ -181,6 +183,7 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:characters-import");
+  await pickDeviceFile(app);
   await app.waitFor("text:原始简介", { timeout: 15000 });
   await app.press("id:edit-character");
   await app.waitFor("id:character-edit-form");

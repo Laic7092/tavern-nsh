@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, token, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input, NavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import {
@@ -18,6 +18,7 @@ import {
   settingsSection,
   settingsStack,
   testProviderConnection,
+  type SettingsSection,
 } from "../store";
 import { t } from "../i18n";
 import type {
@@ -27,6 +28,7 @@ import type {
   ProviderProbeRequest,
   ProviderSettingsCatalog,
 } from "../types";
+import { AppIcon, type IconName } from "../icons";
 import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
 import { PageActionButton } from "../components/PageFrame";
 import { SettingsFrame } from "./settingsFrame";
@@ -97,23 +99,37 @@ function syncIfChanged<T>(
 
 function SettingsEntry(props: {
   testID: string;
-  glyph: string;
+  icon: IconName;
   title: string;
   detail: string;
   badge?: string;
   disabled?: boolean;
+  selected?: boolean;
+  hideDetail?: boolean;
+  chevron?: boolean;
   onPress?: () => void;
 }) {
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.title}
+      accessibilityState={{ selected: props.selected === true }}
       disabled={props.disabled}
       onPress={props.onPress}
-      class="w-full flex-row items-center gap-3 bg-card px-4 py-3.5 active:opacity-80 disabled:opacity-45"
+      class={`w-full flex-row items-center gap-3 px-4 py-3.5 active:opacity-80 disabled:opacity-45 ${
+        props.selected ? "bg-muted" : "bg-card"
+      }`}
     >
-      <View class="h-9 w-9 items-center justify-center rounded-xl bg-muted">
-        <Text class="text-base">{props.glyph}</Text>
+      <View
+        class={`h-9 w-9 items-center justify-center rounded-xl ${
+          props.selected ? "bg-primary" : "bg-muted"
+        }`}
+      >
+        <AppIcon
+          name={props.icon}
+          size={18}
+          color={token(props.selected ? "primary-foreground" : "foreground")}
+        />
       </View>
       <View class="flex-1 gap-0.5">
         <View class="flex-row items-center gap-2">
@@ -128,17 +144,138 @@ function SettingsEntry(props: {
             </Badge>
           ) : null}
         </View>
-        <Text
-          class="text-xs text-muted-foreground"
-          style={{ numberOfLines: 2 }}
-        >
-          {props.detail}
-        </Text>
+        {props.hideDetail ? null : (
+          <Text
+            class="text-xs text-muted-foreground"
+            style={{ numberOfLines: 2 }}
+          >
+            {props.detail}
+          </Text>
+        )}
       </View>
-      {props.disabled ? null : (
+      {props.disabled || props.chevron === false ? null : (
         <Text class="text-base text-muted-foreground">›</Text>
       )}
     </Button>
+  );
+}
+
+const SETTINGS_CATEGORIES: {
+  section: Exclude<SettingsSection, "home"> | null;
+  testID: string;
+  icon: IconName;
+  titleKey: string;
+  detailKey: string;
+  badgeKey?: string;
+  disabled?: boolean;
+}[] = [
+  {
+    section: "model",
+    testID: "settings-entry-model",
+    icon: "settings",
+    titleKey: "my.entry.model",
+    detailKey: "my.entry.modelDetail",
+  },
+  {
+    section: "appearance",
+    testID: "settings-entry-appearance",
+    icon: "palette",
+    titleKey: "my.entry.appearance",
+    detailKey: "my.entry.appearanceDetail",
+  },
+  {
+    section: "media",
+    testID: "settings-entry-media",
+    icon: "image",
+    titleKey: "my.entry.media",
+    detailKey: "my.entry.mediaDetail",
+  },
+  {
+    section: "extensions",
+    testID: "settings-entry-extensions",
+    icon: "puzzle",
+    titleKey: "my.entry.extensions",
+    detailKey: "my.entry.extensionsDetail",
+  },
+  {
+    section: "data",
+    testID: "settings-entry-data",
+    icon: "drive",
+    titleKey: "my.entry.data",
+    detailKey: "my.entry.dataDetail",
+  },
+  {
+    section: null,
+    testID: "settings-entry-sync",
+    icon: "cloud",
+    titleKey: "my.entry.sync",
+    detailKey: "my.entry.syncDetail",
+    badgeKey: "my.soon",
+    disabled: true,
+  },
+];
+
+function SettingsProfileCard() {
+  return (
+    <View
+      testID="settings-profile-card"
+      class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
+    >
+      <View class="h-11 w-11 items-center justify-center rounded-full bg-muted">
+        <AppIcon name="person" size={20} color={token("foreground")} />
+      </View>
+      <View class="flex-1 gap-0.5">
+        <Text class="text-sm font-semibold text-card-foreground">
+          {t("my.profile")}
+        </Text>
+        <Text class="text-xs text-muted-foreground">
+          {t("my.profileDetail")}
+        </Text>
+      </View>
+      <Badge tone="muted">
+        <Text class="text-[11px] text-muted-foreground">
+          {t("my.placeholder")}
+        </Text>
+      </Badge>
+    </View>
+  );
+}
+
+function SettingsCategoryList(props: {
+  selected?: SettingsSection;
+  hideDetail?: boolean;
+  chevron?: boolean;
+}) {
+  return (
+    <View class="overflow-hidden rounded-2xl border border-border bg-card">
+      <Each of={SETTINGS_CATEGORIES} key={(item) => item.testID}>
+        {(item, index) => (
+          <>
+            {index() > 0 ? <View class="mx-4 h-px bg-border" /> : null}
+            <SettingsEntry
+              testID={item().testID}
+              icon={item().icon}
+              title={t(item().titleKey)}
+              detail={t(item().detailKey)}
+              badge={item().badgeKey ? t(item().badgeKey!) : undefined}
+              disabled={item().disabled}
+              selected={
+                props.selected !== undefined &&
+                item().section !== null &&
+                props.selected === item().section
+              }
+              hideDetail={props.hideDetail}
+              chevron={props.chevron}
+              onPress={
+                item().disabled || item().section === null
+                  ? undefined
+                  : () => openSettings(item().section!)
+              }
+            />
+          </>
+        )}
+      </Each>
+    </View>
   );
 }
 
@@ -146,78 +283,8 @@ export function MyPage() {
   return (
     <SettingsFrame route="home">
     <PageScaffold testID="settings-panel" maxWidth={720}>
-      <View
-        testID="settings-profile-card"
-        class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
-      >
-        <View class="h-11 w-11 items-center justify-center rounded-full bg-muted">
-          <Text class="text-lg">👤</Text>
-        </View>
-        <View class="flex-1 gap-0.5">
-          <Text class="text-sm font-semibold text-card-foreground">
-            {t("my.profile")}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {t("my.profileDetail")}
-          </Text>
-        </View>
-        <Badge tone="muted">
-          <Text class="text-[11px] text-muted-foreground">
-            {t("my.placeholder")}
-          </Text>
-        </Badge>
-      </View>
-
-      <View class="overflow-hidden rounded-2xl border border-border bg-card">
-        <SettingsEntry
-          testID="settings-entry-model"
-          glyph="⚙️"
-          title={t("my.entry.model")}
-          detail={t("my.entry.modelDetail")}
-          onPress={() => openSettings("model")}
-        />
-        <View class="mx-4 h-px bg-border" />
-        <SettingsEntry
-          testID="settings-entry-appearance"
-          glyph="🎨"
-          title={t("my.entry.appearance")}
-          detail={t("my.entry.appearanceDetail")}
-          onPress={() => openSettings("appearance")}
-        />
-        <View class="mx-4 h-px bg-border" />
-        <SettingsEntry
-          testID="settings-entry-media"
-          glyph="🖼️"
-          title={t("my.entry.media")}
-          detail={t("my.entry.mediaDetail")}
-          onPress={() => openSettings("media")}
-        />
-        <View class="mx-4 h-px bg-border" />
-        <SettingsEntry
-          testID="settings-entry-extensions"
-          glyph="🧩"
-          title={t("my.entry.extensions")}
-          detail={t("my.entry.extensionsDetail")}
-          onPress={() => openSettings("extensions")}
-        />
-        <View class="mx-4 h-px bg-border" />
-        <SettingsEntry
-          testID="settings-entry-data"
-          glyph="💾"
-          title={t("my.entry.data")}
-          detail={t("my.entry.dataDetail")}
-          onPress={() => openSettings("data")}
-        />
-        <View class="mx-4 h-px bg-border" />
-        <SettingsEntry
-          testID="settings-entry-sync"
-          glyph="☁️"
-          title={t("my.entry.sync")}
-          detail={t("my.entry.syncDetail")}
-          badge={t("my.soon")}
-          disabled
-        />
-      </View>
+      <SettingsProfileCard />
+      <SettingsCategoryList />
     </PageScaffold>
     </SettingsFrame>
   );
@@ -1080,32 +1147,84 @@ export function ModelSettingsPage() {
   );
 }
 
+function renderSettingsSection(route: SettingsSection) {
+  if (route === "home") return <MyPage />;
+  if (route === "model") return <ModelSettingsPage />;
+  if (route === "appearance") return <AppearanceSettingsPage />;
+  if (route === "media") return <MediaSettingsPage />;
+  if (route === "extensions") return <ExtensionsSettingsPage />;
+  return <BackupPage />;
+}
+
 export function SettingsPage() {
-  return (
-    <NavStack
-      testID="settings-nav"
-      class="flex-1"
-      state={settingsStack}
-      onChange={(event) => {
-        const routes = event.routes;
-        settingsSection.set(routes[routes.length - 1] ?? "home");
-      }}
-    >
-      {(route) =>
-        route === "home" ? (
-          <MyPage />
-        ) : route === "model" ? (
-          <ModelSettingsPage />
-        ) : route === "appearance" ? (
-          <AppearanceSettingsPage />
-        ) : route === "media" ? (
-          <MediaSettingsPage />
-        ) : route === "extensions" ? (
-          <ExtensionsSettingsPage />
-        ) : (
-          <BackupPage />
-        )
+  let previousCompact = isCompact();
+  let initialized = false;
+  effect(() => {
+    const compact = isCompact();
+    const routes = settingsStack.routes();
+    const top = routes[routes.length - 1] ?? "home";
+    if (compact && (!initialized || !previousCompact)) {
+      if (routes[0] !== "home") {
+        settingsStack.setRoutes(
+          top === "home" ? ["home"] : ["home", top],
+        );
       }
-    </NavStack>
-  );
+    } else if (!compact && (!initialized || previousCompact)) {
+      if (routes[0] === "home") {
+        settingsStack.setRoutes([top === "home" ? "model" : top]);
+      }
+    }
+    initialized = true;
+    previousCompact = compact;
+  });
+
+  function desktopLayout() {
+    return (
+      <View testID="settings-desktop" class="flex-1 flex-row bg-background">
+        <View
+          class="flex-col border-r border-border bg-card"
+          style={{ width: 264 }}
+        >
+          <Scroll class="flex-1">
+            <View testID="settings-panel" class="gap-3 p-3">
+              <Text class="px-1 text-sm font-semibold text-card-foreground">
+                {t("settings.home.title")}
+              </Text>
+              <SettingsProfileCard />
+              <SettingsCategoryList
+                selected={settingsSection()}
+                hideDetail
+                chevron={false}
+              />
+            </View>
+          </Scroll>
+        </View>
+        <View class="flex-1 bg-background">
+          <NavStack
+            testID="settings-nav"
+            class="flex-1"
+            state={settingsStack}
+          >
+            {(route) =>
+              renderSettingsSection(route === "home" ? "model" : route)
+            }
+          </NavStack>
+        </View>
+      </View>
+    );
+  }
+
+  function compactLayout() {
+    return (
+      <NavStack
+        testID="settings-nav"
+        class="flex-1"
+        state={settingsStack}
+      >
+        {(route) => renderSettingsSection(route)}
+      </NavStack>
+    );
+  }
+
+  return <>{isCompact() ? compactLayout() : desktopLayout()}</>;
 }

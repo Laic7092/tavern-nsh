@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 function worldBook(content: string): Uint8Array {
   return new TextEncoder().encode(
@@ -55,6 +55,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
     await app.press("id:library-tab-worldinfo");
     await app.waitFor("id:world-import", { timeout: 15000 });
     await app.press("id:world-import");
+    await pickDeviceFile(app);
     await app.waitFor(`id:world-book-${name.replace(/\.json$/i, "")}`, {
       timeout: 15000,
     });
@@ -104,6 +105,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
       },
     ]);
     await app.press("id:import-chat");
+    await pickDeviceFile(app);
     await app.waitFor(
       `id:chat-row-${name.replace(/\.json$/i, "")}.jsonl`,
       { timeout: 15000 },
@@ -162,6 +164,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
     },
   ]);
   await app.press("id:import-chat-lore");
+  await pickDeviceFile(app);
   await app.waitFor("text:已导入聊天世界书：ImportedLore", {
     timeout: 15000,
   });

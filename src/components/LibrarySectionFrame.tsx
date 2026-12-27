@@ -3,13 +3,12 @@ import { View } from "nsh";
 import { createNavStack, NavStack } from "nsh/base";
 import { isCompact } from "../adaptation";
 import { type HeaderAction } from "../headerActions";
-import { librarySubpage } from "../uiState";
-import { LibraryTabs } from "./LibraryTabs";
-import { PageFrame, pageHeaderStyle } from "./PageFrame";
+import { showLibraryHome } from "../store";
+import { PageFrame } from "./PageFrame";
 
 /**
  * Compact frame for library sections that render a plain page (not a
- * list/detail stack): owns the section NavPage, its actions and tabs.
+ * list/detail stack): owns the NavPage host, actions and back to the library home.
  */
 export function LibrarySectionFrame(props: {
   testID: string;
@@ -18,24 +17,27 @@ export function LibrarySectionFrame(props: {
   primaryAction?: () => HeaderAction | undefined;
   children?: JSX.Element;
 }) {
-  if (!isCompact()) return <>{props.children}</>;
-  const stack = createNavStack(["root"]);
-  return (
-    <NavStack testID={`${props.testID}-nav`} class="flex-1" state={stack}>
-      {() => (
-        <PageFrame
-          testID={`${props.testID}-page`}
-          title={props.title}
-          headerStyle={pageHeaderStyle()}
-          actions={props.actions}
-          primaryAction={props.primaryAction}
-        >
-          <View class="flex-1 flex-col bg-background">
-            {librarySubpage() ? null : <LibraryTabs />}
-            {props.children}
-          </View>
-        </PageFrame>
-      )}
-    </NavStack>
-  );
+  function compactLayout() {
+    const stack = createNavStack(["root"]);
+    return (
+      <NavStack testID={`${props.testID}-nav`} class="flex-1" state={stack}>
+        {() => (
+          <PageFrame
+            testID={`${props.testID}-page`}
+            title={props.title}
+            actions={props.actions}
+            primaryAction={props.primaryAction}
+            onBack={showLibraryHome}
+            onBackPress={showLibraryHome}
+            rootBack
+            backTestID="library-back"
+          >
+            <View class="flex-1 flex-col bg-background">{props.children}</View>
+          </PageFrame>
+        )}
+      </NavStack>
+    );
+  }
+
+  return <>{isCompact() ? compactLayout() : <>{props.children}</>}</>;
 }

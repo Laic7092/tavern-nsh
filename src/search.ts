@@ -4,15 +4,15 @@ import { selectedQuickReplySet } from "./quickReplies";
 import {
   characterId,
   characters,
-  librarySection,
+  openChat,
+  openChatPane,
+  openLibrarySection,
   loadWorldBooks,
   messageOf,
-  openChat,
   selectCharacter,
   showPage,
   showCharacterDetail,
 } from "./store";
-import { searchOpen } from "./uiState";
 
 export type SearchKind = "character" | "chat" | "world" | "quickreply";
 
@@ -73,10 +73,8 @@ export async function openSearchResult(result: SearchResult) {
         searchError.set("找不到对应角色");
         return;
       }
-      librarySection.set("characters");
-      showPage("library");
+      openLibrarySection("characters");
       await showCharacterDetail(item);
-      searchOpen.set(false);
       return;
     }
     if (result.kind === "chat") {
@@ -90,6 +88,7 @@ export async function openSearchResult(result: SearchResult) {
         return;
       }
       await selectCharacter(item);
+      openChatPane();
       showPage("chat");
       await openChat({
         file_name: result.file,
@@ -97,7 +96,6 @@ export async function openSearchResult(result: SearchResult) {
         last_message: "",
         last_message_date: 0,
       });
-      searchOpen.set(false);
       return;
     }
     if (result.kind === "world") {
@@ -105,16 +103,12 @@ export async function openSearchResult(result: SearchResult) {
         searchError.set("找不到对应世界书");
         return;
       }
-      librarySection.set("worldinfo");
-      showPage("library");
+      openLibrarySection("worldinfo");
       await loadWorldBooks(result.book);
-      searchOpen.set(false);
       return;
     }
     if (result.set_name) selectedQuickReplySet.set(result.set_name);
-    librarySection.set("quickreplies");
-    showPage("library");
-    searchOpen.set(false);
+    openLibrarySection("quickreplies");
   } catch (error) {
     searchError.set(`打开结果失败：${messageOf(error)}`);
   }

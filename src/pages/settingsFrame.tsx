@@ -1,8 +1,7 @@
 import type { JSX } from "nsh";
-import { DesktopNavHeader } from "../components/ui";
-import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
+import { PageFrame } from "../components/PageFrame";
 import { isCompact } from "../adaptation";
-import { settingsSection, settingsStack, type SettingsSection } from "../store";
+import { settingsStack, type SettingsSection } from "../store";
 import { type HeaderAction } from "../headerActions";
 import { t } from "../i18n";
 
@@ -26,22 +25,11 @@ export function SettingsFrame(props: {
     <PageFrame
       testID={isHome ? "settings-page" : `settings-page-${props.route}`}
       title={title}
-      header={
-        <DesktopNavHeader
-          title={title}
-          onBack={
-            isHome
-              ? undefined
-              : () => {
-                  settingsSection.set("home");
-                  settingsStack.pop();
-                }
-          }
-          backTestID="settings-back"
-          testID="settings-header"
-        />
+      headerTestID="settings-header"
+      backTestID="settings-back"
+      onBack={
+        isCompact() && !isHome ? () => settingsStack.pop() : undefined
       }
-      headerStyle={pageHeaderStyle()}
       hidesBottomBarWhenPushed={isCompact() && !isHome}
       primaryAction={props.primaryAction}
     >

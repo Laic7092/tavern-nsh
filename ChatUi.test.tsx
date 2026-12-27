@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 test("chat character picker and chat manager dialogs", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
@@ -68,6 +68,7 @@ test("chat list rows open a right-click context menu", async () => {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:chat-row-右键盘.jsonl", { timeout: 15000 });
 
   await app.rightClick("id:chat-row-右键盘.jsonl");

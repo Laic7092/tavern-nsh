@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 function base64Bytes(encoded: string): Uint8Array {
   const binary = atob(encoded);
@@ -41,7 +41,12 @@ test("chat composer attaches files, removes pending chips, sends and renders per
     },
   ]);
   await app.press("id:attach-button");
+  await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
+  expect(app.shows("id:file-picker-device")).toBe(true);
+  expect(app.shows("id:pending-attachment-0")).toBe(false);
+  await app.press("id:file-picker-device");
   await app.waitFor("id:pending-attachment-0", { timeout: 15000 });
+  expect(app.shows("id:file-picker-dialog")).toBe(false);
   expect(app.texts()).toContain("notes.txt");
   await app.press("id:remove-pending-attachment-0");
   await app.waitUntil(() => !app.shows("id:pending-attachment-0"), {
@@ -56,7 +61,9 @@ test("chat composer attaches files, removes pending chips, sends and renders per
     },
   ]);
   await app.press("id:attach-button");
+  await pickDeviceFile(app);
   await app.waitFor("id:pending-attachment-0", { timeout: 15000 });
+  expect(app.shows("id:file-picker-dialog")).toBe(false);
   await app.waitFor("id:pending-attachment-image-0", { timeout: 15000 });
   expect(app.texts()).toContain("cat.png");
   expect(app.enabled("id:send-button")).toBe(true);

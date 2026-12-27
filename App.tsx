@@ -1,4 +1,4 @@
-import { boot, characters, characterDetail, config, librarySection, mountedPages, openSettings, page, settingsSection, settingsStack, showCharacterDetail, showPage, type LibrarySection, type Page } from "./src/store";
+import { boot, characters, characterDetail, chatPaneOpen, config, libraryInSection, librarySection, mountedPages, openLibrarySection, openSettings, page, settingsSection, settingsStack, showCharacterDetail, showPage, type Page } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, token, View } from "nsh";
 import {
   Button,
@@ -19,26 +19,50 @@ import {
   isIOS,
   keyboardHeight,
   keyboardOpen,
+  sidebarCollapsed,
   usesNativeTabBar,
 } from "./src/adaptation";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
-import { chatMobilePane, commandPaletteOpen, librarySubpage, searchOpen } from "./src/uiState";
+import { AppIcon, type IconName } from "./src/icons";
+import { commandPaletteOpen } from "./src/uiState";
 import { applyAccentTheme, preferences } from "./src/preferences";
 import { t } from "./src/i18n";
 
-type TabEntry = { id: Page; icon: string; labelKey: string; detailKey: string };
+type TabEntry = { id: Page; icon: IconName; labelKey: string };
 
 const TABS: TabEntry[] = [
-  { id: "chat", icon: "💬", labelKey: "nav.chat", detailKey: "nav.chatDetail" },
-  { id: "library", icon: "📚", labelKey: "nav.library", detailKey: "nav.libraryDetail" },
-  { id: "settings", icon: "👤", labelKey: "nav.settings", detailKey: "nav.settingsDetail" },
+  { id: "chat", icon: "chat", labelKey: "nav.chat" },
+  { id: "library", icon: "books", labelKey: "nav.library" },
+  { id: "settings", icon: "person", labelKey: "nav.settings" },
+  { id: "search", icon: "search", labelKey: "shell.search" },
 ];
+const SIDEBAR_TABS = TABS.filter((tab) => tab.id !== "search");
 
-const TAB_SVGS = [
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/></svg>',
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M5 3h4v18H5zM11 3h3v18h-3zM16 4l4 1-4 16-3-1z"/></svg>',
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-7 2.2-7 5v1h14v-1c0-2.8-3-5-7-5z"/></svg>',
-];
+const TAB_VISUALS: Record<
+  Page,
+  { symbol: string; selectedSymbol: string; svg: string }
+> = {
+  chat: {
+    symbol: "bubble.left.and.bubble.right",
+    selectedSymbol: "bubble.left.and.bubble.right.fill",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/></svg>',
+  },
+  library: {
+    symbol: "books.vertical",
+    selectedSymbol: "books.vertical.fill",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M5 3h4v18H5zM11 3h3v18h-3zM16 4l4 1-4 16-3-1z"/></svg>',
+  },
+  settings: {
+    symbol: "person",
+    selectedSymbol: "person.fill",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-7 2.2-7 5v1h14v-1c0-2.8-3-5-7-5z"/></svg>',
+  },
+  search: {
+    symbol: "magnifyingglass",
+    selectedSymbol: "magnifyingglass",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l4 4"/></svg>',
+  },
+};
 
 function nativeTabIcon(symbol: string, svg: string) {
   // With both props the SVG is primary; iOS should use the SF Symbol directly.
@@ -48,40 +72,24 @@ function nativeTabIcon(symbol: string, svg: string) {
 }
 
 function nativeTabItems() {
-  return [
-    {
-      title: t(TABS[0].labelKey),
-      icon: nativeTabIcon("bubble.left.and.bubble.right", TAB_SVGS[0]),
-      selectedIcon: nativeTabIcon(
-        "bubble.left.and.bubble.right.fill",
-        TAB_SVGS[0],
-      ),
-    },
-    {
-      title: t(TABS[1].labelKey),
-      icon: nativeTabIcon("books.vertical", TAB_SVGS[1]),
-      selectedIcon: nativeTabIcon("books.vertical.fill", TAB_SVGS[1]),
-    },
-    {
-      title: t(TABS[2].labelKey),
-      icon: nativeTabIcon("person", TAB_SVGS[2]),
-      selectedIcon: nativeTabIcon("person.fill", TAB_SVGS[2]),
-    },
-    {
-      title: t("shell.search"),
-      icon: nativeTabIcon(
-        "magnifyingglass",
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l4 4"/></svg>',
-      ),
-    },
-  ];
+  return TABS.map((tab) => {
+    const visual = TAB_VISUALS[tab.id];
+    return {
+      title: t(tab.labelKey),
+      icon: nativeTabIcon(visual.symbol, visual.svg),
+      selectedIcon: nativeTabIcon(visual.selectedSymbol, visual.svg),
+    };
+  });
 }
 
 function openTab(tab: Page) {
   showPage(tab);
   if (tab === "settings") {
-    settingsSection.set("home");
-    settingsStack.setRoutes(["home"]);
+    if (isCompact()) {
+      settingsStack.setRoutes(["home"]);
+    } else {
+      settingsStack.setRoutes([settingsSection()]);
+    }
   }
   if (tab === "library") {
     if (
@@ -94,27 +102,22 @@ function openTab(tab: Page) {
   }
 }
 
-function openLibrary(section: LibrarySection) {
-  if (librarySection() !== section) librarySection.set(section);
-  openTab("library");
-}
-
 const COMMAND_ENTRIES = [
   {
     id: "action-search",
-    icon: "🔍",
+    icon: "search",
     labelKey: "command.search",
     detailKey: "command.searchDetail",
     group: "工具",
     keywords: ["search", "搜索"],
     run: () => {
       commandPaletteOpen.set(false);
-      searchOpen.set(true);
+      openTab("search");
     },
   },
   {
     id: "page-chat",
-    icon: "💬",
+    icon: "chat",
     labelKey: "command.chat",
     detailKey: "command.chatDetail",
     group: "页面",
@@ -123,70 +126,70 @@ const COMMAND_ENTRIES = [
   },
   {
     id: "page-library-characters",
-    icon: "👤",
+    icon: "person",
     labelKey: "command.characters",
     detailKey: "command.charactersDetail",
     group: "页面",
     keywords: ["character", "角色"],
-    run: () => openLibrary("characters"),
+    run: () => openLibrarySection("characters"),
   },
   {
     id: "page-library-groups",
-    icon: "👥",
+    icon: "users",
     labelKey: "command.groups",
     detailKey: "command.groupsDetail",
     group: "页面",
     keywords: ["group", "群聊", "多人"],
-    run: () => openLibrary("groups"),
+    run: () => openLibrarySection("groups"),
   },
   {
     id: "page-library-persona",
-    icon: "🙋",
+    icon: "persona",
     labelKey: "command.persona",
     detailKey: "command.personaDetail",
     group: "页面",
     keywords: ["persona", "人设"],
-    run: () => openLibrary("persona"),
+    run: () => openLibrarySection("persona"),
   },
   {
     id: "page-library-worldinfo",
-    icon: "📖",
+    icon: "book",
     labelKey: "command.worldinfo",
     detailKey: "command.worldinfoDetail",
     group: "页面",
     keywords: ["world", "lorebook", "世界书"],
-    run: () => openLibrary("worldinfo"),
+    run: () => openLibrarySection("worldinfo"),
   },
   {
     id: "page-library-prompts",
-    icon: "🧩",
+    icon: "puzzle",
     labelKey: "command.prompts",
     detailKey: "command.promptsDetail",
     group: "页面",
     keywords: ["prompt", "提示词"],
-    run: () => openLibrary("prompts"),
+    run: () => openLibrarySection("prompts"),
   },
   {
     id: "page-library-quickreplies",
-    icon: "⚡",
+    icon: "bolt",
     labelKey: "command.quickreplies",
     detailKey: "command.quickrepliesDetail",
     group: "页面",
     keywords: ["quick reply", "快捷回复"],
-    run: () => openLibrary("quickreplies"),
+    run: () => openLibrarySection("quickreplies"),
   },
   {
     id: "page-library-regex",
-    icon: "🪄",
+    icon: "wand",
     labelKey: "command.regex",
     detailKey: "command.regexDetail",
     group: "页面",
     keywords: ["regex", "正则"],
-    run: () => openLibrary("regex"),
+    run: () => openLibrarySection("regex"),
   },
   {
     id: "page-settings-model",
-    icon: "⚙️",
+    icon: "settings",
     labelKey: "command.model",
     detailKey: "command.modelDetail",
     group: "页面",
@@ -195,7 +198,7 @@ const COMMAND_ENTRIES = [
   },
   {
     id: "page-settings-appearance",
-    icon: "🎨",
+    icon: "palette",
     labelKey: "command.appearance",
     detailKey: "command.appearanceDetail",
     group: "页面",
@@ -204,7 +207,7 @@ const COMMAND_ENTRIES = [
   },
   {
     id: "page-settings-media",
-    icon: "🖼️",
+    icon: "image",
     labelKey: "command.media",
     detailKey: "command.mediaDetail",
     group: "页面",
@@ -213,7 +216,7 @@ const COMMAND_ENTRIES = [
   },
   {
     id: "page-settings-extensions",
-    icon: "🧩",
+    icon: "puzzle",
     labelKey: "command.extensions",
     detailKey: "command.extensionsDetail",
     group: "页面",
@@ -222,7 +225,7 @@ const COMMAND_ENTRIES = [
   },
   {
     id: "page-settings-data",
-    icon: "💾",
+    icon: "drive",
     labelKey: "command.data",
     detailKey: "command.dataDetail",
     group: "页面",
@@ -289,7 +292,11 @@ function CommandPalette() {
               testID={`command-${entry.id}`}
               class="flex-1 flex-row items-center gap-3"
             >
-              <Text class="text-base">{meta?.icon ?? "•"}</Text>
+              <AppIcon
+                name={(meta?.icon as IconName | undefined) ?? "sparkles"}
+                size={18}
+                color={token("foreground")}
+              />
               <View class="flex-1 gap-0.5">
                 <Text class="text-sm font-medium text-card-foreground">
                   {t(meta?.labelKey ?? "")}
@@ -307,22 +314,6 @@ function CommandPalette() {
           {t("shell.commandFooter")}
         </Text>
       )}
-    </AppDialog>
-  );
-}
-
-function SearchOverlay() {
-  return (
-    <AppDialog
-      open={searchOpen()}
-      variant="palette"
-      testID="search-palette"
-      accessibilityLabel="全局搜索"
-      size="lg"
-      panelClass="gap-0"
-      onCancel={() => searchOpen.set(false)}
-    >
-      <SearchPage onClose={() => searchOpen.set(false)} />
     </AppDialog>
   );
 }
@@ -346,10 +337,11 @@ function App() {
   keymap.bind("mod+k", () => commandPaletteOpen.update((value) => !value), {
     when: "always",
   });
-  keymap.bind("mod+f", () => searchOpen.set(true), { when: "always" });
+  keymap.bind("mod+f", () => openTab("search"), { when: "always" });
   keymap.bind("mod+1", () => openTab("chat"), { when: "always" });
   keymap.bind("mod+2", () => openTab("library"), { when: "always" });
   keymap.bind("mod+3", () => openTab("settings"), { when: "always" });
+  keymap.bind("mod+4", () => openTab("search"), { when: "always" });
 
   // Tab keep-alive: a tab mounts on first visit, then stays mounted and is
   // hidden when inactive, preserving local state, scroll positions and loaded
@@ -359,6 +351,11 @@ function App() {
     flexDirection: "column" as const,
     display: page() === tab ? ("flex" as const) : ("none" as const),
   });
+  const nativeTabHidden = () =>
+    keyboardOpen() ||
+    (page() === "library" && libraryInSection()) ||
+    (page() === "settings" && settingsSection() !== "home") ||
+    (page() === "chat" && chatPaneOpen());
 
   return (
     <View
@@ -372,13 +369,14 @@ function App() {
         paddingBottom:
           keyboardHeight() > 0
             ? keyboardHeight()
-            : isCompact() && usesNativeTabBar()
+            : isCompact() && usesNativeTabBar() && !nativeTabHidden()
               ? 0
               : insets().bottom,
       }}
     >
       {isCompact() ? null : (
         <View
+          testID="app-sidebar"
           class={
             sidebar().expanded
               ? "flex-col gap-3 border-r border-sidebar-border bg-sidebar px-3 py-4"
@@ -386,42 +384,73 @@ function App() {
           }
           style={{ width: sidebar().width }}
         >
-          <View
-            class={
-              sidebar().expanded
-                ? "flex-row items-center gap-3 px-1 pb-1"
-                : "items-center justify-center"
-            }
-          >
-            <View class="h-10 w-10 items-center justify-center rounded-2xl bg-primary">
+          {sidebar().expanded ? (
+            <View class="flex-row items-center gap-2.5 px-1 pb-1">
+              <View class="h-9 w-9 items-center justify-center rounded-2xl bg-primary">
+                <Text
+                  class="text-base font-semibold"
+                  style={{ color: token("primary-foreground") }}
+                >
+                  T
+                </Text>
+              </View>
+              <Text
+                class="flex-1 text-sm font-semibold text-sidebar-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                Tavern NSH
+              </Text>
+              <Button
+                testID="sidebar-toggle"
+                accessibilityLabel="折叠侧栏"
+                hitSlop={4}
+                onPress={() => sidebarCollapsed.set(true)}
+                class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
+              >
+                <AppIcon
+                  name="sidebar"
+                  size={16}
+                  color={token("muted-foreground")}
+                />
+              </Button>
+            </View>
+          ) : (
+            <Button
+              testID="sidebar-toggle"
+              accessibilityLabel="展开侧栏"
+              hitSlop={4}
+              onPress={() => sidebarCollapsed.set(false)}
+              class="h-10 w-10 items-center justify-center rounded-2xl bg-primary active:opacity-80"
+            >
               <Text
                 class="text-lg font-semibold"
                 style={{ color: token("primary-foreground") }}
               >
                 T
               </Text>
-            </View>
-            {sidebar().expanded ? (
-              <View class="flex-1 gap-0.5">
-                <Text class="text-sm font-semibold text-sidebar-foreground">
-                  Tavern NSH
-                </Text>
-                <Text class="text-xs text-muted-foreground">{t("app.tagline")}</Text>
-              </View>
-            ) : null}
-          </View>
+            </Button>
+          )}
 
           <Button
             testID="open-search"
             accessibilityLabel={t("shell.search")}
-            onPress={() => searchOpen.set(true)}
+            hitSlop={4}
+            onPress={() => openTab("search")}
             class={
               sidebar().expanded
-                ? "h-9 w-full flex-row items-center gap-2 rounded-xl border border-sidebar-border bg-card px-2.5 active:opacity-80"
-                : "h-10 w-full items-center justify-center rounded-xl border border-sidebar-border bg-card active:opacity-80"
+                ? `h-9 w-full flex-row items-center gap-2 rounded-xl border px-2.5 active:opacity-80 ${
+                    page() === "search"
+                      ? "border-sidebar-border bg-sidebar-accent"
+                      : "border-sidebar-border bg-card"
+                  }`
+                : `h-10 w-10 items-center justify-center rounded-xl border active:opacity-80 ${
+                    page() === "search"
+                      ? "border-sidebar-border bg-sidebar-accent"
+                      : "border-sidebar-border bg-card"
+                  }`
             }
           >
-            <Text class="text-sm">🔍</Text>
+            <AppIcon name="search" size={16} color={token("muted-foreground")} />
             {sidebar().expanded ? (
               <>
                 <Text
@@ -440,7 +469,7 @@ function App() {
             accessibilityLabel="主导航"
             class="flex-1 flex-col gap-1"
           >
-            <Each of={TABS} key={(tab) => tab.id}>
+            <Each of={SIDEBAR_TABS} key={(tab) => tab.id}>
               {(tab) => {
                 const active = () => page() === tab().id;
                 return (
@@ -449,63 +478,85 @@ function App() {
                     selected={active()}
                     accessibilityLabel={t(tab().labelKey)}
                     onPress={() => openTab(tab().id)}
-                    class={`w-full flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:opacity-80 ${
+                    class={`w-full flex-row items-center rounded-xl active:opacity-80 ${
+                      sidebar().expanded
+                        ? "h-10 gap-3 px-3"
+                        : "h-10 justify-center"
+                    } ${
                       active() ? "bg-sidebar-accent" : "bg-transparent"
                     }`}
                   >
+                    <AppIcon
+                      name={tab().icon}
+                      size={18}
+                      color={token(
+                        active() ? "sidebar-accent-foreground" : "sidebar-foreground",
+                      )}
+                    />
                     {sidebar().expanded ? (
-                      <View
-                        class={`h-9 w-9 items-center justify-center rounded-xl ${
-                          active() ? "bg-primary" : "bg-muted"
-                        }`}
-                      >
-                        <Text class="text-base">{tab().icon}</Text>
-                      </View>
-                    ) : (
-                      <Text class="text-base">{tab().icon}</Text>
-                    )}
-                    {sidebar().expanded ? (
-                      <View class="flex-1 gap-0.5">
-                        <Text class="text-sm font-medium text-sidebar-foreground">
-                          {t(tab().labelKey)}
-                        </Text>
-                        <Text
-                          class="text-xs text-muted-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {t(tab().detailKey)}
-                        </Text>
-                      </View>
-                    ) : (
                       <Text
-                        class="text-xs font-medium"
+                        class="text-sm font-medium"
                         style={{
-                          color: active()
-                            ? token("sidebar-accent-foreground")
-                            : token("sidebar-foreground"),
+                          color: token(
+                            active()
+                              ? "sidebar-accent-foreground"
+                              : "sidebar-foreground",
+                          ),
                         }}
                       >
                         {t(tab().labelKey)}
                       </Text>
-                    )}
+                    ) : null}
                   </Tab>
                 );
               }}
             </Each>
           </Tabs>
 
-          <View class="w-full gap-1.5 border-t border-sidebar-border pt-3">
+          <View
+            class={
+              sidebar().expanded
+                ? "w-full gap-1.5 border-t border-sidebar-border pt-3"
+                : "w-full items-center gap-1.5 border-t border-sidebar-border pt-3"
+            }
+          >
+            <Button
+              testID="sidebar-model-status"
+              accessibilityLabel="模型连接状态"
+              hitSlop={4}
+              onPress={() => openSettings("model")}
+              class={
+                sidebar().expanded
+                  ? "h-9 w-full flex-row items-center gap-2 rounded-xl px-2.5 active:opacity-80"
+                  : "h-10 w-10 items-center justify-center rounded-xl active:opacity-80"
+              }
+            >
+              <View
+                class={`h-2 w-2 rounded-full ${
+                  modelReady() ? "bg-primary" : "bg-muted-foreground"
+                }`}
+              />
+              {sidebar().expanded ? (
+                <Text
+                  class="flex-1 text-left text-xs text-muted-foreground"
+                  style={{ numberOfLines: 1 }}
+                >
+                  {modelReady() ? config().model : t("shell.modelMissing")}
+                </Text>
+              ) : null}
+            </Button>
             <Button
               testID="open-command-palette"
               accessibilityLabel={t("shell.command")}
+              hitSlop={4}
               onPress={() => commandPaletteOpen.set(true)}
               class={
                 sidebar().expanded
                   ? "h-9 w-full flex-row items-center gap-2 rounded-xl px-2.5 active:opacity-80"
-                  : "h-10 w-full items-center justify-center rounded-xl active:opacity-80"
+                  : "h-10 w-10 items-center justify-center rounded-xl active:opacity-80"
               }
             >
-              <Text class="text-sm">⌘</Text>
+              <Text class="text-sm text-muted-foreground">⌘</Text>
               {sidebar().expanded ? (
                 <>
                   <Text class="flex-1 text-left text-xs text-muted-foreground">
@@ -513,35 +564,6 @@ function App() {
                   </Text>
                   <Text class="text-[11px] text-muted-foreground">⌘K</Text>
                 </>
-              ) : null}
-            </Button>
-            <Button
-              testID="sidebar-model-status"
-              accessibilityLabel="模型连接状态"
-              onPress={() => openSettings("model")}
-              class={
-                sidebar().expanded
-                  ? "w-full flex-row items-center gap-2.5 rounded-2xl border border-border bg-card px-3 py-2.5 active:opacity-80"
-                  : "h-11 w-11 items-center justify-center rounded-2xl border border-border bg-card active:opacity-80"
-              }
-            >
-              <View
-                class={`h-2.5 w-2.5 rounded-full ${
-                  modelReady() ? "bg-primary" : "bg-muted-foreground"
-                }`}
-              />
-              {sidebar().expanded ? (
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-xs font-medium text-card-foreground">
-                    {modelReady() ? t("shell.modelReady") : t("shell.modelMissing")}
-                  </Text>
-                  <Text
-                    class="text-xs text-muted-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {modelReady() ? config().model : t("shell.goSettings")}
-                  </Text>
-                </View>
               ) : null}
             </Button>
           </View>
@@ -564,36 +586,35 @@ function App() {
             <SettingsPage />
           </View>
         ) : null}
+        {mountedPages.search() ? (
+          <View style={tabPanelStyle("search")}>
+            <SearchPage />
+          </View>
+        ) : null}
 
         {isCompact() && usesNativeTabBar() ? (
-          <TabBar
-            testID="native-tabbar"
-            hidden={
-              keyboardOpen() ||
-              (page() === "library" && librarySubpage()) ||
-              (page() === "settings" && settingsSection() !== "home") ||
-              (page() === "chat" && chatMobilePane() === "chat")
-            }
-            class="bg-card"
-            selectedIndex={Math.max(
-              0,
-              TABS.findIndex((tab) => tab.id === page()),
-            )}
-            onChange={(event) => {
-              if (event.index === TABS.length) {
-                searchOpen.set(true);
-                return;
-              }
-              const tab = TABS[event.index];
-              if (tab) openTab(tab.id);
+          <View
+            style={{
+              display: nativeTabHidden() ? "none" : "flex",
+              flexDirection: "column",
             }}
-            items={nativeTabItems()}
-          />
-        ) : isCompact() &&
-          !keyboardOpen() &&
-          !(page() === "library" && librarySubpage()) &&
-          !(page() === "settings" && settingsSection() !== "home") &&
-          !(page() === "chat" && chatMobilePane() === "chat") ? (
+          >
+            <TabBar
+              testID="native-tabbar"
+              hidden={nativeTabHidden()}
+              class="bg-card"
+              selectedIndex={Math.max(
+                0,
+                TABS.findIndex((tab) => tab.id === page()),
+              )}
+              onChange={(event) => {
+                const tab = TABS[event.index];
+                if (tab) openTab(tab.id);
+              }}
+              items={nativeTabItems()}
+            />
+          </View>
+        ) : isCompact() && !nativeTabHidden() ? (
           <View
             testID="compact-tabbar"
             class="flex-row items-center gap-2 border-t border-border bg-card px-2 pt-1.5 pb-1"
@@ -616,7 +637,11 @@ function App() {
                           active() ? "bg-sidebar-accent" : "bg-transparent"
                         }`}
                       >
-                        <Text class="text-lg">{tab().icon}</Text>
+                        <AppIcon
+                          name={tab().icon}
+                          size={20}
+                          color={token(active() ? "sidebar-accent-foreground" : "muted-foreground")}
+                        />
                         <Text class="text-sm font-medium">
                           {t(tab().labelKey)}
                         </Text>
@@ -625,20 +650,12 @@ function App() {
                   }}
                 </Each>
             </Tabs>
-            <Button
-              testID="open-search"
-              accessibilityLabel={t("shell.search")}
-              onPress={() => searchOpen.set(true)}
-              class="h-12 w-12 items-center justify-center rounded-2xl active:opacity-80"
-            >
-              <Text class="text-lg">🔍</Text>
-            </Button>
+
           </View>
         ) : null}
       </View>
 
       <CommandPalette />
-      <SearchOverlay />
       <FilePickerDialog />
       <ToastHost />
     </View>

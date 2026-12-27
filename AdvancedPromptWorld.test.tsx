@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const ADVANCED_WORLD = JSON.stringify({
   entries: {
@@ -46,6 +46,7 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
   await app.press("id:library-tab-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:world-book-AdvancedLore", { timeout: 15000 });
   await app.waitFor("id:world-entry-5", { timeout: 15000 });
   await app.waitFor("id:world-settings-panel", { timeout: 15000 });
@@ -323,6 +324,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
   ]);
   await app.press("id:prompt-more");
   await app.press("id:import-prompt-preset");
+  await pickDeviceFile(app);
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已导入预设：破限预设")),
     { timeout: 15000 },

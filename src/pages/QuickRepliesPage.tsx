@@ -1,6 +1,7 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { Button, createNavStack, Input, NavPage } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
+import { showLibraryHome } from "../store";
 import {
   deleteQuickReplySet,
   loadQuickReplySets,
@@ -20,9 +21,7 @@ import { confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
-import { syncLibrarySubpage } from "../uiState";
-import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
-import { LibraryTabs } from "../components/LibraryTabs";
+import { PageFrame } from "../components/PageFrame";
 
 function quickReplySnapshot(name: string, items: QuickReplyItem[]): string {
   return JSON.stringify({
@@ -44,7 +43,6 @@ export function QuickRepliesPage() {
   const stack = createNavStack<Route>(
     initialListDetailRoutes<Route>({ kind: "list" }, { kind: "editor" }),
   );
-  const sidebarStack = createNavStack(["list"]);
 
   toastSignal(() => quickRepliesNotice(), () => quickRepliesNotice.set(""), { testID: "quick-replies-notice" });
 
@@ -198,7 +196,6 @@ export function QuickRepliesPage() {
     };
   });
 
-  const headerStyle = pageHeaderStyle();
   const newButton = () => (
     <Button
       testID="quick-reply-new"
@@ -226,7 +223,6 @@ export function QuickRepliesPage() {
 
   const listView = (
     <>
-      {isCompact() ? <LibraryTabs /> : null}
       {isCompact() ? null : (
         <View
           class={`flex-row items-center justify-end border-b border-border px-4 py-3`}
@@ -406,12 +402,13 @@ export function QuickRepliesPage() {
 
   return (
     <View class="flex-1 bg-background">
-      <ListDetailLayout
+      <ListDetailLayout<Route>
         testID="quick-replies"
         sidebarTitle="快捷回复"
-        sidebarStack={sidebarStack}
         stack={stack}
-        headerStyle={headerStyle}
+        compactRoot={{ kind: "list" }}
+        desktopRoot={{ kind: "editor" }}
+        
         list={listView}
         isListRoute={(route) => route.kind === "list"}
         detail={(route) =>
@@ -421,7 +418,7 @@ export function QuickRepliesPage() {
           <NavPage
             testID="quick-replies-editor-page"
             title="编辑快捷回复"
-            headerStyle={headerStyle}
+            
           >
             {content}
           </NavPage>
@@ -435,8 +432,21 @@ export function QuickRepliesPage() {
             }
             title={isList ? "快捷回复" : "编辑快捷回复"}
             hidesBottomBarWhenPushed={!isList}
-            headerStyle={headerStyle}
-            onBack={isList ? undefined : () => stack.pop()}
+            rootBack={isList}
+            
+            onBack={
+              isList
+                ? showLibraryHome
+                : () => {
+                    void flushPendingSave();
+                    stack.pop();
+                  }
+            }
+            backTestID={isList ? "library-back" : undefined}
+            onBackPress={isList ? showLibraryHome : undefined}
+            onDismiss={() => {
+              if (!isList) void flushPendingSave();
+            }}
             actions={
               isList
                 ? () => quickReplyListActions()
@@ -446,11 +456,6 @@ export function QuickRepliesPage() {
             {content}
           </PageFrame>
         )}
-        onCompactChange={(routes) => {
-          const top = routes[routes.length - 1];
-          syncLibrarySubpage("quickreplies", top?.kind);
-          if (top?.kind !== "editor") void flushPendingSave();
-        }}
       />
     </View>
   );

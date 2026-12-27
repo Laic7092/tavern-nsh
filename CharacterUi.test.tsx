@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 test("character detail groups advanced fields and guards delete", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
@@ -49,6 +49,7 @@ test("character edit page uploads and saves a new avatar", async () => {
     { name: "avatar.png", type: "image/png", data: PNG_AVATAR_BYTES },
   ]);
   await app.press("id:character-avatar-pick");
+  await pickDeviceFile(app);
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已选择：avatar.png")),
     { timeout: 15000 },

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const REGEX_PRESET = JSON.stringify({
   name: "显示正则预设",
@@ -62,6 +62,7 @@ async function importPreset(app: Awaited<ReturnType<typeof openTestApp>>) {
   ]);
   await app.press("id:prompt-more");
   await app.press("id:import-prompt-preset");
+  await pickDeviceFile(app);
   await app.waitUntil(
     () =>
       app.texts().some((text) => text.includes("已导入预设：显示正则预设")),
@@ -78,6 +79,7 @@ async function importRegexChat(app: Awaited<ReturnType<typeof openTestApp>>) {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:chat-row-正则聊天.jsonl", { timeout: 15000 });
 }
 

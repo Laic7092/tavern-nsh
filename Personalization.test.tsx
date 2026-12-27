@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const TIMESTAMP_CHAT = JSON.stringify({
   user_name: "User",
@@ -92,6 +92,7 @@ test("appearance preferences persist, apply and switch locale to English", async
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:message-timestamp-0", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("2026-01-01 10:00"))).toBe(
     true,

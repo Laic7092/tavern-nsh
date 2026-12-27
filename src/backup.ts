@@ -3,7 +3,6 @@ import { Tavern } from "tavern-nsh-native";
 import { pickImport } from "./filePicker";
 import { fileFilter } from "./fileFormats";
 import { boot, messageOf, resetMountedPages } from "./store";
-import { resetLibrarySubpages } from "./uiState";
 
 export interface BackupSummary {
   files: number;
@@ -57,7 +56,6 @@ export async function importBackup() {
     // Restored data replaces everything on disk: drop cached tabs so they
     // remount and reload fresh data on the next visit.
     resetMountedPages();
-    resetLibrarySubpages();
     backupImported.set(result);
     backupNotice.set(
       `已导入备份：${result.files} 个文件，共 ${result.bytes} 字节`,

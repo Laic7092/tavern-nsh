@@ -1,5 +1,5 @@
-import { computed, List, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { colorScheme, computed, List, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import {
   cancelImportPrompt,
   chooseDeviceFile,
@@ -27,6 +27,8 @@ import {
   type ImportSourceKind,
 } from "../filePicker";
 import { ActionButton, AppDialog } from "./ui";
+import { AppIcon } from "../icons";
+import { token } from "nsh";
 import { isCompact } from "../adaptation";
 import { fileMatchesExtensions } from "../fileFormats";
 
@@ -37,13 +39,33 @@ function formatSize(bytes: number): string {
 }
 
 const SOURCE_LABELS: Record<ImportSourceKind, string> = {
-  device: "本机文件",
-  path: "路径 / 目录",
+  device: "本地文件",
+  path: "本地文件",
   url: "网络链接",
 };
 
 export function FilePickerDialog() {
   const prompt = () => importPrompt();
+  const closeGlassStyle = () => {
+    const dark = colorScheme() === "dark";
+    return {
+      backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
+      borderWidth: 1,
+      borderColor: dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.72)",
+      backdropFilter: "blur(24px) saturate(190%)",
+      glassEffect: "regular interactive" as const,
+      overflow: "hidden" as const,
+      boxShadow: [
+        {
+          x: 0,
+          y: 4,
+          blur: 14,
+          spread: 0,
+          color: dark ? "rgba(0,0,0,0.36)" : "rgba(15,23,42,0.16)",
+        },
+      ],
+    };
+  };
   const busy = () =>
     filePathBusy() || remoteUrlBusy() || importDeviceBusy();
   const extensionHint = () => {
@@ -69,22 +91,35 @@ export function FilePickerDialog() {
     >
       {prompt() ? (
         <>
-          <View class="gap-1">
-            <Text class="text-base font-semibold text-card-foreground">
-              {prompt()!.title}
-            </Text>
-            <Text class="text-xs text-muted-foreground">{extensionHint()}</Text>
+          <View class="flex-row items-start justify-between gap-2">
+            <View class="flex-1 gap-1">
+              <Text class="text-base font-semibold text-card-foreground">
+                {prompt()!.title}
+              </Text>
+              <Text class="text-xs text-muted-foreground">{extensionHint()}</Text>
+            </View>
+            <Button
+              testID="file-picker-cancel"
+              accessibilityLabel="取消"
+              disabled={busy()}
+              onPress={cancelImportPrompt}
+              class="h-8 w-8 items-center justify-center rounded-full active:opacity-80 disabled:opacity-45"
+              style={closeGlassStyle()}
+            >
+              <AppIcon name="close" size={16} color={token("foreground")} />
+            </Button>
           </View>
 
           {prompt()!.sources.length > 1 ? (
-            <View class="flex-row flex-wrap items-center gap-2">
+            <View class="flex-row items-center gap-1.5 rounded-xl border border-border bg-muted p-1">
               {prompt()!.sources.map((source) => (
                 <ActionButton
                   testID={`file-picker-source-${source}`}
                   label={SOURCE_LABELS[source]}
-                  tone={importSource() === source ? "primary" : "outline"}
+                  tone={importSource() === source ? "primary" : "ghost"}
                   selected={importSource() === source}
                   disabled={busy()}
+                  class="flex-1"
                   onPress={() => selectImportSource(source)}
                 />
               ))}
@@ -92,13 +127,23 @@ export function FilePickerDialog() {
           ) : null}
 
           {importSource() === "device" ? (
-            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
-              <Text class="text-xs text-muted-foreground">
-                使用系统文件选择器选择本机文件。
-              </Text>
+            <View class="items-center gap-3 rounded-xl border border-border bg-background px-4 py-6">
+              <View class="h-12 w-12 items-center justify-center rounded-2xl bg-muted">
+                <AppIcon name="file" size={24} color={token("foreground")} />
+              </View>
+              <View class="items-center gap-1">
+                <Text class="text-sm font-medium text-card-foreground">
+                  从系统文件选择器选择
+                </Text>
+                <Text class="text-xs text-muted-foreground">
+                  支持 {prompt()!.extensions.length > 0
+                    ? prompt()!.extensions.map((extension) => `.${extension}`).join(" / ")
+                    : "常见文本与图片文件"}
+                </Text>
+              </View>
               <ActionButton
                 testID="file-picker-device"
-                label={importDeviceBusy() ? "选择中…" : "选择文件"}
+                label={importDeviceBusy() ? "选择中…" : "选择本地文件"}
                 tone="primary"
                 size="md"
                 disabled={busy()}
@@ -229,7 +274,7 @@ export function FilePickerDialog() {
                       }}
                       class="flex-row items-center gap-2 rounded-lg px-2 py-1.5 active:opacity-80 hover:bg-muted"
                     >
-                      <Text class="text-sm">{entry().is_dir ? "📁" : "📄"}</Text>
+                      <AppIcon name={entry().is_dir ? "folder" : "file"} size={16} color={token("foreground")} />
                       <Text
                         class="flex-1 text-sm text-card-foreground"
                         style={{ numberOfLines: 1 }}
@@ -251,10 +296,15 @@ export function FilePickerDialog() {
           ) : null}
 
           {importSource() === "url" ? (
-            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
-              <Text class="text-xs font-medium text-muted-foreground">
-                文件链接
-              </Text>
+            <View class="gap-3 rounded-xl border border-border bg-background p-3">
+              <View class="gap-1">
+                <Text class="text-sm font-medium text-card-foreground">
+                  文件链接
+                </Text>
+                <Text class="text-xs text-muted-foreground">
+                  支持 http/https，自动识别文件格式，单个文件最大 64 MiB。
+                </Text>
+              </View>
               <View class="flex-row items-center gap-2">
                 <View class="flex-1">
                   <Input
@@ -290,28 +340,9 @@ export function FilePickerDialog() {
                   {remoteUrlError()}
                 </Text>
               ) : null}
-              <Text class="text-xs text-muted-foreground">
-                支持 http/https 链接，会自动按文件内容识别 PNG 或 JSON；单个文件最大 64 MiB。
-              </Text>
             </View>
           ) : null}
 
-          <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <Text class="flex-1 text-xs text-muted-foreground">
-              {importSource() === "url"
-                ? "粘贴文件链接后下载导入。"
-                : importSource() === "device"
-                  ? "点击按钮打开系统文件选择器。"
-                  : "点击文件夹进入目录，点击文件直接导入；也可在上方输入完整路径后按 Enter。"}
-            </Text>
-            <ActionButton
-              testID="file-picker-cancel"
-              label="取消"
-              tone="outline"
-              disabled={busy()}
-              onPress={cancelImportPrompt}
-            />
-          </View>
         </>
       ) : null}
     </AppDialog>

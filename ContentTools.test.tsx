@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const CHARACTER_WITH_BOOK = JSON.stringify({
   spec: "chara_card_v2",
@@ -118,6 +118,7 @@ test("character book entries edit, sync to world book and export PNG", async () 
   await app.press("id:library-tab-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:characters-import");
+  await pickDeviceFile(app);
   await app.waitFor("text:原始简介", { timeout: 15000 });
 
   await app.press("id:open-character-book");

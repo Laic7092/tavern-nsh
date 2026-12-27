@@ -150,21 +150,15 @@ function openImportPrompt(
 }
 
 /**
- * Unified import entry: uses the native picker when available, otherwise (or
- * after canceling it) opens the import dialog with the remaining sources.
+ * Unified import entry: always opens the in-app import sheet first, where the
+ * user explicitly picks a local file or pastes a network link. The native
+ * system picker is only launched from the sheet's own "选择本地文件" action.
  */
 export async function pickImport(
   request: ImportRequest,
 ): Promise<PickedLocalFile | null> {
   const sources = resolveImportSources(request.sources);
   if (sources.length === 0) return null;
-  if (sources[0] === "device") {
-    const picked = await pickFromDevice(request.filters);
-    if (picked) return picked;
-    const fallback = sources.find((source) => source !== "device");
-    if (!fallback) return null;
-    return openImportPrompt(request, sources, fallback);
-  }
   return openImportPrompt(request, sources, sources[0]);
 }
 

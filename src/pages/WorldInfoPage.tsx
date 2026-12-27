@@ -17,6 +17,7 @@ import {
   saveWorldEntry,
   saveWorldInfoSettings,
   selectedBookName,
+  showLibraryHome,
   toggleActiveWorldBook,
   worldBooks,
   worldEntries,
@@ -35,9 +36,7 @@ import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, confirmDe
 import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
-import { syncLibrarySubpage } from "../uiState";
-import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
-import { LibraryTabs } from "../components/LibraryTabs";
+import { PageFrame } from "../components/PageFrame";
 
 interface EntryDraft {
   comment: string;
@@ -520,7 +519,6 @@ export function WorldInfoPage() {
   const stack = createNavStack<Route>(
     initialListDetailRoutes<Route>({ kind: "list" }, { kind: "detail" }),
   );
-  const sidebarStack = createNavStack(["list"]);
 
   toastSignal(() => worldNotice(), () => worldNotice.set(""), { testID: "world-notice" });
 
@@ -770,7 +768,6 @@ export function WorldInfoPage() {
     return config().active_world_books.includes(fileId);
   }
 
-  const headerStyle = pageHeaderStyle();
 
   function worldListActions(): HeaderAction[] {
     return [
@@ -797,7 +794,6 @@ export function WorldInfoPage() {
 
   const listView = (
     <>
-            {isCompact() ? <LibraryTabs /> : null}
             {isCompact() ? null : (
               <View class="flex-row items-center justify-end gap-3 border-b border-border px-4 py-4">
                 <ActionButton
@@ -824,7 +820,7 @@ export function WorldInfoPage() {
                     </Text>
                   ) : worldBooks().length === 0 ? (
                     <EmptyState
-                      glyph="📖"
+                      icon="book"
                       title="还没有世界书"
                       class="py-10"
                     />
@@ -1187,7 +1183,7 @@ export function WorldInfoPage() {
                     {filteredEntries().length === 0 && editingId() === "" ? (
                       <View testID="world-empty">
                         <EmptyState
-                          glyph="✦"
+                          icon="sparkles"
                           title={
                             worldEntries().length === 0
                               ? "这本世界书还没有条目"
@@ -1269,7 +1265,7 @@ export function WorldInfoPage() {
               </View>
             ) : (
               <EmptyState
-                glyph="📖"
+                icon="book"
                 title="选择或导入一本世界书"
                 class="flex-1"
               />
@@ -1304,12 +1300,13 @@ export function WorldInfoPage() {
           </DialogScroll>
         </AppDialog>
       ) : null}
-      <ListDetailLayout
+      <ListDetailLayout<Route>
         testID="world"
         sidebarTitle="世界书"
-        sidebarStack={sidebarStack}
         stack={stack}
-        headerStyle={headerStyle}
+        compactRoot={{ kind: "list" }}
+        desktopRoot={{ kind: "detail" }}
+        
         list={listView}
         isListRoute={(route) => route.kind === "list"}
         detail={(route) =>
@@ -1319,7 +1316,7 @@ export function WorldInfoPage() {
           <NavPage
             testID={`world-detail-${route.kind}`}
             title={routeTitle(route)}
-            headerStyle={headerStyle}
+            
           >
             {content}
           </NavPage>
@@ -1329,8 +1326,11 @@ export function WorldInfoPage() {
             testID={`world-page-${route.kind}`}
             title={routeTitle(route)}
             hidesBottomBarWhenPushed={!isList}
-            headerStyle={headerStyle}
-            onBack={isList ? undefined : () => stack.pop()}
+            rootBack={isList}
+            
+            onBack={isList ? showLibraryHome : () => stack.pop()}
+            backTestID={isList ? "library-back" : undefined}
+            onBackPress={isList ? showLibraryHome : undefined}
             actions={isList ? () => worldListActions() : undefined}
             primaryAction={
               () =>
@@ -1342,10 +1342,6 @@ export function WorldInfoPage() {
             {content}
           </PageFrame>
         )}
-        onCompactChange={(routes) => {
-          const top = routes[routes.length - 1];
-          syncLibrarySubpage("worldinfo", top?.kind);
-        }}
       />
     </View>
   );

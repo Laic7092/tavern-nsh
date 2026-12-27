@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const TREE_CHAT = JSON.stringify({
   user_name: "User",
@@ -29,6 +29,7 @@ async function importChat(app: Awaited<ReturnType<typeof openTestApp>>, name: st
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
 }
 
 async function configureLocalModel(app: Awaited<ReturnType<typeof openTestApp>>) {

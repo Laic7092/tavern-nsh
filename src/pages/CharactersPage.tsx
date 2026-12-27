@@ -18,6 +18,7 @@ import {
   page,
   ready,
   showCharacterDetail,
+  showLibraryHome,
   startChatWith,
   startChatWithGreeting,
   toggleCharacterFavorite,
@@ -29,8 +30,7 @@ import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
 import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
-import { PageActionButton, PageFrame, pageHeaderStyle } from "../components/PageFrame";
-import { LibraryTabs } from "../components/LibraryTabs";
+import { PageActionButton, PageFrame } from "../components/PageFrame";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { avatarShapeClass } from "../preferences";
@@ -38,7 +38,6 @@ import { pickImport } from "../filePicker";
 import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
 import { type HeaderAction } from "../headerActions";
-import { syncLibrarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
   return raw
@@ -384,7 +383,6 @@ export function CharactersPage() {
   const stack = createNavStack<Route>(
     initialListDetailRoutes<Route>({ kind: "list" }, initialDetailRoute),
   );
-  const sidebarStack = createNavStack(["list"]);
 
   toastSignal(() => notice(), () => notice.set(""), {
     testID: "characters-notice",
@@ -642,7 +640,6 @@ export function CharactersPage() {
     }
   }
 
-  const headerStyle = pageHeaderStyle();
 
   function charactersListActions(): HeaderAction[] {
     return [
@@ -677,7 +674,6 @@ export function CharactersPage() {
 
   const listView = (
     <>
-            {isCompact() ? <LibraryTabs /> : null}
             <View class="gap-3 border-b border-border px-4 py-4">
               {!isCompact() ? (
                 <View class="flex-row items-center justify-end gap-3">
@@ -761,13 +757,13 @@ export function CharactersPage() {
                     </Text>
                   ) : characters().length === 0 ? (
                     <EmptyState
-                      glyph="👤"
+                      icon="person"
                       title="还没有角色"
                       class="py-10"
                     />
                   ) : filteredCharacters().length === 0 ? (
                     <EmptyState
-                      glyph="⌕"
+                      icon="search"
                       title="没有匹配的角色"
                       class="py-8"
                     />
@@ -1174,7 +1170,7 @@ export function CharactersPage() {
               />
   ) : (
 <EmptyState
-                glyph="✦"
+                icon="sparkles"
                 title="选择一个角色查看详情"
                 class="flex-1"
               />
@@ -1222,12 +1218,13 @@ export function CharactersPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      <ListDetailLayout
+      <ListDetailLayout<Route>
         testID="characters"
         sidebarTitle="角色"
-        sidebarStack={sidebarStack}
         stack={stack}
-        headerStyle={headerStyle}
+        compactRoot={{ kind: "list" }}
+        desktopRoot={{ kind: "detail" }}
+        
         list={listView}
         isListRoute={(route) => route.kind === "list"}
         detail={(route) =>
@@ -1238,7 +1235,7 @@ export function CharactersPage() {
             testID={`characters-detail-${route.kind}`}
             title={routeTitle(route)}
             header={desktopHeader(route)}
-            headerStyle={headerStyle}
+            
             onDismiss={() => {
               if (route.kind === "book") closeCharacterBook();
             }}
@@ -1251,14 +1248,15 @@ export function CharactersPage() {
             testID={`characters-page-${route.kind}`}
             title={routeTitle(route)}
             hidesBottomBarWhenPushed={!isList}
+            rootBack={isList}
             popOnBack={!(route.kind === "edit" && !editingIsNew())}
             onBackPress={() => {
-              if (route.kind === "edit" && !editingIsNew()) cancelEdit();
+              if (isList) showLibraryHome();
+              else if (route.kind === "edit" && !editingIsNew()) cancelEdit();
             }}
-            headerStyle={headerStyle}
             onBack={
               isList
-                ? undefined
+                ? showLibraryHome
                 : route.kind === "edit"
                   ? cancelEdit
                   : route.kind === "book"
@@ -1269,11 +1267,13 @@ export function CharactersPage() {
                     : () => stack.pop()
             }
             backTestID={
-              route.kind === "edit"
-                ? "edit-character-back"
-                : route.kind === "book"
-                  ? "book-back"
-                  : undefined
+              isList
+                ? "library-back"
+                : route.kind === "edit"
+                  ? "edit-character-back"
+                  : route.kind === "book"
+                    ? "book-back"
+                    : undefined
             }
             actions={
               isList
@@ -1294,10 +1294,6 @@ export function CharactersPage() {
             {content}
           </PageFrame>
         )}
-        onCompactChange={(routes) => {
-          const top = routes[routes.length - 1];
-          syncLibrarySubpage("characters", top?.kind);
-        }}
       />
     </View>
   );

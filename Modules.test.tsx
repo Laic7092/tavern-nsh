@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 test("quick replies can be created, edited, used and deleted", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
@@ -124,6 +124,7 @@ test("backup export and import restores quick reply data", async () => {
     },
   ]);
   await app.press("id:backup-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:backup-import-summary", { timeout: 30000 });
   expect(app.texts().some((text) => text.includes("已导入备份"))).toBe(true);
   await app.press("id:nav-library");

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const COMPANION_CARD = JSON.stringify({
   spec: "chara_card_v2",
@@ -54,6 +54,7 @@ test("groups can be created, edited, started and send messages", async () => {
   await app.press("id:library-tab-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
+  await pickDeviceFile(app);
   await app.waitFor("text:伙伴", { timeout: 15000 });
 
   await configureModel(app);

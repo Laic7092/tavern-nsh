@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const DEPTH_CHAT = JSON.stringify({
   user_name: "User",
@@ -28,6 +28,7 @@ test("chat sidebar searches message content and shows snippets", async () => {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:chat-row-星河会话.jsonl", { timeout: 15000 });
   await app.waitFor("text:雾港秘闻藏在钟楼", { timeout: 15000 });
   await app.type("id:chat-search", "钟楼");
@@ -51,6 +52,7 @@ test("chat message branch and delete undo", async () => {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:message-more-3", { timeout: 15000 });
   await app.press("id:message-more-1");
   await app.press("id:branch-message-1");
@@ -117,6 +119,7 @@ test("chat context token usage and budget warning", async () => {
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:chat-row-长篇会话.jsonl", { timeout: 15000 });
   await app.press("id:chat-context");
   await app.waitFor("id:context-warning", { timeout: 15000 });

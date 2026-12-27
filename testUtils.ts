@@ -9,3 +9,9 @@ export async function openTestApp(
     host: { params: { isolatedTestData: true, testHost: true } },
   });
 }
+
+/** Confirm the in-app import sheet's local-file action (opens the OS picker). */
+export async function pickDeviceFile(app: App) {
+  await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
+  await app.press("id:file-picker-device");
+}

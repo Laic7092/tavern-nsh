@@ -1,4 +1,4 @@
-import { computed, host, keyboardFrame, platform, windowSize } from "nsh";
+import { computed, host, keyboardFrame, platform, signal, windowSize } from "nsh";
 import type { NavStackState } from "nsh/base";
 
 /**
@@ -57,11 +57,13 @@ export const chatInputKeyProps = platform.desktop
   ? { submitBehavior: "submit" as const, returnKeyType: "send" as const }
   : { submitBehavior: "newline" as const, returnKeyType: "default" as const };
 
-/** App shell sidebar: hidden on compact, rail on medium, full on expanded. */
+/** Desktop sidebar has exactly two states; compact uses bottom tabs instead. */
+export const sidebarCollapsed = signal(false);
+
 export const appSidebar = computed(() => {
-  if (isCompact()) return { visible: false, expanded: false, width: 0 };
-  if (isWideSidebar()) return { visible: true, expanded: true, width: 232 };
-  return { visible: true, expanded: false, width: 80 };
+  if (isCompact()) return { expanded: false, width: 0 };
+  const expanded = !sidebarCollapsed();
+  return { expanded, width: expanded ? 232 : 64 };
 });
 
 /** Shared page frame spacing used by PageScaffold and page-level content. */

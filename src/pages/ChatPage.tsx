@@ -19,7 +19,6 @@ import {
   AlertDialog,
   Button,
   ContextMenu,
-  createNavStack,
   Input,
   Menu,
   MenuItem,
@@ -39,6 +38,7 @@ import {
   chatError,
   chatSearchResults,
   chats,
+  chatStack,
   chatTargets,
   clearChatSummary,
   config,
@@ -69,7 +69,6 @@ import {
   importChat,
   importChatLore,
   importing,
-  librarySection,
   loadAllChatLists,
   loadChatBindings,
   loadPromptPresets,
@@ -81,8 +80,9 @@ import {
   openSettings,
   nudgeReply,
   openChat,
+  openChatPane,
+  openLibrarySection,
   page,
-  showPage,
   promptPresets,
   refreshContextStats,
   regenerateReply,
@@ -113,7 +113,6 @@ import {
   worldBooks,
 } from "../store";
 import { loadQuickReplySets, quickReplySets } from "../quickReplies";
-import type { LibrarySection } from "../store";
 import type {
   CharacterItem,
   ChatCheckpointItem,
@@ -128,7 +127,6 @@ import {
   isSlashCommand,
 } from "../slashCommands";
 import type { CharacterChatEntry } from "../store";
-import { chatMobilePane, setLibrarySubpage } from "../uiState";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { ListDetailLayout } from "../components/ListDetail";
@@ -969,11 +967,6 @@ export function ChatPage() {
   const checkpointPosition = signal(-1);
   const checkpointSaving = signal(false);
   const confirmRestoreCheckpoint = signal("");
-  const mobileStack = createNavStack<"list" | "chat" | "context">(
-    chatMobilePane() === "chat" && selected() ? ["list", "chat"] : ["list"],
-  );
-  const sidebarStack = createNavStack(["list"]);
-  const chatDetailStack = createNavStack(["chat"]);
   let messageScroll: ScrollRef | null = null;
   let lastScrollContentHeight = 0;
   let lastScrollOffset = 0;
@@ -1454,8 +1447,8 @@ export function ChatPage() {
     void loadWorldBooks();
     void loadQuickReplySets();
     if (isCompact()) {
-      const routes = mobileStack.routes();
-      if (routes[routes.length - 1] !== "context") mobileStack.push("context");
+      const routes = chatStack.routes();
+      if (routes[routes.length - 1] !== "context") chatStack.push("context");
     } else {
       contextOpen.set(true);
     }
@@ -1463,9 +1456,8 @@ export function ChatPage() {
 
   function closeConversationContext() {
     if (isCompact()) {
-      if (mobileStack.routes()[mobileStack.routes().length - 1] === "context") {
-        mobileStack.pop();
-      }
+      const routes = chatStack.routes();
+      if (routes[routes.length - 1] === "context") chatStack.pop();
     } else {
       contextOpen.set(false);
     }
@@ -1477,7 +1469,7 @@ export function ChatPage() {
     messageMenu.set(-1);
     contextOpen.set(false);
     followOutput.set(true);
-    openMobileChat();
+    openChatPane();
     void openChat(chat, character);
   }
 
@@ -1488,7 +1480,7 @@ export function ChatPage() {
     messageMenu.set(-1);
     contextOpen.set(false);
     followOutput.set(true);
-    openMobileChat();
+    openChatPane();
     void startNewChatFor(character);
   }
 
@@ -1524,7 +1516,7 @@ export function ChatPage() {
   async function openChatManagerFor(
     character: CharacterItem,
     chat: ChatItem,
-    mode: "default" | "rename" | "delete" = "default",
+    mode: "default" | "rename" = "default",
   ) {
     if (sending()) return;
     editingIndex.set(-1);
@@ -1534,15 +1526,46 @@ export function ChatPage() {
     await openChat(chat, character);
     if (currentChat()?.file_name !== chat.file_name) return;
     if (selected()?.avatar !== character.avatar) return;
-    if (isCompact()) openMobileChat();
+    if (isCompact()) openChatPane();
     renamingChat.set(false);
     chatManagerOpen.set(true);
     if (mode === "rename") {
       renameDraft.set(fileStem(chat.file_name));
       renamingChat.set(true);
-    } else if (mode === "delete") {
-      await beginDeleteChat();
     }
+  }
+
+  async function confirmDeleteChatFor(
+    character: CharacterItem,
+    chat: ChatItem,
+  ) {
+    if (sending()) return;
+    editingIndex.set(-1);
+    messageMenu.set(-1);
+    const related = allChats()
+      .filter((entry) => entry.character.avatar === character.avatar)
+      .map((entry) => entry.chat);
+    const childCount = (buildChatTree(related).children.get(chat.file_name) ?? []).length;
+    if (childCount > 0) {
+      const result = await AlertDialog.show({
+        title: "删除聊天",
+        description: `当前聊天有 ${childCount} 个子分支，请选择删除方式。`,
+        actions: [
+          { id: "cancel", label: "取消", role: "cancel" },
+          { id: "promote", label: "仅删除当前分支", role: "destructive" },
+          { id: "tree", label: "删除整个分支树", role: "destructive" },
+        ],
+      });
+      if (result.action === "promote") void deleteChat(character, chat.file_name, "promote");
+      else if (result.action === "tree") void deleteChat(character, chat.file_name, "tree");
+      return;
+    }
+    const ok = await confirmDestructiveDelete({
+      title: "删除聊天",
+      description: "删除后无法恢复，确定删除当前聊天吗？",
+      confirmLabel: "确认删除",
+    });
+    if (ok) void deleteChat(character, chat.file_name);
   }
 
   function beginRenameChat() {
@@ -1556,7 +1579,6 @@ export function ChatPage() {
   async function beginDeleteChat() {
     if (!currentChat() || sending()) return;
     renamingChat.set(false);
-    chatManagerOpen.set(true);
     if (currentChildCount() > 0) {
       const result = await AlertDialog.show({
         title: "删除聊天",
@@ -1569,7 +1591,6 @@ export function ChatPage() {
       });
       if (result.action === "promote") deleteCurrentChat("promote");
       else if (result.action === "tree") deleteCurrentChat("tree");
-      else closeChatManager();
       return;
     }
     const ok = await confirmDestructiveDelete({
@@ -1578,7 +1599,6 @@ export function ChatPage() {
       confirmLabel: "确认删除",
     });
     if (ok) deleteCurrentChat("simple");
-    else closeChatManager();
   }
 
   function messageActionItems(
@@ -1911,7 +1931,7 @@ export function ChatPage() {
       },
       "export-json": () => void exportChat(character, chat.file_name),
       "export-txt": () => void exportChatTxt(character, chat.file_name),
-      delete: () => void openChatManagerFor(character, chat, "delete"),
+      delete: () => void confirmDeleteChatFor(character, chat),
     };
     actions[action]?.();
   }
@@ -1990,7 +2010,7 @@ export function ChatPage() {
           testID={`chat-menu-delete-${chat.file_name}`}
           disabled={disabled}
           destructive
-          onSelect={() => void openChatManagerFor(character, chat, "delete")}
+          onSelect={() => void confirmDeleteChatFor(character, chat)}
           class={`${menuItemClass} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}
         >
           <Text class="text-sm text-destructive">删除聊天…</Text>
@@ -2107,20 +2127,11 @@ export function ChatPage() {
     }
   }
 
-  function openMobileChat() {
-    chatMobilePane.set("chat");
-    if (!isCompact()) return;
-    const routes = mobileStack.routes();
-    if (routes[routes.length - 1] !== "chat") {
-      mobileStack.push("chat");
-    }
-  }
-
   function selectConversationContext() {
     if (isCompact()) {
-      const routes = mobileStack.routes();
+      const routes = chatStack.routes();
       if (routes[routes.length - 1] === "context") {
-        mobileStack.pop();
+        chatStack.pop();
       } else {
         openConversationContext();
       }
@@ -2132,13 +2143,6 @@ export function ChatPage() {
       openConversationContext();
     }
   }
-
-  const showSidebar = computed(
-    () => !isCompact() || chatMobilePane() === "list" || !selected(),
-  );
-  const showChatPane = computed(
-    () => !isCompact() || (chatMobilePane() === "chat" && !!selected()),
-  );
   const canRegenerate = computed(() => {
     const chat = currentChat();
     const messages = chat?.messages ?? [];
@@ -2149,12 +2153,6 @@ export function ChatPage() {
     );
   });
 
-  const nativeHeaderStyle = {
-    backgroundColor: token("card"),
-    color: token("card-foreground"),
-    tintColor: token("primary"),
-  };
-
   const chatListActions = (): HeaderAction[] => [
     {
       key: "manage-groups",
@@ -2164,9 +2162,7 @@ export function ChatPage() {
       onPress: () => {
         editingIndex.set(-1);
         contextOpen.set(false);
-        showPage("library");
-        librarySection.set("groups");
-        setLibrarySubpage("groups", false);
+        openLibrarySection("groups");
       },
     },
     ...(selected()
@@ -2621,11 +2617,59 @@ export function ChatPage() {
     </>
   );
 
+  const composerDockStyle = () => {
+    const base = {
+      paddingLeft: isCompact() ? 10 : 16,
+      paddingRight: isCompact() ? 10 : 16,
+      paddingBottom: isCompact() ? 8 : 12,
+    };
+    if (isTerminalIdiom) {
+      return { ...base, paddingTop: 4 };
+    }
+    return {
+      ...base,
+      position: "absolute" as const,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      pointerEvents: "box-none" as const,
+      zIndex: 10,
+    };
+  };
+
+  const composerGlassStyle = () => {
+    const dark = colorScheme() === "dark";
+    return {
+      borderWidth: 1,
+      borderColor: dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.72)",
+      backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
+      backdropFilter: "blur(32px) saturate(190%)",
+      glassEffect: "regular" as const,
+      overflow: "hidden" as const,
+      boxShadow: [
+        {
+          x: 0,
+          y: 12,
+          blur: 32,
+          spread: 0,
+          color: dark ? "rgba(0,0,0,0.42)" : "rgba(15,23,42,0.18)",
+        },
+        {
+          x: 0,
+          y: 1,
+          blur: 1,
+          spread: 0,
+          color: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.65)",
+        },
+      ],
+    };
+  };
+
   const chatView = (
         <View class="flex-1 bg-background">
           {selected() ? (
             <View class="flex-1 flex-row">
-              <View class="flex-1 flex-col">
+              <View class="flex-1 flex-col" style={{ position: "relative" }}>
                 {isCompact() || usesSystemHeader() ? (
                   currentChatPath().length > 1 ? (
                     <View
@@ -2772,13 +2816,19 @@ export function ChatPage() {
                 >
                   <View
                     testID="chat-messages-inner"
-                    class="gap-4 py-5"
+                    class="gap-4"
                     style={{
                       ...chatWidthStyle(),
                       width: "100%",
                       alignSelf: "center",
                       paddingLeft: 24,
                       paddingRight: 24,
+                      paddingTop: 20,
+                      paddingBottom: isTerminalIdiom
+                        ? 20
+                        : isCompact()
+                          ? 96
+                          : 108,
                     }}
                   >
                     <Each
@@ -3070,7 +3120,6 @@ export function ChatPage() {
                               ) : null}
                               <MoreMenu
                                 testID={`message-more-${row().index}`}
-                                label="⋯"
                                 tone="ghost"
                                 accessibilityLabel="消息操作"
                                 class="h-7 px-2"
@@ -3140,30 +3189,34 @@ export function ChatPage() {
                     {currentChat() &&
                     currentChat()!.messages.length === 0 &&
                     !sending() ? (
-                      <EmptyState glyph="✦" title="还没有消息" />
+                      <EmptyState icon="sparkles" title="还没有消息" />
                     ) : null}
                   </View>
                 </Scroll>
-                {!followOutput() &&
-                (currentChat()?.messages.length ?? 0) > 0 ? (
-                  <View
-                    style={{
-                      position: "absolute",
-                      right: 16,
-                      bottom: 16,
-                    }}
-                  >
-                    <ActionButton
-                      testID="scroll-to-bottom"
-                      label="↓ 回到底部"
-                      tone="outline"
-                      onPress={scrollToBottom}
-                    />
-                  </View>
-                ) : null}
                 </View>
 
-                <View class="gap-2 border-t border-border bg-card px-4 py-3">
+                <View style={composerDockStyle()}>
+                  <View
+                    class="gap-2"
+                    style={{
+                      ...chatWidthStyle(),
+                      width: "100%",
+                      alignSelf: "center",
+                      pointerEvents: "box-none",
+                    }}
+                  >
+                    {!followOutput() &&
+                    (currentChat()?.messages.length ?? 0) > 0 ? (
+                      <View class="flex-row justify-end">
+                        <ActionButton
+                          testID="scroll-to-bottom"
+                          label="↓ 回到底部"
+                          tone="outline"
+                          class="rounded-full"
+                          onPress={scrollToBottom}
+                        />
+                      </View>
+                    ) : null}
                   {deletedMessage() &&
                   currentChat()?.file_name === deletedMessage()!.file ? (
                     <View
@@ -3189,16 +3242,22 @@ export function ChatPage() {
                       </View>
                     </View>
                   ) : null}
+                  <View
+                    testID="chat-composer"
+                    class="gap-2 rounded-[28px] border p-1.5"
+                    style={composerGlassStyle()}
+                  >
                   {pendingAttachments().length > 0 ? (
                     <View
                       testID="pending-attachments"
-                      class="flex-row flex-wrap gap-2"
+                      class="flex-row flex-wrap gap-2 px-1 pt-1"
                     >
                       <Each of={pendingAttachments()} key={(attachment) => attachment.id}>
                         {(attachment, index) => (
                           <View
                             testID={`pending-attachment-${index()}`}
-                            class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-2 py-1.5"
+                            class="flex-row items-center gap-2 rounded-xl border border-border/70 bg-background/75 px-2 py-1.5"
+                            style={{ maxWidth: "100%" }}
                           >
                             {isImageAttachment(attachment()) &&
                             attachment().data_url ? (
@@ -3209,7 +3268,7 @@ export function ChatPage() {
                                 style={{ width: 30, height: 30 }}
                               />
                             ) : null}
-                            <View class="gap-0.5">
+                            <View class="gap-0.5" style={{ minWidth: 0, flexShrink: 1 }}>
                               <Text
                                 class="text-xs text-card-foreground"
                                 style={{ numberOfLines: 1 }}
@@ -3237,24 +3296,25 @@ export function ChatPage() {
                       </Each>
                     </View>
                   ) : null}
-                  <View class="flex-row items-end gap-2">
+                  <View class="flex-row items-end gap-1">
                     <MoreMenu
                       testID="chat-input-actions"
                       accessibilityLabel={t("chat.quickActions")}
-                      label="⋯"
-                      tone="outline"
+                      tone="ghost"
                       size="md"
-                      class={isCompact() ? "h-10 w-10 px-0" : undefined}
+                      class="h-10 w-10 rounded-full px-0"
                       items={[
                         {
                           id: "regenerate",
                           label: "重新生成回复",
+                          symbol: "arrow.clockwise",
                           testID: "input-action-regenerate",
                           disabled: !canRegenerate(),
                         },
                         {
                           id: "continue",
                           label: "续写",
+                          symbol: "arrow.right.circle",
                           testID: "input-action-continue",
                           disabled:
                             sending() ||
@@ -3264,18 +3324,21 @@ export function ChatPage() {
                         {
                           id: "impersonate",
                           label: "代写",
+                          symbol: "square.and.pencil",
                           testID: "input-action-impersonate",
                           disabled: sending() || !currentChat(),
                         },
                         {
                           id: "nudge",
                           label: "旁白推进",
+                          symbol: "text.bubble",
                           testID: "input-action-nudge",
                           disabled: sending() || !currentChat(),
                         },
                         {
                           id: "context",
                           label: t("chat.context"),
+                          symbol: "info.circle",
                           testID: "input-action-context",
                         },
                         ...(nonVisibleMessageCount() > 0
@@ -3285,6 +3348,7 @@ export function ChatPage() {
                                 label: showHiddenMessages()
                                   ? `收起隐藏消息 (${nonVisibleMessageCount()})`
                                   : `显示隐藏消息 (${nonVisibleMessageCount()})`,
+                                symbol: showHiddenMessages() ? "eye.slash" : "eye",
                                 testID: "input-action-hidden",
                               },
                             ]
@@ -3292,6 +3356,7 @@ export function ChatPage() {
                         {
                           id: "transcribe",
                           label: t("chat.transcribe"),
+                          symbol: "mic",
                           testID: "input-action-transcribe",
                           disabled: sending() || transcribing(),
                         },
@@ -3300,12 +3365,14 @@ export function ChatPage() {
                     />
                     <ActionButton
                       testID="attach-button"
-                      label="📎"
-                      tone="outline"
+                      label={t("chat.attach")}
+                      icon="attach"
+                      hideLabel
+                      tone="ghost"
                       size="md"
                       accessibilityLabel={t("chat.attach")}
                       disabled={sending()}
-                      class={isCompact() ? "h-10 w-10 px-0" : "h-9 w-9 px-0"}
+                      class="h-10 w-10 rounded-full px-0"
                       onPress={() => void pickAttachment()}
                     />
                     <Input
@@ -3325,14 +3392,12 @@ export function ChatPage() {
                       onChange={(event: { value: string }) =>
                         draft.set(event.value)
                       }
-                      class={
-                        isCompact()
-                          ? "flex-1 rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground"
-                          : "flex-1 rounded-2xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
-                      }
+                      class="flex-1 border-0 bg-transparent px-2 py-2 text-sm text-foreground"
                       style={{
-                        minHeight: isCompact() ? 40 : 44,
+                        minHeight: 40,
                         maxHeight: isCompact() ? 110 : 140,
+                        minWidth: 0,
+                        flexShrink: 1,
                       }}
                     />
                     {sending() ? (
@@ -3341,6 +3406,7 @@ export function ChatPage() {
                         label={t("chat.stop")}
                         tone="destructive"
                         size="md"
+                        class="h-10 rounded-full px-4"
                         onPress={cancelGeneration}
                       />
                     ) : (
@@ -3349,7 +3415,7 @@ export function ChatPage() {
                         label={t("chat.send")}
                         tone="primary"
                         size="md"
-                        class={isCompact() ? "h-10 px-3.5" : undefined}
+                        class="h-10 rounded-full px-4"
                         disabled={
                           draft().trim() === "" &&
                           pendingAttachments().length === 0
@@ -3357,6 +3423,8 @@ export function ChatPage() {
                         onPress={submitDraft}
                       />
                     )}
+                  </View>
+                  </View>
                   </View>
                 </View>
               </View>
@@ -3367,7 +3435,7 @@ export function ChatPage() {
             </View>
           ) : (
             <EmptyState
-              glyph="💬"
+              icon="chat"
               title={t("chat.emptyTitle")}
               class="flex-1"
             >
@@ -3433,15 +3501,13 @@ export function ChatPage() {
       <ListDetailLayout
         testID="chat"
         sidebarTitle="聊天"
-        sidebarStack={sidebarStack}
-        stack={chatDetailStack}
-        compactStack={mobileStack}
-        headerStyle={nativeHeaderStyle}
+        stack={chatStack}
+        compactRoot="list"
+        desktopRoot="chat"
         list={sidebarView}
-        isListRoute={() => false}
-        compactIsList={(route) => route === "list"}
+        isListRoute={(route) => route === "list"}
         detail={(route) =>
-          route === "context" ? (
+          route === "context" && isCompact() ? (
             <ConversationContext
               compactMode
               onClose={closeConversationContext}
@@ -3462,7 +3528,7 @@ export function ChatPage() {
             }
             headerLeft={characterFilterControl()}
             headerRight={chatListHeaderRight()}
-            headerStyle={nativeHeaderStyle}
+            
             headerVisible={usesSystemHeader()}
           >
             {content}
@@ -3473,7 +3539,7 @@ export function ChatPage() {
             testID="chat-detail-page"
             title={selected()?.name ?? "聊天"}
             headerRight={chatHeaderRight()}
-            headerStyle={nativeHeaderStyle}
+            
             headerVisible={usesSystemHeader()}
           >
             {content}
@@ -3491,7 +3557,7 @@ export function ChatPage() {
                   actions={chatListHeaderRight()}
                 />
               }
-              headerStyle={nativeHeaderStyle}
+              
               headerLeft={characterFilterControl()}
               headerRight={chatListHeaderRight()}
               ios={
@@ -3513,7 +3579,7 @@ export function ChatPage() {
                   backTestID="context-back"
                 />
               }
-              headerStyle={nativeHeaderStyle}
+              
               hidesBottomBarWhenPushed
             >
               {content}
@@ -3525,12 +3591,12 @@ export function ChatPage() {
               header={
                 <DesktopNavHeader
                   title={selected()?.name ?? "聊天"}
-                  onBack={() => mobileStack.pop()}
+                  onBack={() => chatStack.pop()}
                   backTestID="chat-back"
                   actions={chatHeaderRight()}
                 />
               }
-              headerStyle={nativeHeaderStyle}
+              
               headerRight={chatHeaderRight()}
               ios={
                 usesNativeIOSHeader()
@@ -3543,21 +3609,10 @@ export function ChatPage() {
             </NavPage>
           )
         }
-        onCompactChange={(routes) => {
-          const top = routes[routes.length - 1];
-          if (top === "chat" || top === "context") {
-            chatMobilePane.set("chat");
-          } else {
-            chatMobilePane.set("list");
-            editingIndex.set(-1);
-            messageMenu.set(-1);
-            contextOpen.set(false);
-          }
-        }}
         inline={({ list }) => (
           <>
-            {showSidebar() ? list : null}
-            {showChatPane() ? chatView : null}
+            {list}
+            {chatView}
           </>
         )}
       />

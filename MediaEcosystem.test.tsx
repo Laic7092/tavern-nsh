@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const TRANSLATED_CHAT = JSON.stringify({
   user_name: "User",
@@ -33,6 +33,7 @@ test("message translation renders, persists, clears and fails gracefully", async
     },
   ]);
   await app.press("id:import-chat");
+  await pickDeviceFile(app);
   await app.waitFor("id:message-translation-0", { timeout: 15000 });
   await app.waitFor("text:Translated text", { timeout: 15000 });
   await app.waitFor("text:原始文本", { timeout: 15000 });
@@ -129,6 +130,7 @@ test("media settings persist and image/TTS/STT actions fail gracefully without n
   ]);
   await app.press("id:chat-input-actions");
   await app.press("id:input-action-transcribe");
+  await pickDeviceFile(app);
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("语音转写失败")),
     { timeout: 15000 },

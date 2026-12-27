@@ -1,6 +1,7 @@
 import { computed, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, NavPage } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
+import { showLibraryHome } from "../store";
 import {
   deleteRegexScript,
   loadRegexScripts,
@@ -18,9 +19,7 @@ import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, Swi
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
-import { syncLibrarySubpage } from "../uiState";
-import { PageActionButton, PageFrame, pageHeaderStyle } from "../components/PageFrame";
-import { LibraryTabs } from "../components/LibraryTabs";
+import { PageActionButton, PageFrame } from "../components/PageFrame";
 
 function targetLabel(target: RegexTarget): string {
   if (target === "user") return "用户输入";
@@ -48,7 +47,6 @@ export function RegexPage() {
   const stack = createNavStack<Route>(
     initialListDetailRoutes<Route>({ kind: "list" }, { kind: "editor" }),
   );
-  const sidebarStack = createNavStack(["list"]);
 
   toastSignal(() => regexNotice(), () => regexNotice.set(""), { testID: "regex-notice" });
 
@@ -157,7 +155,6 @@ export function RegexPage() {
     draftTarget.set(target);
   }
 
-  const headerStyle = pageHeaderStyle();
   const newButton = () => (
     <ActionButton
       testID="regex-new"
@@ -191,7 +188,6 @@ export function RegexPage() {
 
   const listView = (
     <>
-      {isCompact() ? <LibraryTabs /> : null}
       {isCompact() ? null : (
         <View class="flex-row items-center justify-end border-b border-border px-4 py-3">
           {newButton()}
@@ -211,7 +207,7 @@ export function RegexPage() {
             </Text>
           ) : (
             <EmptyState
-              glyph="🪄"
+              icon="wand"
               title="还没有正则脚本"
               class="py-10"
             />
@@ -384,12 +380,13 @@ export function RegexPage() {
 
   const pageBody = (
     <View class="flex-1 flex-col bg-background">
-      <ListDetailLayout
+      <ListDetailLayout<Route>
         testID="regex"
         sidebarTitle="正则脚本"
-        sidebarStack={sidebarStack}
         stack={stack}
-        headerStyle={headerStyle}
+        compactRoot={{ kind: "list" }}
+        desktopRoot={{ kind: "editor" }}
+        
         list={listView}
         isListRoute={(route) => route.kind === "list"}
         detail={(route) =>
@@ -399,7 +396,7 @@ export function RegexPage() {
           <NavPage
             testID="regex-editor-page"
             title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-            headerStyle={headerStyle}
+            
           >
             {content}
           </NavPage>
@@ -415,8 +412,11 @@ export function RegexPage() {
                   : "新建正则脚本"
             }
             hidesBottomBarWhenPushed={!isList}
-            headerStyle={headerStyle}
-            onBack={isList ? undefined : () => stack.pop()}
+            rootBack={isList}
+            
+            onBack={isList ? showLibraryHome : () => stack.pop()}
+            backTestID={isList ? "library-back" : undefined}
+            onBackPress={isList ? showLibraryHome : undefined}
             actions={
               isList
                 ? () => regexListActions()
@@ -427,10 +427,6 @@ export function RegexPage() {
             {content}
           </PageFrame>
         )}
-        onCompactChange={(routes) => {
-          const top = routes[routes.length - 1];
-          syncLibrarySubpage("regex", top?.kind);
-        }}
       />
     </View>
   );

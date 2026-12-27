@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openTestApp } from "./testUtils";
+import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const PACKAGE_MANIFEST = {
   id: "demo-pack",
@@ -95,6 +95,7 @@ test("extension packages validate, import applied content, disable, enable and r
     }),
   ]);
   await app.press("id:extensions-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:extensions-error", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("导入扩展包失败"))).toBe(
     true,
@@ -103,6 +104,7 @@ test("extension packages validate, import applied content, disable, enable and r
 
   app.onPick(() => [manifestFile("demo-pack.json", PACKAGE_MANIFEST)]);
   await app.press("id:extensions-import");
+  await pickDeviceFile(app);
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
   expect(
     app.texts().some((text) => text.includes("已导入扩展包：示例扩展包")),

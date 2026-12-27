@@ -1,6 +1,7 @@
 import { colorScheme, computed, List, safeArea, safeAreaInsets, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX, Signal } from "nsh";
 import { dismissToast, toasts } from "../toast";
+import { AppIcon, type IconName } from "../icons";
 import {
   AlertDialog,
   Button,
@@ -54,20 +55,13 @@ export function AppDialog(props: {
   onCancel: () => void;
   /** Width token; compact hosts and native sheets fill the available width. */
   size: DialogSize;
-  /** Palette layout: full-height on compact, tall panel on larger screens. */
-  variant?: "dialog" | "palette";
   panelTestID?: string;
   panelClass?: string;
   children?: JSX.Element;
 }) {
   const sheet = usesNativeSheet();
-  const compact = isCompact();
-  const palette = props.variant === "palette";
-  const defaultClass = palette
-    ? compact
-      ? "bg-background"
-      : "gap-0 overflow-hidden border border-border bg-background"
-    : "gap-4 rounded-2xl border border-border bg-card p-4";
+  const compact = () => isCompact();
+  const defaultClass = "gap-4 rounded-2xl border border-border bg-card p-4";
   return (
     <Dialog
       open={props.open}
@@ -85,12 +79,11 @@ export function AppDialog(props: {
         sheet
           ? { width: "100%", flex: 1 }
           : {
-              width: compact ? "100%" : DIALOG_WIDTHS[props.size],
-              maxWidth: compact ? undefined : "94%",
-              height: palette ? (compact ? "88%" : 620) : undefined,
-              maxHeight: palette ? "88%" : "82%",
+              width: compact() ? "100%" : DIALOG_WIDTHS[props.size],
+              maxWidth: compact() ? undefined : "94%",
+              maxHeight: "82%",
               alignSelf: "center",
-              marginTop: compact ? 24 : 48,
+              marginTop: compact() ? 24 : 48,
             }
       }
       backdropClass="bg-black/30"
@@ -98,7 +91,7 @@ export function AppDialog(props: {
       <SheetPanel
         testID={props.panelTestID}
         class={props.panelClass ?? "gap-4"}
-        fill={sheet || palette}
+        fill={sheet}
       >
         {props.children}
       </SheetPanel>
@@ -150,7 +143,6 @@ export function SectionTabs<T extends string | number>(props: {
   testID?: string;
   accessibilityLabel?: string;
 }) {
-  const compact = isCompact();
   const list = (
     <Tabs
       orientation="horizontal"
@@ -186,26 +178,27 @@ export function SectionTabs<T extends string | number>(props: {
       </Each>
     </Tabs>
   );
-  if (compact) {
-    return (
-      <Scroll
-        testID={props.testID}
-        horizontal
-        scrollbar={false}
-        bounces={false}
-        scrollsToTop={false}
-        keyboardShouldPersistTaps="handled"
-        contentInset={{ left: 2, right: 2 }}
-        class="w-full shrink-0"
-      >
-        <View class="pr-1">{list}</View>
-      </Scroll>
-    );
-  }
   return (
-    <View testID={props.testID} class="w-full">
-      {list}
-    </View>
+    <>
+      {isCompact() ? (
+        <Scroll
+          testID={props.testID}
+          horizontal
+          scrollbar={false}
+          bounces={false}
+          scrollsToTop={false}
+          keyboardShouldPersistTaps="handled"
+          contentInset={{ left: 2, right: 2 }}
+          class="w-full shrink-0"
+        >
+          <View class="pr-1">{list}</View>
+        </Scroll>
+      ) : (
+        <View testID={props.testID} class="w-full">
+          {list}
+        </View>
+      )}
+    </>
   );
 }
 
@@ -296,17 +289,21 @@ export function SheetPanel(props: {
   children?: JSX.Element;
 }) {
   const insets = safeAreaInsets();
-  const padded = isCompact() || usesNativeSheet();
-  const grow = props.fill === true || (padded && props.fill !== false);
+  function padded() {
+    return isCompact() || usesNativeSheet();
+  }
+  function grow() {
+    return props.fill === true || (padded() && props.fill !== false);
+  }
   return (
     <View
       testID={props.testID}
       class={props.class}
       style={
-        padded || grow
+        padded() || grow()
           ? {
-              flex: grow ? 1 : undefined,
-              ...(padded
+              flex: grow() ? 1 : undefined,
+              ...(padded()
                 ? {
                     paddingTop: Math.max(insets().top, 12),
                     paddingBottom: Math.max(insets().bottom, 12),
@@ -803,21 +800,21 @@ export function PageScaffold(props: {
   children?: JSX.Element;
 }) {
   const maxWidth = props.maxWidth ?? 880;
-  const spacing = pageSpacing();
+  const spacing = pageSpacing;
   return (
     <View class="flex-1 flex-col">
       <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         <View
           testID={props.testID}
-          class={spacing.gapClass}
+          class={spacing().gapClass}
           style={{
             alignSelf: "center",
             width: "100%",
             maxWidth,
-            paddingLeft: spacing.x,
-            paddingRight: spacing.x,
-            paddingTop: spacing.top,
-            paddingBottom: props.footer ? spacing.bottomWithFooter : spacing.bottom,
+            paddingLeft: spacing().x,
+            paddingRight: spacing().x,
+            paddingTop: spacing().top,
+            paddingBottom: props.footer ? spacing().bottomWithFooter : spacing().bottom,
           }}
         >
           {props.children}
@@ -831,10 +828,10 @@ export function PageScaffold(props: {
               alignSelf: "center",
               width: "100%",
               maxWidth,
-              paddingLeft: spacing.footerX,
-              paddingRight: spacing.footerX,
-              paddingTop: spacing.footerTop,
-              paddingBottom: spacing.footerBottom,
+              paddingLeft: spacing().footerX,
+              paddingRight: spacing().footerX,
+              paddingTop: spacing().footerTop,
+              paddingBottom: spacing().footerBottom,
             }}
           >
             {props.footer}
@@ -927,7 +924,7 @@ export function NoticeBar(props: {
 }
 
 export function EmptyState(props: {
-  glyph?: string;
+  icon?: IconName;
   title: string;
   children?: JSX.Element;
   class?: string;
@@ -937,7 +934,7 @@ export function EmptyState(props: {
       class={`items-center justify-center gap-2.5 px-8 py-10 ${props.class ?? ""}`}
     >
       <View class="h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
-        <Text class="text-lg text-muted-foreground">{props.glyph ?? "✦"}</Text>
+        <AppIcon name={props.icon ?? "sparkles"} size={20} />
       </View>
       <Text class="text-base font-medium text-foreground">{props.title}</Text>
       {props.children}
@@ -948,13 +945,16 @@ export function EmptyState(props: {
 type ButtonTone = "primary" | "secondary" | "muted" | "destructive" | "outline" | "ghost";
 type ButtonSize = "sm" | "md" | "lg";
 
-const BUTTON_TONES: Record<ButtonTone, { box: string; text: string }> = {
-  primary: { box: "bg-primary", text: "text-primary-foreground" },
-  secondary: { box: "bg-secondary", text: "text-secondary-foreground" },
-  muted: { box: "bg-muted", text: "text-foreground" },
-  destructive: { box: "bg-destructive", text: "text-primary-foreground" },
-  outline: { box: "border border-border bg-card", text: "text-foreground" },
-  ghost: { box: "bg-transparent", text: "text-muted-foreground" },
+const BUTTON_TONES: Record<
+  ButtonTone,
+  { box: string; text: string; icon: Parameters<typeof token>[0] }
+> = {
+  primary: { box: "bg-primary", text: "text-primary-foreground", icon: "primary-foreground" },
+  secondary: { box: "bg-secondary", text: "text-secondary-foreground", icon: "secondary-foreground" },
+  muted: { box: "bg-muted", text: "text-foreground", icon: "foreground" },
+  destructive: { box: "bg-destructive", text: "text-primary-foreground", icon: "primary-foreground" },
+  outline: { box: "border border-border bg-card", text: "text-foreground", icon: "foreground" },
+  ghost: { box: "bg-transparent", text: "text-muted-foreground", icon: "muted-foreground" },
 };
 
 
@@ -976,13 +976,15 @@ export function MoreMenu(props: {
   accessibilityLabel?: string;
   disabled?: boolean;
   label?: string;
+  icon?: IconName;
   tone?: ButtonTone;
   size?: ButtonSize;
   class?: string;
   items: MenuAction[];
   onSelect: (id: string) => void;
 }) {
-  const label = props.label ?? "⋯";
+  const label = props.label;
+  const icon = props.icon ?? (label ? undefined : "more");
   const tone = BUTTON_TONES[props.tone ?? "outline"];
   const size = props.size ?? "sm";
   const sizing = size === "lg" ? "h-10 px-5" : size === "md" ? "h-9 px-4" : "h-8 px-3";
@@ -1003,7 +1005,11 @@ export function MoreMenu(props: {
         onSelect={(event) => props.onSelect(event.id)}
         class={`items-center justify-center rounded-xl active:opacity-80 disabled:opacity-45 ${sizing} ${tone.box} ${props.class ?? ""}`}
       >
-        <Text class={`${textSize} font-medium ${tone.text}`}>{label}</Text>
+        {icon ? (
+          <AppIcon name={icon} size={size === "sm" ? 16 : 18} color={token(tone.icon)} />
+        ) : (
+          <Text class={`${textSize} font-medium ${tone.text}`}>{label}</Text>
+        )}
       </MenuButton>
     );
   }
@@ -1015,7 +1021,9 @@ export function MoreMenu(props: {
       trigger={
         <ActionButton
           testID={props.testID}
-          label={label}
+          label={label ?? props.accessibilityLabel ?? "更多操作"}
+          icon={icon}
+          hideLabel={!!icon}
           tone={props.tone ?? "outline"}
           size={props.size}
           disabled={props.disabled}
@@ -1105,6 +1113,8 @@ export function ToastHost() {
 
 export function ActionButton(props: {
   label: string;
+  icon?: IconName;
+  hideLabel?: boolean;
   testID?: string;
   tone?: ButtonTone;
   size?: ButtonSize;
@@ -1116,16 +1126,17 @@ export function ActionButton(props: {
   onPress?: () => void;
   class?: string;
 }) {
-  const tone = BUTTON_TONES[props.tone ?? "muted"];
-  const size = props.size ?? "sm";
-  const sizing =
-    size === "lg"
+  // Read props inside closures so tone/size changes from callers stay reactive.
+  const tone = () => BUTTON_TONES[props.tone ?? "muted"];
+  const size = () => props.size ?? "sm";
+  const sizing = () =>
+    size() === "lg"
       ? "h-10 px-5"
-      : size === "md"
+      : size() === "md"
         ? "h-9 px-4"
         : "h-8 px-3";
-  const textSize = size === "lg" || size === "md" ? "text-sm" : "text-xs";
-  const hasState =
+  const textSize = () => (size() === "lg" || size() === "md" ? "text-sm" : "text-xs");
+  const hasState = () =>
     props.selected !== undefined || props.expanded !== undefined;
   return (
     <Button
@@ -1134,7 +1145,7 @@ export function ActionButton(props: {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       hitSlop={props.hitSlop}
       accessibilityState={
-        hasState
+        hasState()
           ? {
               selected: props.selected,
               expanded: props.expanded,
@@ -1142,9 +1153,18 @@ export function ActionButton(props: {
           : undefined
       }
       onPress={props.onPress}
-      class={`items-center justify-center rounded-xl active:opacity-80 disabled:opacity-45 ${sizing} ${tone.box} ${props.class ?? ""}`}
+      class={`items-center justify-center rounded-xl active:opacity-80 disabled:opacity-45 ${sizing()} ${tone().box} ${props.class ?? ""}`}
     >
-      <Text class={`${textSize} font-medium ${tone.text}`}>{props.label}</Text>
+      {props.icon ? (
+        <AppIcon
+          name={props.icon}
+          size={size() === "sm" ? 15 : 18}
+          color={token(tone().icon)}
+        />
+      ) : null}
+      {props.hideLabel ? null : (
+        <Text class={`${textSize()} font-medium ${tone().text}`}>{props.label}</Text>
+      )}
     </Button>
   );
 }

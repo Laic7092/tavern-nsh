@@ -18,10 +18,11 @@
 
 | 断点 | 阈值 | 作用 |
 | --- | --- | --- |
-| `isCompact()` | `< 760` | 唯一布局分界：单栏/双栏、底部 Tab、弹窗全宽、分栏收起 |
-| 侧栏展开（内部） | `>= 1040` | 只决定 App 侧栏和列表侧栏用展开宽度还是中间宽度 |
+| `isCompact()` | `< 760` | 唯一布局分界：单栏/双栏、底部 Tab、弹窗全宽、库移动端目录 |
+| 列表侧栏宽度（内部） | `>= 1040` | 只决定列表/详情页侧栏用 medium 284 还是 expanded 304 |
 
-- `760 ~ 1039` 与 `>= 1040` 共用同一套双栏布局，只有侧栏宽度不同；不再有旧的 `wide >= 1180` 概念。
+- `760 ~ 1039` 与 `>= 1040` 共用同一套双栏布局，只有列表侧栏宽度不同；不再有旧的 `wide >= 1180` 概念。
+- App 侧栏不再随宽度自动切宽：非 compact 只有展开 232 / 折叠 64 两态，由用户显式切换 (`sidebarCollapsed`)。
 - 默认窗口 `1120×760` 走展开侧栏。
 - 只有宽度决定形态；不读取窗口高度、方向或容器宽度。
 
@@ -61,8 +62,9 @@ App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部�
 
 - 页面组件创建自己的 `NavStack` / `PageFrame` / `NavPage`，标题、返回、工具栏动作和主操作都由页面直接声明。
 - 不允许再往 App 或某个祖先页面“冒泡”页面头部动作（不再有全局 header action signal）。
-- `SettingsPage` 拥有设置栈，各设置子页通过 `SettingsFrame` 拥有自己的 page frame。
+- `SettingsPage` 拥有设置栈，各设置子页通过 `SettingsFrame` 拥有自己的 page frame；`settingsSection` 由 `settingsStack` 栈顶派生，不再单独存一份。
 - 列表详情页通过 `ListDetailLayout` 拥有 compact/split/inline 三种外框；库内的普通页面通过 `LibrarySectionFrame` 拥有 compact page frame。
+- `PageFrame` 的 `rootBack`：用于“从上一级根页面 push 进来、但不在同一个 NavStack 里”的分区根页，让紧凑原生头部也有可点的返回按钮（例如移动端库分区返回 `LibraryHome`）。
 - 页面主操作只声明一次，返回 `HeaderAction`（`label` / `disabled` / `onPress` / `testID`）：
   - `PageFrame` 的 `primaryAction`：在真实 iOS 紧凑模式放进系统导航栏 `headerRightItems`；
   - 本地按钮通过 `PageActionButton`（或页面自己的 `SaveBar`）渲染同一份 action，并可在原生 iOS header 生效时自动隐藏。
@@ -70,9 +72,11 @@ App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部�
 
 ### App 外壳
 
-- `appSidebar()`：`compact` 隐藏；`760~1039` 图标窄栏 80；`>= 1040` 展开栏 232。
+- `appSidebar()`：`compact` 隐藏；非 compact 两态：展开 232 / 折叠 64，由 `sidebarCollapsed` 显式切换。
 - 底部导航：仅 `compact`、键盘未打开、且不在子页面时显示；`usesNativeTabBar()` 为真时用系统 `TabBar`（常驻挂载、用 `hidden` 隐藏），否则用自绘 `compact-tabbar`。
-- `syncLibrarySubpage(section, topKind)`：按库分类维护子页深度；`librarySubpage` 是当前分类的派生结果，隐藏的保活分类不会串状态。
+- 库导航只有一份状态 `libraryStack`（`home | section`）：桌面端是 `[section]`，顶部用 `LibraryTabs` 切换；移动端从 `home`（`LibraryHome` 目录）进入 `[home, section]`，进入分区即隐藏底部 TabBar，返回 `home` 恢复。
+- `libraryInSection()` 由 `libraryStack` 派生，供 App 隐藏底部 TabBar；不再维护 `librarySubpages` / `syncLibrarySubpage` 这类页面深度镜像。
+- 聊天移动端也只有一份栈 `chatStack`（`list | chat | context`）：外部入口统一调用 `openChatPane()`，`chatPaneOpen()` 由栈派生，不再用额外信号 + effect 同步面板状态。
 
 ### 列表 / 详情页
 
@@ -81,11 +85,12 @@ App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部�
   - compact 单栈
   - 测试宿主/桌面的内联双栏回退
   - 列表外框、边框、背景和侧栏宽度
-- 页面只提供列表内容、详情内容以及各页的 NavPage 配置，不再自己写 `usesSplitView / isCompact / inline` 三分支。
+- 页面只提供列表内容、详情内容以及各页的 NavPage 配置，不再自己写 `usesSplitView / isCompact / inline` 三分支；split 侧栏的 `NavStack` 由 `ListDetailLayout` 内部持有，不再要求每个页面创建 `sidebarStack`。
 - 所有列表页共用一套侧栏宽度：min 240 / medium 284 / expanded 304 / max 420。
-- 库分类 Tab 由 `LibraryTabs` 统一渲染：桌面在库页面顶部，紧凑模式由各 section 页面放在自己的列表/页面内容顶部；子页打开时由 `librarySubpage` 隐藏。`LibraryPage` 按分类保活，切换分类只隐藏旧页面、不卸载其栈与滚动/筛选状态。
+- 跨断点时由 `ListDetailLayout` 的 `compactRoot` / `desktopRoot` 归一化同一份栈：桌面栈转紧凑时补列表根路由，紧凑栈转桌面时去掉列表根路由并回落到主详情；不维护第二套导航状态。
 - `initialListDetailRoutes(listRoute, detailRoute)`：compact 从列表开始，非 compact 从详情开始。
 - `showListDetailRoute(stack, route, { primaryKind })`：非 compact 的 primary 详情页替换详情栈，深一层页面（如角色 edit/book）保持压栈/返回关系；compact 按 kind 压栈或替换。
+- 桌面端（含内联回退）库页面顶部由 `LibraryTabs` 切换分类；`LibraryPage` 对访问过的分类保活（只隐藏旧页面，不卸载其栈与滚动/筛选状态）。移动端使用 `LibraryHome` 目录 + `LibrarySectionFrame` / 各 section 的 `ListDetailLayout`，分区根页通过 `rootBack` / `showLibraryHome()` 返回目录。
 
 ### 页面内容
 
@@ -122,7 +127,7 @@ App 只负责顶层 Tab 外壳（桌面侧栏、Tab 面板保活、紧凑底部�
 ## 平台交互
 
 - Chat 输入框回车行为统一使用 `chatInputKeyProps`（桌面提交，移动换行）。
-- `terminal` idiom 下：文件选择走路径选择器，消息气泡取消最大宽度并左对齐。
+- `terminal` idiom 下：文件选择走路径选择器，消息气泡取消最大宽度并左对齐；聊天输入区不采用绝对悬浮，而是作为普通底部 dock 参与布局，避免终端端忽略内容 padding 导致遮挡消息。
 - iOS 输入框键盘外观继续使用 `colorScheme()`。
 - iOS 系统导航栏按钮通过 `usesNativeIOSHeader()` 判断，页面本地保存按钮在系统头部模式下隐藏。
 
