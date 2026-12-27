@@ -54,10 +54,16 @@ Rust 返回业务事实与语义结果，不感知页面、导航、宽度、平
 - 提示词模块与预设层：模块草稿（depth、可选整数、stop strings 文本行、instruct/utility 默认字段）由 Rust `config::normalize_prompt_modules_draft` 规范化；预设的启用层、`disabled_layers`、角色与 section 归一并由 `prompt::effective_layers_for_preset` / `promptLayersFromPreset` 提供，TS 不再自行计算。
 - 媒体与默认配置：媒体默认值（图片尺寸、TTS 音色/格式、STT 语言）由 Rust `media::defaults_view` / `mediaDefaults` 提供；保存时 Rust 负责空值回退与 URL 校验。
 - 文件格式与过滤：文件类型过滤表、扩展名匹配/归一化、文件名 stem、PNG 字节判定集中在 Rust `formats.rs`，通过 `fileFilter` / `fileStem` / `fileMatchesExtensions` / `isPngBytes` 提供给 TS；导入校验与展示共用同一份领域规则。
-- 斜杠命令语法：命令名/参数切分、参数解析、变量/身份宏插值、骰子规则、帮助文案都在 Rust `slash.rs`；TS 使用表驱动的命令 handler 注册表执行动作编排与界面反馈。
+- 斜杠命令语法：命令名/参数切分、参数解析、`|` 管道拆分（尊重引号/转义/闭包）、`{{pipe}}` 插值、变量/身份宏插值、骰子规则、帮助文案都在 Rust `slash.rs`；TS 使用表驱动的命令 handler 注册表执行动作编排与界面反馈。
 - Provider/API 能力目录：支持的 API 格式、缓存 TTL、推理强度选项、默认可编辑端点 provider 集合由 Rust `config.rs` 与 `providerSettingsCatalog` 提供；TS 只做选项文案映射。
 - 页面动作分派：ChatPage 的消息/聊天/输入动作与斜杠命令 handler 使用表驱动注册表，不再用长串 `if / else if` / 大 `switch` 按字符串分发。
 - 用户默认身份：`user_name` 空值默认 `User` 由 Rust 配置与 `savePersona` 统一处理；TS 展示层直接消费 Rust 返回的规范化名称。
+- 推理块拆分：`model.rs::split_reasoning` 识别 `<think>` / `<thinking>` / `<reasoning>` / `<thought>` 并在聊天投影中写入 `extra.reasoning`；TS 只做折叠展示与续写入口。
+- 令牌概率与候选：`provider.rs` 解析流式 logprobs 与候选 token，`lib.rs` 将结果写入消息 `extra.token_probabilities`；TS 只展示并提交候选替换编辑。
+- 世界书定时与 Outlet：`world_info.rs` 按聊天历史推导 sticky / cooldown / delay 并投影 outlet，`prompt.rs` 按 `injection_order` 与 `outlet_name` 消费条目；TS 只编辑字段与展示激活结果。
+- 群聊导入导出：`groups.rs` 负责群组 JSON 序列化、导入校验与字段归一；TS 只传递 JSON 文本或文件字节并刷新投影。
+- 偏好扩展：`preferences.rs` 维护快捷键、标签文件夹与音效偏好默认值、校验与持久化；`src/hotkeys.ts`、`src/sound.ts` 只负责绑定与播放反馈。
+- Persona 世界书：`persona` 的世界书绑定由 Rust 保存校验并在生成目标解析时与全局/聊天世界书合并；TS 只提交选择并展示结果。
 
 ## 新功能检查表
 
