@@ -1,0 +1,123 @@
+name: Tavern NSH iOS (Linux ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  NSH_VERSION: v0.10.1
+  RUST_TOOLCHAIN: "1.97.1"
+
+jobs:
+  build:
+    name: Build iOS .ipa (iDroid on Linux ARM64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      # Runs the existing macOS/iOS build inside a headless macOS guest
+      # (Xcode 27.3 + iPhoneOS SDK) on an ARM64 Linux runner, avoiding the
+      # macos-26 hosted-runner queue.
+      - name: Provision Xcode via iDroid and package iOS app
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@cdab9a9dba1b7651d394ddbd1918b5661d36f173 # v1
+        with:
+          free-disk-space: "true"
+          enable-network: "true"
+          prepare-swiftpm: "false"
+          toolchain-extras-asset: ""
+          timeout: "4200"
+          command: |
+            set -euo pipefail
+            export HOME=/var/root
+            export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$HOME/bin:$PATH"
+            export NSH_VERSION="v0.10.1"
+            export CARGO_INCREMENTAL="0"
+            export CARGO_PROFILE_RUNNER_LTO="false"
+            export CARGO_PROFILE_RUNNER_OPT_LEVEL="1"
+            export CARGO_PROFILE_RUNNER_CODEGEN_UNITS="16"
+            export CARGO_PROFILE_RUNNER_DEBUG="false"
+            export CARGO_PROFILE_RUNNER_STRIP="none"
+
+            echo "Host: $(uname -a)"
+            echo "macOS: $(sw_vers -productVersion)"
+            echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+            echo "iPhoneOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+            df -h /
+
+            # Install Rust (aarch64-apple-darwin) + iOS device target inside the guest.
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- \
+              -y --profile minimal --default-toolchain "1.97.1" --no-modify-path
+            rustup target add aarch64-apple-ios --toolchain "1.97.1"
+            rustc --version
+            cargo --version
+
+            # Install the pinned NSH toolchain.
+            curl -fsSL https://nsh.dev/install.sh | sh
+            mkdir -p "$HOME/bin"
+            cp scripts/ios-cc-wrapper.sh "$HOME/bin/cc"
+            chmod +x "$HOME/bin/cc"
+            nsh --version
+
+            # Same packaging steps as .github/workflows/ios.yml.
+            OUT="/tmp/ios"
+            IPA="/work/workspace/tavern-nsh.ipa"
+            export IOS_LINK_ROOT="/work/workspace"
+            export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER="$HOME/bin/cc"
+            git config --global --add safe.directory /work/workspace
+
+            nsh package --target ios --out "$OUT"
+
+            APP=$(find "$OUT" -maxdepth 2 -type d -name '*.app' -print -quit)
+            if [ -z "$APP" ]; then
+              echo "No .app produced by nsh package" >&2
+              find "$OUT" -maxdepth 3 >&2
+              exit 1
+            fi
+
+            PLIST="$APP/Info.plist"
+            if [ ! -f "$PLIST" ]; then
+              echo "No Info.plist in $APP" >&2
+              exit 1
+            fi
+
+            SDK=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")
+            echo "Built with SDK: $SDK"
+            case "$SDK" in
+              iphoneos2[6-9]*|iphoneos[3-9]*) ;;
+              *)
+                echo "Expected an iOS 26+ SDK, got $SDK" >&2
+                exit 1
+                ;;
+            esac
+
+            rm -rf /tmp/Payload
+            mkdir -p /tmp/Payload
+            ditto "$APP" "/tmp/Payload/$(basename "$APP")"
+            (cd /tmp && ditto -c -k --sequesterRsrc --keepParent Payload "$IPA")
+
+            unzip -l "$IPA" | grep -E 'Payload/.*\.app/Info\.plist'
+            ls -lh "$IPA"
+            df -h /
+
+      - name: Summary
+        run: |
+          {
+            echo "### Tavern NSH for iOS (Linux ARM64 iDroid)"
+            echo ""
+            echo "- \`tavern-nsh.ipa\`"
+            echo "- Built inside headless macOS guest (Xcode 27.3) on \`ubuntu-24.04-arm\`"
+            echo "- iOS 15+; install with AltStore, Sideloadly, TrollStore, etc."
+            echo "- Re-sign with your own certificate before installing on a device."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tavern-nsh-linux-arm64
+          path: tavern-nsh.ipa
+          if-no-files-found: error
