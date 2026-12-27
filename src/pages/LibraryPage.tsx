@@ -9,6 +9,7 @@ import {
 } from "../store";
 import { librarySubpage } from "../uiState";
 import { compact, SectionTabs } from "../components/ui";
+import { t } from "../i18n";
 import { CharactersPage } from "./CharactersPage";
 import { GroupPage } from "./GroupPage";
 import { PersonaPage } from "./PersonaPage";
@@ -17,14 +18,14 @@ import { PromptPage } from "./PromptPage";
 import { QuickRepliesPage } from "./QuickRepliesPage";
 import { RegexPage } from "./RegexPage";
 
-const SECTIONS: { value: LibrarySection; label: string }[] = [
-  { value: "characters", label: "角色" },
-  { value: "groups", label: "群聊" },
-  { value: "persona", label: "人设" },
-  { value: "worldinfo", label: "世界书" },
-  { value: "prompts", label: "提示词预设" },
-  { value: "quickreplies", label: "快捷回复" },
-  { value: "regex", label: "正则" },
+const SECTIONS: { value: LibrarySection; labelKey: string }[] = [
+  { value: "characters", labelKey: "library.characters" },
+  { value: "groups", labelKey: "library.groups" },
+  { value: "persona", labelKey: "library.persona" },
+  { value: "worldinfo", labelKey: "library.worldinfo" },
+  { value: "prompts", labelKey: "library.prompts" },
+  { value: "quickreplies", labelKey: "library.quickreplies" },
+  { value: "regex", labelKey: "library.regex" },
 ];
 
 export function LibraryPage() {
@@ -45,7 +46,7 @@ export function LibraryPage() {
       accessibilityLabel="库分类"
       items={SECTIONS.map((item) => ({
         value: item.value,
-        label: item.label,
+        label: t(item.labelKey),
         testID: `library-tab-${item.value}`,
       }))}
       value={librarySection()}

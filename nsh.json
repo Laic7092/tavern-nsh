@@ -16,7 +16,8 @@
   },
   "capabilities": {
     "picker": true,
-    "clipboard": true
+    "clipboard": true,
+    "audio": true
   },
   "dependencies": {
     "tavern-nsh-native": {

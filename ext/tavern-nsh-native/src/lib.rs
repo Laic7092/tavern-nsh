@@ -16,10 +16,13 @@ mod chat_meta;
 mod chat_ops;
 mod chat_store;
 mod config;
+mod extensions;
 mod groups;
 mod macros;
+mod media;
 mod model;
 mod png_card;
+mod preferences;
 mod prompt;
 mod prompt_import;
 mod provider;
@@ -27,13 +30,18 @@ mod quick_replies;
 mod regex_scripts;
 mod remote;
 mod search;
+mod sprites;
 mod storage;
 mod world_info;
 
 use crate::chat_ops::{
-    append_to_message_content, chat_file_path, delete_swipe_from_message, insert_message_line,
-    insert_swipe_into_message, set_message_visibility as set_message_visibility_in_message,
-    switch_swipe_in_message, update_message_content,
+    add_message_attachment as add_message_attachment_to_message, append_to_message_content,
+    chat_file_path, delete_swipe_from_message, insert_message_line, insert_swipe_into_message,
+    normalize_message_attachments, remove_message_attachment as remove_message_attachment_from_message,
+    set_message_attachments as set_message_attachments_in_message,
+    set_message_translation as set_message_translation_in_message,
+    set_message_visibility as set_message_visibility_in_message, switch_swipe_in_message,
+    update_message_content,
 };
 use crate::chat_store::{read_chat_lines, write_chat_lines};
 use crate::config::{
@@ -724,6 +732,152 @@ fn apply_message_speaker(message: &mut Value, speaker: Option<&SpeakerInfo>) {
             extra.insert("tavern_nsh_speaker_name".to_string(), json!(speaker.name));
         }
     }
+}
+
+async fn send_message_impl(
+    state: &Arc<AppState>,
+    character: String,
+    file: String,
+    text: String,
+    attachments: Option<Value>,
+) -> Result<String, String> {
+    let text = text.trim();
+    let has_attachments = attachments
+        .as_ref()
+        .and_then(Value::as_array)
+        .is_some_and(|items| !items.is_empty());
+    if text.is_empty() && !has_attachments {
+        return Err("消息不能为空".to_string());
+    }
+    let normalized_attachments = match attachments {
+        Some(value) => normalize_message_attachments(&value)?,
+        None => json!([]),
+    };
+    let mut text = regex_scripts::apply_for_target(&state.root, text, "user").await;
+    text = text.trim().to_string();
+    if text.is_empty() && !has_attachments {
+        return Err("消息不能为空".to_string());
+    }
+    let config = state.read_config().await;
+    if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+        return Err("请先在设置中配置模型接口".to_string());
+    }
+    let resolved = resolve_prompt_target(state, config, &character, &file, None).await?;
+    let chat = if has_attachments {
+        chat_store::add_message_with_attachments(
+            state,
+            &character,
+            &file,
+            true,
+            &text,
+            None,
+            &normalized_attachments,
+        )
+        .await?
+    } else {
+        chat_store::add_message(state, &character, &file, true, &text, None).await?
+    };
+    let history = chat_store::messages_from_chat_value(&chat);
+    start_generation(
+        state.clone(),
+        character,
+        file,
+        resolved,
+        history,
+        GenerationTarget::Append { is_user: false },
+        None,
+        None,
+    )
+    .await
+}
+
+async fn mutate_message<F>(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    index: u32,
+    mutate: F,
+) -> Result<String, String>
+where
+    F: FnOnce(&mut Value) -> Result<(), String>,
+{
+    let path = chat_file_path(&state.root, character, file)?;
+    let mut lines = read_chat_lines(&path).await?;
+    let line_index = index as usize + 1;
+    if line_index >= lines.len() {
+        return Err("消息不存在".to_string());
+    }
+    let mut message: Value =
+        serde_json::from_str(&lines[line_index]).map_err(|error| error.to_string())?;
+    mutate(&mut message)?;
+    lines[line_index] = serde_json::to_string(&message).map_err(|error| error.to_string())?;
+    write_chat_lines(&path, &lines).await?;
+    chat_store::read_chat(state, character, file).await
+}
+
+async fn translate_message_impl(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    index: u32,
+    target_language: &str,
+) -> Result<String, String> {
+    let config = state.read_config().await;
+    if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
+        return Err("请先在设置中配置模型接口".to_string());
+    }
+    let target = target_language.trim();
+    if target.is_empty() {
+        return Err("翻译目标语言不能为空".to_string());
+    }
+    let chat = chat_store::read_chat_value(state, character, file).await?;
+    let message = chat
+        .get("messages")
+        .and_then(Value::as_array)
+        .and_then(|messages| messages.get(index as usize))
+        .ok_or_else(|| "消息不存在".to_string())?;
+    let source = message
+        .get("mes")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if source.is_empty() {
+        return Err("消息没有可翻译的文本".to_string());
+    }
+    let api_key = state.read_active_api_key(&config).await?;
+    let messages = vec![
+        json!({
+            "role": "system",
+            "content": format!(
+                "You are a translation engine. Translate the user's message into {target}. Preserve names, formatting, tone and meaning. Output only the translation."
+            )
+        }),
+        json!({ "role": "user", "content": source }),
+    ];
+    let session_id = chat_store::chat_session_id(state, character, file)
+        .await
+        .ok();
+    let translated = provider::complete_text(
+        &config,
+        &api_key,
+        &messages,
+        session_id.as_deref(),
+    )
+    .await?;
+    let created_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0);
+    let translation = json!({
+        "text": translated,
+        "target_language": target,
+        "model": config.model.trim(),
+        "created_at": created_at,
+    });
+    mutate_message(state, character, file, index, |message| {
+        set_message_translation_in_message(message, &translation)
+    })
+    .await
 }
 
 async fn commit_generated_reply(
@@ -1661,34 +1815,19 @@ impl Tavern {
         text: String,
     ) -> Result<String, String> {
         let kernel = current_kernel().await?;
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("消息不能为空".to_string());
-        }
-        let text = regex_scripts::apply_for_target(&kernel.root, text, "user").await;
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("消息不能为空".to_string());
-        }
-        let config = kernel.read_config().await;
-        if config.base_url.trim().is_empty() || config.model.trim().is_empty() {
-            return Err("请先在设置中配置模型接口".to_string());
-        }
-        let resolved =
-            resolve_prompt_target(&kernel, config, &character, &file, None).await?;
-        let chat = chat_store::add_message(&kernel, &character, &file, true, text, None).await?;
-        let history = chat_store::messages_from_chat_value(&chat);
-        start_generation(
-            kernel,
-            character,
-            file,
-            resolved,
-            history,
-            GenerationTarget::Append { is_user: false },
-            None,
-            None,
-        )
-        .await
+        send_message_impl(&kernel, character, file, text, None).await
+    }
+
+    pub async fn send_message_with_attachments(
+        character: String,
+        file: String,
+        text: String,
+        attachments_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let attachments: Value = serde_json::from_str(&attachments_json)
+            .map_err(|error| format!("附件数据无效：{error}"))?;
+        send_message_impl(&kernel, character, file, text, Some(attachments)).await
     }
 
     pub async fn regenerate_reply(character: String, file: String) -> Result<String, String> {
@@ -2539,6 +2678,187 @@ impl Tavern {
             flag.store(true, Ordering::Relaxed);
         }
         Ok(())
+    }
+
+    pub async fn add_message_attachment(
+        character: String,
+        file: String,
+        index: u32,
+        attachment_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let attachment: Value = serde_json::from_str(&attachment_json)
+            .map_err(|error| format!("附件数据无效：{error}"))?;
+        mutate_message(&kernel, &character, &file, index, |message| {
+            add_message_attachment_to_message(message, &attachment)
+        })
+        .await
+    }
+
+    pub async fn set_message_attachments(
+        character: String,
+        file: String,
+        index: u32,
+        attachments_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let attachments: Value = serde_json::from_str(&attachments_json)
+            .map_err(|error| format!("附件数据无效：{error}"))?;
+        mutate_message(&kernel, &character, &file, index, |message| {
+            set_message_attachments_in_message(message, &attachments)
+        })
+        .await
+    }
+
+    pub async fn remove_message_attachment(
+        character: String,
+        file: String,
+        index: u32,
+        attachment_id: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        mutate_message(&kernel, &character, &file, index, |message| {
+            remove_message_attachment_from_message(message, &attachment_id)
+        })
+        .await
+    }
+
+    pub async fn set_message_translation(
+        character: String,
+        file: String,
+        index: u32,
+        translation_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let translation: Value = serde_json::from_str(&translation_json)
+            .map_err(|error| format!("翻译数据无效：{error}"))?;
+        mutate_message(&kernel, &character, &file, index, |message| {
+            set_message_translation_in_message(message, &translation)
+        })
+        .await
+    }
+
+    pub async fn clear_message_translation(
+        character: String,
+        file: String,
+        index: u32,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        mutate_message(&kernel, &character, &file, index, |message| {
+            set_message_translation_in_message(message, &Value::Null)
+        })
+        .await
+    }
+
+    pub async fn translate_message(
+        character: String,
+        file: String,
+        index: u32,
+        target_language: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        translate_message_impl(&kernel, &character, &file, index, &target_language).await
+    }
+
+    pub async fn get_preferences() -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let prefs = preferences::load(&kernel.root).await;
+        preferences::to_json(&prefs)
+    }
+
+    pub async fn save_preferences(patch_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let patch: Value = serde_json::from_str(&patch_json)
+            .map_err(|error| format!("偏好设置无效：{error}"))?;
+        let mut prefs = preferences::load(&kernel.root).await;
+        preferences::apply_patch(&mut prefs, &patch)?;
+        preferences::save(&kernel.root, &prefs).await?;
+        preferences::to_json(&prefs)
+    }
+
+    pub async fn get_media_settings() -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let settings = media::load(&kernel.root).await;
+        media::settings_view_json(&kernel, &settings).await
+    }
+
+    pub async fn save_media_settings(patch_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let patch: Value = serde_json::from_str(&patch_json)
+            .map_err(|error| format!("媒体设置无效：{error}"))?;
+        let mut settings = media::load(&kernel.root).await;
+        media::apply_patch(&kernel, &mut settings, &patch).await?;
+        media::save(&kernel.root, &settings).await?;
+        media::settings_view_json(&kernel, &settings).await
+    }
+
+    pub async fn generate_image(prompt: String, size: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        media::generate_image(&kernel, &prompt, &size).await
+    }
+
+    pub async fn synthesize_speech(
+        text: String,
+        voice: String,
+        format: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        media::synthesize_speech(&kernel, &text, &voice, &format).await
+    }
+
+    pub async fn transcribe_audio(
+        name: String,
+        bytes: Vec<u8>,
+        language: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        media::transcribe_audio(&kernel, &name, &bytes, &language).await
+    }
+
+    pub async fn get_character_sprites(character: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        sprites::library_view_json(&kernel.root, &character).await
+    }
+
+    pub async fn import_character_sprite(
+        character: String,
+        emotion: String,
+        file_name: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        sprites::import_sprite(&kernel.root, &character, &emotion, &file_name, &bytes).await
+    }
+
+    pub async fn remove_character_sprite(
+        character: String,
+        emotion: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        sprites::remove_sprite(&kernel.root, &character, &emotion).await
+    }
+
+    pub async fn list_extension_packages() -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        extensions::list_packages(&kernel).await
+    }
+
+    pub async fn import_extension_package(manifest_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        extensions::import_package(&kernel, &manifest_json).await
+    }
+
+    pub async fn set_extension_package_enabled(
+        id: String,
+        enabled: bool,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        extensions::set_package_enabled(&kernel, &id, enabled).await
+    }
+
+    pub async fn remove_extension_package(id: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        extensions::remove_package(&kernel, &id).await
     }
 
     pub async fn delete_character(name: String) -> Result<(), String> {
@@ -4507,6 +4827,126 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(root).await;
     }
 
+
+    #[tokio::test]
+    async fn attachments_persist_and_shape_openai_and_claude_vision_payloads() {
+        let root = std::env::temp_dir().join(format!("tavern-nsh-attach-{}", next_id()));
+        let kernel = Arc::new(build_kernel(root.clone()).await.expect("kernel"));
+        let created = chat_store::create_chat(&kernel, "default_Seraphina", "User", "开场")
+            .await
+            .expect("create chat");
+        let created_value: Value = serde_json::from_str(&created).expect("chat json");
+        let file = created_value["file_name"]
+            .as_str()
+            .expect("file name")
+            .to_string();
+        let data_url = "data:image/png;base64,iVBORw0KGgo=";
+        let attachments = json!([{
+            "id": "att-1",
+            "name": "scene.png",
+            "mime": "image/png",
+            "size": 8,
+            "data_url": data_url
+        }]);
+        let chat = chat_store::add_message_with_attachments(
+            &kernel,
+            "default_Seraphina",
+            &file,
+            true,
+            "看看这张图",
+            None,
+            &attachments,
+        )
+        .await
+        .expect("add message with attachment");
+        let chat_value = chat;
+        let stored = &chat_value["messages"][1];
+        assert_eq!(stored["extra"]["attachments"][0]["name"], "scene.png");
+        assert_eq!(stored["extra"]["attachments"][0]["data_url"], data_url);
+        assert_eq!(stored["mes"], "看看这张图");
+
+        // The persisted chat JSONL remains readable and keeps attachments in extra.
+        let reloaded = chat_store::read_chat_value(&kernel, "default_Seraphina", &file)
+            .await
+            .expect("reload");
+        assert_eq!(reloaded["messages"][1]["extra"]["attachments"][0]["id"], "att-1");
+
+        let messages = chat_store::messages_from_chat_value(&reloaded);
+        let config = crate::config::LlmConfig {
+            provider: "custom".to_string(),
+            base_url: "https://vision.example/v1".to_string(),
+            model: "vision-model".to_string(),
+            ..Default::default()
+        };
+        let assembly = assemble_prompt(
+            &sample_character(),
+            "",
+            "User",
+            "",
+            &messages,
+            &[],
+            &WorldInfoSettings::default(),
+            None,
+        );
+        let user_message = assembly
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message["role"] == "user")
+            .expect("user message");
+        assert_eq!(user_message["content"][0]["type"], "text");
+        assert_eq!(user_message["content"][1]["type"], "image_url");
+        assert_eq!(user_message["content"][1]["image_url"]["url"], data_url);
+
+        let openai_request =
+            provider::build_wire_request(&config, "", &assembly.messages).expect("openai request");
+        let openai_user = openai_request.body["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .rev()
+            .find(|message| message["role"] == "user")
+            .expect("openai user");
+        assert_eq!(openai_user["content"][1]["image_url"]["url"], data_url);
+
+        let claude_config = crate::config::LlmConfig {
+            api_format: "claude_messages".to_string(),
+            ..config.clone()
+        };
+        let claude_request = provider::build_wire_request(&claude_config, "", &assembly.messages)
+            .expect("claude request");
+        let claude_user = claude_request.body["messages"]
+            .as_array()
+            .expect("claude messages")
+            .iter()
+            .rev()
+            .find(|message| message["role"] == "user")
+            .expect("claude user");
+        let blocks = claude_user["content"].as_array().expect("claude blocks");
+        assert!(blocks.iter().any(|block| {
+            block["type"] == "image"
+                && block["source"]["type"] == "base64"
+                && block["source"]["media_type"] == "image/png"
+                && block["source"]["data"] == "iVBORw0KGgo="
+        }));
+
+        let invalid = json!([{ "name": "missing.png", "mime": "image/png", "size": 1 }]);
+        assert!(
+            chat_store::add_message_with_attachments(
+                &kernel,
+                "default_Seraphina",
+                &file,
+                true,
+                "bad",
+                None,
+                &invalid,
+            )
+            .await
+            .is_err()
+        );
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
     #[tokio::test]
     async fn connection_profiles_switch_config_secrets_and_text_completion() {
         let root = std::env::temp_dir().join(format!("tavern-nsh-profiles-{}", next_id()));
@@ -4693,4 +5133,53 @@ mod tests {
         assert_eq!(stored.summary, "模拟摘要");
         let _ = tokio::fs::remove_dir_all(root).await;
     }
+
+    #[tokio::test]
+    async fn message_translation_persists_without_destroying_original() {
+        let root = std::env::temp_dir().join(format!("tavern-nsh-translate-{}", next_id()));
+        let kernel = Arc::new(build_kernel(root.clone()).await.expect("kernel"));
+        let created = chat_store::create_chat(&kernel, "default_Seraphina", "User", "你好")
+            .await
+            .expect("create chat");
+        let created_value: Value = serde_json::from_str(&created).expect("chat json");
+        let file = created_value["file_name"]
+            .as_str()
+            .expect("file name")
+            .to_string();
+        let translation = json!({
+            "text": "Hello",
+            "target_language": "English",
+            "model": "demo-model",
+            "created_at": 1234
+        });
+        let updated = mutate_message(&kernel, "default_Seraphina", &file, 0, |message| {
+            set_message_translation_in_message(message, &translation)
+        })
+        .await
+        .expect("set translation");
+        let updated_value: Value = serde_json::from_str(&updated).expect("updated chat");
+        assert_eq!(updated_value["messages"][0]["mes"], "你好");
+        assert_eq!(
+            updated_value["messages"][0]["extra"]["translation"]["text"],
+            "Hello"
+        );
+        assert_eq!(
+            updated_value["messages"][0]["extra"]["translation"]["target_language"],
+            "English"
+        );
+        assert!(
+            set_message_translation_in_message(&mut json!({}), &json!({"text": " "}))
+                .is_err()
+        );
+        let cleared = mutate_message(&kernel, "default_Seraphina", &file, 0, |message| {
+            set_message_translation_in_message(message, &Value::Null)
+        })
+        .await
+        .expect("clear translation");
+        let cleared_value: Value = serde_json::from_str(&cleared).expect("cleared chat");
+        assert!(cleared_value["messages"][0]["extra"].get("translation").is_none());
+        assert_eq!(cleared_value["messages"][0]["mes"], "你好");
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
 }

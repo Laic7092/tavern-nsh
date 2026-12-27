@@ -10,10 +10,12 @@ import {
   notice,
   renameConnectionProfile,
   saveConnectionProfile,
+  openSettings,
   saveModelSettings,
   settingsError,
   testProviderConnection,
 } from "../store";
+import { t } from "../i18n";
 import type {
   ConnectionProfile,
   CustomHeaderEntry,
@@ -133,9 +135,12 @@ function SettingsEntry(props: {
 export function MyPage(props: {
   onOpenModel: () => void;
   onOpenData: () => void;
+  onOpenAppearance: () => void;
+  onOpenMedia: () => void;
+  onOpenExtensions: () => void;
 }) {
   return (
-    <PageScaffold title="我的" testID="settings-panel" maxWidth={720}>
+    <PageScaffold title={t("my.title")} testID="settings-panel" maxWidth={720}>
       <View
         testID="settings-profile-card"
         class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
@@ -145,14 +150,16 @@ export function MyPage(props: {
         </View>
         <View class="flex-1 gap-0.5">
           <Text class="text-sm font-semibold text-card-foreground">
-            本地用户
+            {t("my.profile")}
           </Text>
           <Text class="text-xs text-muted-foreground">
-            个人资料与账号同步 · 后续支持
+            {t("my.profileDetail")}
           </Text>
         </View>
         <Badge tone="muted">
-          <Text class="text-[11px] text-muted-foreground">占位</Text>
+          <Text class="text-[11px] text-muted-foreground">
+            {t("my.placeholder")}
+          </Text>
         </Badge>
       </View>
 
@@ -160,25 +167,49 @@ export function MyPage(props: {
         <SettingsEntry
           testID="settings-entry-model"
           glyph="⚙️"
-          title="模型与生成"
-          detail="模型连接、生成参数与推理设置"
+          title={t("my.entry.model")}
+          detail={t("my.entry.modelDetail")}
           onPress={props.onOpenModel}
+        />
+        <View class="mx-4 h-px bg-border" />
+        <SettingsEntry
+          testID="settings-entry-appearance"
+          glyph="🎨"
+          title={t("my.entry.appearance")}
+          detail={t("my.entry.appearanceDetail")}
+          onPress={props.onOpenAppearance}
+        />
+        <View class="mx-4 h-px bg-border" />
+        <SettingsEntry
+          testID="settings-entry-media"
+          glyph="🖼️"
+          title={t("my.entry.media")}
+          detail={t("my.entry.mediaDetail")}
+          onPress={props.onOpenMedia}
+        />
+        <View class="mx-4 h-px bg-border" />
+        <SettingsEntry
+          testID="settings-entry-extensions"
+          glyph="🧩"
+          title={t("my.entry.extensions")}
+          detail={t("my.entry.extensionsDetail")}
+          onPress={props.onOpenExtensions}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
           testID="settings-entry-data"
           glyph="💾"
-          title="数据与备份"
-          detail="完整备份、恢复与数据目录"
+          title={t("my.entry.data")}
+          detail={t("my.entry.dataDetail")}
           onPress={props.onOpenData}
         />
         <View class="mx-4 h-px bg-border" />
         <SettingsEntry
           testID="settings-entry-sync"
           glyph="☁️"
-          title="同步"
-          detail="多端同步与更多扩展入口"
-          badge="即将推出"
+          title={t("my.entry.sync")}
+          detail={t("my.entry.syncDetail")}
+          badge={t("my.soon")}
           disabled
         />
       </View>
@@ -559,7 +590,7 @@ export function ModelSettingsPage() {
   return (
     <View class="flex-1">
     <PageScaffold
-      title="模型与生成"
+      title={t("settings.model.title")}
       testID="settings-model-panel"
       hideHeader={compact()}
       maxWidth={860}
@@ -655,8 +686,16 @@ export function ModelSettingsPage() {
             </View>
           </SectionCard>
 
+          <View class="flex-row justify-end">
+            <ActionButton
+              testID="settings-open-media"
+              label={t("settings.model.openMedia")}
+              tone="outline"
+              onPress={() => openSettings("media")}
+            />
+          </View>
           <SectionCard
-            title="模型服务"
+            title={t("settings.model.service")}
           >
             <View class="gap-2">
               <Text class="text-xs font-medium text-muted-foreground">
@@ -833,7 +872,7 @@ export function ModelSettingsPage() {
           </SectionCard>
 
           <CollapsibleCard
-            title="高级：Provider 参数"
+            title={t("settings.model.advanced")}
             toggleTestID="toggle-settings-provider"
           >
             <View class={compact() ? "gap-4" : "flex-row gap-4"}>
@@ -996,7 +1035,7 @@ export function ModelSettingsPage() {
           </CollapsibleCard>
 
           <SectionCard
-            title="生成默认"
+            title={t("settings.model.defaults")}
           >
             <Field
               label="上下文窗口 context_window"

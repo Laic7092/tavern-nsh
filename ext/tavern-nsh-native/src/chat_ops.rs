@@ -214,6 +214,195 @@ pub(crate) fn set_message_visibility(
     Ok(())
 }
 
+fn attachment_object(value: &Value, index: usize, id_prefix: &str) -> Result<Value, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "附件需要是对象".to_string())?;
+    let mut normalized = object.clone();
+    let name = object
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| "附件名称不能为空".to_string())?
+        .to_string();
+    if name.chars().count() > 256 {
+        return Err("附件名称过长".to_string());
+    }
+    normalized.insert("name".to_string(), json!(name));
+    let mime = object
+        .get("mime")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|mime| !mime.is_empty())
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    normalized.insert("mime".to_string(), json!(mime));
+    let size = match object.get("size") {
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .or_else(|| {
+                number
+                    .as_f64()
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .map(|value| value as u64)
+            })
+            .ok_or_else(|| "附件大小无效".to_string())?,
+        Some(Value::String(text)) => text
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| "附件大小无效".to_string())?,
+        None | Some(Value::Null) => 0,
+        _ => return Err("附件大小无效".to_string()),
+    };
+    normalized.insert("size".to_string(), json!(size));
+    let data_url = object
+        .get("data_url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let path = object
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if data_url.is_none() && path.is_none() {
+        return Err("附件缺少 data_url 或 path".to_string());
+    }
+    if let Some(value) = &data_url {
+        normalized.insert("data_url".to_string(), json!(value));
+    }
+    if let Some(value) = &path {
+        normalized.insert("path".to_string(), json!(value));
+    }
+    let id = object
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{id_prefix}-{index}"));
+    normalized.insert("id".to_string(), json!(id));
+    Ok(Value::Object(normalized))
+}
+
+pub(crate) fn normalize_message_attachments(value: &Value) -> Result<Value, String> {
+    let list = match value {
+        Value::Null => return Ok(json!([])),
+        Value::Array(list) => list,
+        _ => return Err("附件列表需要是数组".to_string()),
+    };
+    if list.len() > 20 {
+        return Err("单条消息最多附加 20 个附件".to_string());
+    }
+    let mut output = Vec::with_capacity(list.len());
+    for (index, item) in list.iter().enumerate() {
+        output.push(attachment_object(item, index, "att")?);
+    }
+    Ok(Value::Array(output))
+}
+
+pub(crate) fn set_message_attachments(
+    message: &mut Value,
+    attachments: &Value,
+) -> Result<(), String> {
+    let normalized = normalize_message_attachments(attachments)?;
+    let object = message
+        .as_object_mut()
+        .ok_or_else(|| "消息格式无效".to_string())?;
+    let extra = object.entry("extra").or_insert_with(|| json!({}));
+    if !extra.is_object() {
+        *extra = json!({});
+    }
+    let extra_object = extra.as_object_mut().expect("extra object");
+    if normalized.as_array().is_some_and(|items| items.is_empty()) {
+        extra_object.remove("attachments");
+    } else {
+        extra_object.insert("attachments".to_string(), normalized);
+    }
+    Ok(())
+}
+
+pub(crate) fn add_message_attachment(
+    message: &mut Value,
+    attachment: &Value,
+) -> Result<(), String> {
+    let current = message
+        .get("extra")
+        .and_then(|extra| extra.get("attachments"))
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let mut list = current.as_array().cloned().unwrap_or_default();
+    let index = list.len();
+    let normalized = attachment_object(attachment, index, "att")?;
+    list.push(normalized);
+    set_message_attachments(message, &Value::Array(list))
+}
+
+pub(crate) fn remove_message_attachment(
+    message: &mut Value,
+    attachment_id: &str,
+) -> Result<(), String> {
+    let id = attachment_id.trim();
+    if id.is_empty() {
+        return Err("附件 ID 不能为空".to_string());
+    }
+    let current = message
+        .get("extra")
+        .and_then(|extra| extra.get("attachments"))
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let list = current.as_array().cloned().unwrap_or_default();
+    let before = list.len();
+    let remaining: Vec<Value> = list
+        .into_iter()
+        .filter(|item| item.get("id").and_then(Value::as_str) != Some(id))
+        .collect();
+    if remaining.len() == before {
+        return Err("找不到该附件".to_string());
+    }
+    set_message_attachments(message, &Value::Array(remaining))
+}
+
+pub(crate) fn set_message_translation(
+    message: &mut Value,
+    translation: &Value,
+) -> Result<(), String> {
+    let object = message
+        .as_object_mut()
+        .ok_or_else(|| "消息格式无效".to_string())?;
+    let extra = object.entry("extra").or_insert_with(|| json!({}));
+    if !extra.is_object() {
+        *extra = json!({});
+    }
+    let extra_object = extra.as_object_mut().expect("extra object");
+    if translation.is_null() {
+        extra_object.remove("translation");
+        return Ok(());
+    }
+    let translation_object = translation
+        .as_object()
+        .ok_or_else(|| "翻译内容需要是对象".to_string())?;
+    let text = translation_object
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| "翻译文本不能为空".to_string())?;
+    let mut normalized = translation_object.clone();
+    normalized.insert("text".to_string(), json!(text));
+    if let Some(language) = normalized.get("target_language").and_then(Value::as_str) {
+        let language = language.trim();
+        if !language.is_empty() {
+            normalized.insert("target_language".to_string(), json!(language));
+        }
+    }
+    extra_object.insert("translation".to_string(), Value::Object(normalized));
+    Ok(())
+}
+
 /// Appends generated continuation text to the active swipe and `mes`.
 pub(crate) fn append_to_message_content(
     message: &mut Value,

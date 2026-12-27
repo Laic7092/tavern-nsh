@@ -1,5 +1,5 @@
 import { boot, characters, characterDetail, config, librarySection, loadWorldBooks, openSettings, page, settingsSection, settingsStack, showCharacterDetail, type LibrarySection, type Page, type SettingsSection } from "./src/store";
-import { computed, keyboardFrame, keymap, mount, platform, safeArea, signal, Text, token, View } from "nsh";
+import { computed, effect, keyboardFrame, keymap, mount, platform, safeArea, signal, Text, token, View } from "nsh";
 import {
   Button,
   Command,
@@ -14,19 +14,22 @@ import { Icon, TabBar } from "nsh/mobile";
 import { ChatPage } from "./src/pages/ChatPage";
 import { LibraryPage } from "./src/pages/LibraryPage";
 import { ModelSettingsPage, MyPage } from "./src/pages/SettingsPage";
+import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./src/pages/EcosystemPages";
 import { BackupPage } from "./src/pages/BackupPage";
 import { SearchPage } from "./src/pages/SearchPage";
 import { AppDialog, compact, DesktopNavHeader, iosHeaderAction, iosSaveHeaderItems, isTestHost, nativeIOSHeader, ToastHost, wide } from "./src/components/ui";
 import { HeaderToolbar, headerItems, libraryHeaderActions, type HeaderAction } from "./src/headerActions";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
 import { chatMobilePane, commandPaletteOpen, librarySubpage, searchOpen } from "./src/uiState";
+import { applyAccentTheme, preferences } from "./src/preferences";
+import { t } from "./src/i18n";
 
-type TabEntry = { id: Page; icon: string; label: string; detail: string };
+type TabEntry = { id: Page; icon: string; labelKey: string; detailKey: string };
 
 const TABS: TabEntry[] = [
-  { id: "chat", icon: "💬", label: "聊天", detail: "和角色对话" },
-  { id: "library", icon: "📚", label: "库", detail: "角色、人设、世界书、预设与工具" },
-  { id: "settings", icon: "👤", label: "我的", detail: "模型连接、数据与后续扩展" },
+  { id: "chat", icon: "💬", labelKey: "nav.chat", detailKey: "nav.chatDetail" },
+  { id: "library", icon: "📚", labelKey: "nav.library", detailKey: "nav.libraryDetail" },
+  { id: "settings", icon: "👤", labelKey: "nav.settings", detailKey: "nav.settingsDetail" },
 ];
 
 const libraryStack = createNavStack(["library"]);
@@ -43,26 +46,28 @@ function nativeTabIcon(symbol: string, svg: string) {
     : Icon({ symbol, svg });
 }
 
-const NATIVE_TAB_ITEMS = [
-  {
-    title: TABS[0].label,
-    icon: nativeTabIcon("bubble.left.and.bubble.right", TAB_SVGS[0]),
-    selectedIcon: nativeTabIcon(
-      "bubble.left.and.bubble.right.fill",
-      TAB_SVGS[0],
-    ),
-  },
-  {
-    title: TABS[1].label,
-    icon: nativeTabIcon("books.vertical", TAB_SVGS[1]),
-    selectedIcon: nativeTabIcon("books.vertical.fill", TAB_SVGS[1]),
-  },
-  {
-    title: TABS[2].label,
-    icon: nativeTabIcon("person", TAB_SVGS[2]),
-    selectedIcon: nativeTabIcon("person.fill", TAB_SVGS[2]),
-  },
-];
+function nativeTabItems() {
+  return [
+    {
+      title: t(TABS[0].labelKey),
+      icon: nativeTabIcon("bubble.left.and.bubble.right", TAB_SVGS[0]),
+      selectedIcon: nativeTabIcon(
+        "bubble.left.and.bubble.right.fill",
+        TAB_SVGS[0],
+      ),
+    },
+    {
+      title: t(TABS[1].labelKey),
+      icon: nativeTabIcon("books.vertical", TAB_SVGS[1]),
+      selectedIcon: nativeTabIcon("books.vertical.fill", TAB_SVGS[1]),
+    },
+    {
+      title: t(TABS[2].labelKey),
+      icon: nativeTabIcon("person", TAB_SVGS[2]),
+      selectedIcon: nativeTabIcon("person.fill", TAB_SVGS[2]),
+    },
+  ];
+}
 
 function openTab(tab: Page) {
   page.set(tab);
@@ -92,19 +97,20 @@ function openLibrary(section: LibrarySection) {
 }
 
 function settingsTitle(section: SettingsSection): string {
-  return section === "home"
-    ? "我的"
-    : section === "model"
-      ? "模型与生成"
-      : "数据与备份";
+  if (section === "home") return t("settings.home.title");
+  if (section === "model") return t("settings.model.title");
+  if (section === "appearance") return t("settings.appearance.title");
+  if (section === "media") return t("settings.media.title");
+  if (section === "extensions") return t("settings.extensions.title");
+  return t("settings.data.title");
 }
 
 const COMMAND_ENTRIES = [
   {
     id: "action-search",
     icon: "🔍",
-    label: "搜索全部内容",
-    detail: "跨角色、聊天、世界书与快捷回复搜索",
+    labelKey: "command.search",
+    detailKey: "command.searchDetail",
     group: "工具",
     keywords: ["search", "搜索"],
     run: () => {
@@ -115,8 +121,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-chat",
     icon: "💬",
-    label: "聊天",
-    detail: "和角色对话",
+    labelKey: "command.chat",
+    detailKey: "command.chatDetail",
     group: "页面",
     keywords: ["chat"],
     run: () => openTab("chat"),
@@ -124,8 +130,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-characters",
     icon: "👤",
-    label: "库 · 角色",
-    detail: "角色卡、开场白与角色世界书",
+    labelKey: "command.characters",
+    detailKey: "command.charactersDetail",
     group: "页面",
     keywords: ["character", "角色"],
     run: () => openLibrary("characters"),
@@ -133,8 +139,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-groups",
     icon: "👥",
-    label: "库 · 群聊",
-    detail: "多角色群聊与发言顺序",
+    labelKey: "command.groups",
+    detailKey: "command.groupsDetail",
     group: "页面",
     keywords: ["group", "群聊", "多人"],
     run: () => openLibrary("groups"),
@@ -142,8 +148,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-persona",
     icon: "🙋",
-    label: "库 · 用户人设",
-    detail: "你的名字与用户人设",
+    labelKey: "command.persona",
+    detailKey: "command.personaDetail",
     group: "页面",
     keywords: ["persona", "人设"],
     run: () => openLibrary("persona"),
@@ -151,8 +157,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-worldinfo",
     icon: "📖",
-    label: "库 · 世界书",
-    detail: "世界设定与触发规则",
+    labelKey: "command.worldinfo",
+    detailKey: "command.worldinfoDetail",
     group: "页面",
     keywords: ["world", "lorebook", "世界书"],
     run: () => openLibrary("worldinfo"),
@@ -160,8 +166,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-prompts",
     icon: "🧩",
-    label: "库 · 提示词预设",
-    detail: "提示词模板的导入、切换与编辑",
+    labelKey: "command.prompts",
+    detailKey: "command.promptsDetail",
     group: "页面",
     keywords: ["prompt", "提示词"],
     run: () => openLibrary("prompts"),
@@ -169,8 +175,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-quickreplies",
     icon: "⚡",
-    label: "库 · 快捷回复",
-    detail: "常用回复模板",
+    labelKey: "command.quickreplies",
+    detailKey: "command.quickrepliesDetail",
     group: "页面",
     keywords: ["quick reply", "快捷回复"],
     run: () => openLibrary("quickreplies"),
@@ -178,8 +184,8 @@ const COMMAND_ENTRIES = [
   {
     id: "page-library-regex",
     icon: "🪄",
-    label: "库 · 正则",
-    detail: "消息查找替换规则",
+    labelKey: "command.regex",
+    detailKey: "command.regexDetail",
     group: "页面",
     keywords: ["regex", "正则"],
     run: () => openLibrary("regex"),
@@ -187,29 +193,58 @@ const COMMAND_ENTRIES = [
   {
     id: "page-settings-model",
     icon: "⚙️",
-    label: "我的 · 模型与生成",
-    detail: "模型连接与生成参数",
+    labelKey: "command.model",
+    detailKey: "command.modelDetail",
     group: "页面",
     keywords: ["settings", "model", "模型", "我的"],
     run: () => openSettings("model"),
   },
   {
+    id: "page-settings-appearance",
+    icon: "🎨",
+    labelKey: "command.appearance",
+    detailKey: "command.appearanceDetail",
+    group: "页面",
+    keywords: ["appearance", "theme", "locale", "个性化", "语言", "主题"],
+    run: () => openSettings("appearance"),
+  },
+  {
+    id: "page-settings-media",
+    icon: "🖼️",
+    labelKey: "command.media",
+    detailKey: "command.mediaDetail",
+    group: "页面",
+    keywords: ["media", "translation", "image", "tts", "翻译", "生图", "语音"],
+    run: () => openSettings("media"),
+  },
+  {
+    id: "page-settings-extensions",
+    icon: "🧩",
+    labelKey: "command.extensions",
+    detailKey: "command.extensionsDetail",
+    group: "页面",
+    keywords: ["extensions", "package", "扩展", "主题包"],
+    run: () => openSettings("extensions"),
+  },
+  {
     id: "page-settings-data",
     icon: "💾",
-    label: "我的 · 数据与备份",
-    detail: "数据目录与备份恢复",
+    labelKey: "command.data",
+    detailKey: "command.dataDetail",
     group: "页面",
     keywords: ["backup", "备份", "数据", "我的"],
     run: () => openSettings("data"),
   },
 ];
 
-const COMMAND_ITEMS = COMMAND_ENTRIES.map((entry) => ({
-  id: entry.id,
-  label: entry.label,
-  keywords: entry.keywords,
-  group: entry.group,
-}));
+function commandItems() {
+  return COMMAND_ENTRIES.map((entry) => ({
+    id: entry.id,
+    label: t(entry.labelKey),
+    keywords: [...entry.keywords, t(entry.labelKey), t(entry.detailKey)],
+    group: entry.group === "工具" ? (preferences().locale === "en" ? "Tools" : "工具") : (preferences().locale === "en" ? "Pages" : "页面"),
+  }));
+}
 
 function CommandPalette() {
   function runCommand(id: string) {
@@ -224,7 +259,7 @@ function CommandPalette() {
       open={commandPaletteOpen()}
       animation="fade"
       testID="command-palette"
-      accessibilityLabel="跳转与命令"
+      accessibilityLabel={t("shell.command")}
       width={540}
       top={64}
       panelClass="gap-3"
@@ -232,16 +267,16 @@ function CommandPalette() {
     >
       <View class="flex-row items-center justify-between gap-2">
         <Text class="text-sm font-semibold text-card-foreground">
-          跳转与命令
+          {t("shell.command")}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {compact() ? "下滑关闭" : "Esc 关闭"}
+          {compact() ? t("shell.closeHintCompact") : t("shell.closeHintDesktop")}
         </Text>
       </View>
       <Command
-        items={COMMAND_ITEMS}
-        placeholder="输入页面或功能，例如：世界书 / 备份…"
-        accessibilityLabel="跳转与命令"
+        items={commandItems()}
+        placeholder={t("shell.commandHint")}
+        accessibilityLabel={t("shell.command")}
         searchAccessibilityLabel="搜索页面或命令"
         autoFocus={!compact()}
         searchBarClass="mb-2"
@@ -252,7 +287,7 @@ function CommandPalette() {
         onCancel={() => commandPaletteOpen.set(false)}
         empty={
           <Text class="px-2 py-6 text-center text-xs text-muted-foreground">
-            没有匹配的页面
+            {t("shell.commandEmpty")}
           </Text>
         }
         renderItem={(entry) => {
@@ -265,10 +300,10 @@ function CommandPalette() {
               <Text class="text-base">{meta?.icon ?? "•"}</Text>
               <View class="flex-1 gap-0.5">
                 <Text class="text-sm font-medium text-card-foreground">
-                  {entry.label}
+                  {t(meta?.labelKey ?? "")}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  {meta?.detail ?? ""}
+                  {t(meta?.detailKey ?? "")}
                 </Text>
               </View>
             </View>
@@ -277,7 +312,7 @@ function CommandPalette() {
       />
       {compact() ? null : (
         <Text class="text-xs text-muted-foreground">
-          提示：⌘K 跳转任意页面；⌘F 全局搜索；⌘1 / ⌘2 / ⌘3 切换聊天、库、我的。
+          {t("shell.commandFooter")}
         </Text>
       )}
     </AppDialog>
@@ -307,6 +342,16 @@ function SearchOverlay() {
 
 function App() {
   void boot();
+  let appliedThemeKey = `${preferences().accent_preset}:${
+    preferences().custom_accent ?? ""
+  }`;
+  effect(() => {
+    const prefs = preferences();
+    const key = `${prefs.accent_preset}:${prefs.custom_accent ?? ""}`;
+    if (key === appliedThemeKey) return;
+    appliedThemeKey = key;
+    setTimeout(() => applyAccentTheme(prefs), 0);
+  });
   const insets = safeArea;
   const keyboard = keyboardFrame;
   const keyboardOpen = () => keyboard().height > 0;
@@ -401,14 +446,14 @@ function App() {
                 <Text class="text-sm font-semibold text-sidebar-foreground">
                   Tavern NSH
                 </Text>
-                <Text class="text-xs text-muted-foreground">本地角色扮演</Text>
+                <Text class="text-xs text-muted-foreground">{t("app.tagline")}</Text>
               </View>
             ) : null}
           </View>
 
           <Button
             testID="open-search"
-            accessibilityLabel="搜索全部内容"
+            accessibilityLabel={t("shell.search")}
             onPress={() => searchOpen.set(true)}
             class={
               wide()
@@ -423,7 +468,7 @@ function App() {
                   class="flex-1 text-left text-xs text-muted-foreground"
                   style={{ numberOfLines: 1 }}
                 >
-                  搜索全部内容
+                  {t("shell.search")}
                 </Text>
                 <Text class="text-[11px] text-muted-foreground">⌘F</Text>
               </>
@@ -442,7 +487,7 @@ function App() {
                   <Tab
                     testID={`nav-${tab().id}`}
                     selected={active()}
-                    accessibilityLabel={tab().label}
+                    accessibilityLabel={t(tab().labelKey)}
                     onPress={() => openTab(tab().id)}
                     class={`w-full flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:opacity-80 ${
                       active() ? "bg-sidebar-accent" : "bg-transparent"
@@ -462,13 +507,13 @@ function App() {
                     {wide() ? (
                       <View class="flex-1 gap-0.5">
                         <Text class="text-sm font-medium text-sidebar-foreground">
-                          {tab().label}
+                          {t(tab().labelKey)}
                         </Text>
                         <Text
                           class="text-xs text-muted-foreground"
                           style={{ numberOfLines: 1 }}
                         >
-                          {tab().detail}
+                          {t(tab().detailKey)}
                         </Text>
                       </View>
                     ) : (
@@ -480,7 +525,7 @@ function App() {
                             : token("sidebar-foreground"),
                         }}
                       >
-                        {tab().label}
+                        {t(tab().labelKey)}
                       </Text>
                     )}
                   </Tab>
@@ -492,7 +537,7 @@ function App() {
           <View class="w-full gap-1.5 border-t border-sidebar-border pt-3">
             <Button
               testID="open-command-palette"
-              accessibilityLabel="跳转与命令"
+              accessibilityLabel={t("shell.command")}
               onPress={() => commandPaletteOpen.set(true)}
               class={
                 wide()
@@ -504,7 +549,7 @@ function App() {
               {wide() ? (
                 <>
                   <Text class="flex-1 text-left text-xs text-muted-foreground">
-                    跳转与命令
+                    {t("shell.command")}
                   </Text>
                   <Text class="text-[11px] text-muted-foreground">⌘K</Text>
                 </>
@@ -528,13 +573,13 @@ function App() {
               {wide() ? (
                 <View class="flex-1 gap-0.5">
                   <Text class="text-xs font-medium text-card-foreground">
-                    {modelReady() ? "模型已就绪" : "未配置模型"}
+                    {modelReady() ? t("shell.modelReady") : t("shell.modelMissing")}
                   </Text>
                   <Text
                     class="text-xs text-muted-foreground"
                     style={{ numberOfLines: 1 }}
                   >
-                    {modelReady() ? config().model : "前往设置"}
+                    {modelReady() ? config().model : t("shell.goSettings")}
                   </Text>
                 </View>
               ) : null}
@@ -623,10 +668,19 @@ function App() {
                   {route === "home" ? (
                     <MyPage
                       onOpenModel={() => openSettings("model")}
+                      onOpenAppearance={() => openSettings("appearance")}
+                      onOpenMedia={() => openSettings("media")}
+                      onOpenExtensions={() => openSettings("extensions")}
                       onOpenData={() => openSettings("data")}
                     />
                   ) : route === "model" ? (
                     <ModelSettingsPage />
+                  ) : route === "appearance" ? (
+                    <AppearanceSettingsPage />
+                  ) : route === "media" ? (
+                    <MediaSettingsPage />
+                  ) : route === "extensions" ? (
+                    <ExtensionsSettingsPage />
                   ) : (
                     <BackupPage />
                   )}
@@ -653,7 +707,7 @@ function App() {
                 const tab = TABS[event.index];
                 if (tab) openTab(tab.id);
               }}
-              items={NATIVE_TAB_ITEMS}
+              items={nativeTabItems()}
             />
           ) : (
             <View
@@ -672,7 +726,7 @@ function App() {
                       <Tab
                         testID={`nav-${tab().id}`}
                         selected={active()}
-                        accessibilityLabel={tab().label}
+                        accessibilityLabel={t(tab().labelKey)}
                         onPress={() => openTab(tab().id)}
                         class={`h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl active:opacity-80 ${
                           active() ? "bg-sidebar-accent" : "bg-transparent"
@@ -680,7 +734,7 @@ function App() {
                       >
                         <Text class="text-sm">{tab().icon}</Text>
                         <Text class="text-xs font-medium">
-                          {tab().label}
+                          {t(tab().labelKey)}
                         </Text>
                       </Tab>
                     );
