@@ -192,7 +192,6 @@ test("mobile secondary pages use framework stacks and native back", async () => 
   await app.waitFor("id:library-tabs", { timeout: 15000 });
   await app.press("id:library-tab-characters");
   await app.waitFor("id:characters-search", { timeout: 15000 });
-  await app.press("id:characters-more");
   await app.press("id:characters-new");
   await app.waitFor("id:character-edit-form", { timeout: 15000 });
   await app.back();

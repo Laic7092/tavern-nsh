@@ -10,7 +10,6 @@ import {
   deleteWorldEntry,
   exportWorldBook,
   importWorldBook,
-  importWorldBookFromUrl,
   loadWorldBooks,
   messageOf,
   openWorldBook,
@@ -35,7 +34,7 @@ import type {
 import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, DialogScroll, FormRow } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
-import { searchAction, type HeaderAction } from "../headerActions";
+import { type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
 import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
 import { LibraryTabs } from "../components/LibraryTabs";
@@ -232,19 +231,9 @@ function EntryEditor(props: {
   return (
     <View
       testID="world-entry-editor"
-      class={
-        isCompact()
-          ? "gap-3 rounded-xl border border-primary bg-card p-3.5"
-          : "gap-4 rounded-2xl border border-primary bg-card p-5"
-      }
+      class="gap-4 rounded-2xl border border-primary bg-card p-5"
     >
-      <Text
-        class={
-          isCompact()
-            ? "text-sm font-semibold text-card-foreground"
-            : "text-base font-semibold text-card-foreground"
-        }
-      >
+      <Text class="text-base font-semibold text-card-foreground">
         {props.isNew ? "新增条目" : "编辑条目"}
       </Text>
       <Field
@@ -766,21 +755,6 @@ export function WorldInfoPage() {
         icon: "import",
         onPress: importWorldBook,
       },
-      {
-        key: "world-more",
-        testID: "world-more",
-        label: "更多世界书操作",
-        icon: "more",
-        menu: [
-          {
-            id: "url",
-            label: "从链接导入",
-            testID: "world-import-url",
-            icon: "link",
-          },
-        ],
-        onSelect: () => void importWorldBookFromUrl(),
-      },
     ];
   }
 
@@ -800,22 +774,12 @@ export function WorldInfoPage() {
             {isCompact() ? <LibraryTabs /> : null}
             {isCompact() ? null : (
               <View class="flex-row items-center justify-end gap-3 border-b border-border px-4 py-4">
-                <View class="flex-row items-center gap-2">
-                  <ActionButton
-                    testID="world-import"
-                    label="导入"
-                    tone="primary"
-                    onPress={importWorldBook}
-                  />
-                  <MoreMenu
-                    testID="world-more"
-                    accessibilityLabel="更多世界书操作"
-                    items={[
-                      { id: "url", label: "从链接导入", testID: "world-import-url" },
-                    ]}
-                    onSelect={() => void importWorldBookFromUrl()}
-                  />
-                </View>
+                <ActionButton
+                  testID="world-import"
+                  label="导入"
+                  tone="primary"
+                  onPress={importWorldBook}
+                />
               </View>
             )}
 
@@ -888,7 +852,7 @@ export function WorldInfoPage() {
     <View class="flex-1 bg-background">
             {selectedBook() ? (
               <View class="flex-1 flex-col">
-                <View class={isCompact() ? "gap-2 border-b border-border bg-card px-3 py-2.5" : "gap-3 border-b border-border bg-card px-4 py-3"}>
+                <View class="gap-3 border-b border-border bg-card px-4 py-3">
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <View class="flex-row flex-wrap items-center gap-2">
                       <ActionButton
@@ -950,8 +914,8 @@ export function WorldInfoPage() {
                   <View
                     class="gap-4 pb-24"
                     style={{
-                      paddingLeft: isCompact() ? 16 : 20,
-                      paddingRight: isCompact() ? 16 : 20,
+                      paddingLeft: 16,
+                      paddingRight: 16,
                       paddingTop: 16,
                     }}
                   >
@@ -1340,7 +1304,8 @@ export function WorldInfoPage() {
             title={routeTitle(route)}
             hidesBottomBarWhenPushed={!isList}
             headerStyle={headerStyle}
-            actions={isList ? () => [...worldListActions(), searchAction()] : undefined}
+            onBack={isList ? undefined : () => stack.pop()}
+            actions={isList ? () => worldListActions() : undefined}
             primaryAction={
               () =>
                 route.kind === "detail" && editingId()

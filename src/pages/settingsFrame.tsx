@@ -3,7 +3,7 @@ import { DesktopNavHeader } from "../components/ui";
 import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
 import { isCompact } from "../adaptation";
 import { settingsSection, settingsStack, type SettingsSection } from "../store";
-import { searchAction, type HeaderAction } from "../headerActions";
+import { type HeaderAction } from "../headerActions";
 import { t } from "../i18n";
 
 export function settingsTitle(section: SettingsSection): string {
@@ -27,25 +27,22 @@ export function SettingsFrame(props: {
       testID={isHome ? "settings-page" : `settings-page-${props.route}`}
       title={title}
       header={
-        isCompact() ? undefined : (
-          <DesktopNavHeader
-            title={title}
-            onBack={
-              isHome
-                ? undefined
-                : () => {
-                    settingsSection.set("home");
-                    settingsStack.pop();
-                  }
-            }
-            backTestID="settings-back"
-            testID="settings-header"
-          />
-        )
+        <DesktopNavHeader
+          title={title}
+          onBack={
+            isHome
+              ? undefined
+              : () => {
+                  settingsSection.set("home");
+                  settingsStack.pop();
+                }
+          }
+          backTestID="settings-back"
+          testID="settings-header"
+        />
       }
       headerStyle={pageHeaderStyle()}
       hidesBottomBarWhenPushed={isCompact() && !isHome}
-      actions={() => [searchAction()]}
       primaryAction={props.primaryAction}
     >
       {props.children}

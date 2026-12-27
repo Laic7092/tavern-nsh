@@ -40,21 +40,25 @@ test("persona library supports create, edit, activate, duplicate and delete", as
     { timeout: 15000 },
   );
 
-  await app.press("role:button[复制人设 第二人设]");
+  await app.press("role:button[更多人设操作 第二人设]");
+  await app.waitFor("text:复制", { timeout: 15000 });
+  await app.press("text:复制");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已复制人设：第二人设 副本")),
     { timeout: 15000 },
   );
-  await app.waitFor("role:button[删除人设 第二人设 副本]", {
+  await app.waitFor("role:button[更多人设操作 第二人设 副本]", {
     timeout: 15000,
   });
-  await app.press("role:button[删除人设 第二人设 副本]");
+  await app.press("role:button[更多人设操作 第二人设 副本]");
+  await app.waitFor("text:删除", { timeout: 15000 });
+  await app.press("text:删除");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("已删除人设：第二人设 副本")),
     { timeout: 15000 },
   );
   await app.waitUntil(
-    () => !app.shows("role:button[删除人设 第二人设 副本]"),
+    () => !app.shows("role:button[更多人设操作 第二人设 副本]"),
     { timeout: 15000 },
   );
 

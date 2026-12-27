@@ -1,7 +1,7 @@
 import { Image, Text, token, View } from "nsh";
 import type { HeaderItem, JSX } from "nsh";
-import { Button, Menu, MenuItem } from "nsh/base";
-import { searchOpen } from "./uiState";
+import { Button, Menu, MenuButton, MenuItem } from "nsh/base";
+import { usesNativeMenu } from "./adaptation";
 
 /** One semantic icon set: SF Symbols for native bars, matching line icons as fallback. */
 export const HEADER_ICONS = {
@@ -85,17 +85,6 @@ export interface HeaderAction {
   onSelect?: (id: string) => void;
 }
 
-/** Shared search action exposed by compact page headers. */
-export function searchAction(): HeaderAction {
-  return {
-    key: "open-search",
-    testID: "open-search",
-    label: "搜索全部内容",
-    icon: "search",
-    onPress: () => searchOpen.set(true),
-  };
-}
-
 function ToolbarIcon(props: { name: HeaderIconName }) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${token(
     "primary",
@@ -120,6 +109,27 @@ export function HeaderToolbar(props: {
         {(action) => {
           const item = action();
           if (item.menu) {
+            if (usesNativeMenu()) {
+              return (
+                <MenuButton
+                  testID={item.testID}
+                  accessibilityLabel={item.label}
+                  disabled={item.disabled}
+                  title={item.label}
+                  items={item.menu.map((entry) => ({
+                    id: entry.id,
+                    label: entry.label,
+                    icon: HEADER_ICONS[entry.icon ?? item.icon].symbol,
+                    disabled: entry.disabled,
+                    destructive: entry.destructive,
+                  }))}
+                  onSelect={(event) => item.onSelect?.(event.id)}
+                  class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70 disabled:opacity-40"
+                >
+                  <ToolbarIcon name={item.icon} />
+                </MenuButton>
+              );
+            }
             return (
               <Menu
                 placement="bottom"

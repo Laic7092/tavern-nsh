@@ -1,7 +1,7 @@
 import { batch, Clipboard, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
-import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
+import { pickImport, type PickedLocalFile } from "./filePicker";
 import { fileFilter, fileStem } from "./fileFormats";
 import { invalidateAvatarCache } from "./avatarCache";
 import { createAttachmentFromBytes } from "./attachments";
@@ -825,18 +825,13 @@ export async function exportChatTxt(character: CharacterItem, file: string) {
   }
 }
 
-type FileSourcePicker = (options: {
-  title: string;
-  filters: { name: string; extensions: string[] }[];
-}) => Promise<PickedLocalFile | null>;
-
-async function importChatWith(pick: FileSourcePicker) {
+export async function importChat() {
   const character = selected();
   if (!character || sending()) return;
   try {
     chatError.set("");
     notice.set("");
-    const picked = await pick({
+    const picked = await pickImport({
       title: "导入聊天记录",
       filters: [fileFilter("chat")],
     });
@@ -849,14 +844,6 @@ async function importChatWith(pick: FileSourcePicker) {
   } catch (error) {
     chatError.set(`导入聊天失败：${messageOf(error)}`);
   }
-}
-
-export async function importChat() {
-  return importChatWith(pickFile);
-}
-
-export async function importChatFromUrl() {
-  return importChatWith(pickRemoteFile);
 }
 
 async function refreshCharactersInternal(selectAvatar?: string) {
@@ -952,14 +939,14 @@ export async function boot() {
   }
 }
 
-async function importCharacterWith(pick: FileSourcePicker) {
+export async function importCharacter() {
   if (importing()) return;
   try {
     importing.set(true);
     notice.set("");
     charactersError.set("");
     chatError.set("");
-    const picked = await pick({
+    const picked = await pickImport({
       title: "导入角色卡",
       filters: [fileFilter("character")],
     });
@@ -975,14 +962,6 @@ async function importCharacterWith(pick: FileSourcePicker) {
   } finally {
     importing.set(false);
   }
-}
-
-export async function importCharacter() {
-  return importCharacterWith(pickFile);
-}
-
-export async function importCharacterFromUrl() {
-  return importCharacterWith(pickRemoteFile);
 }
 
 export async function showCharacterDetail(character: CharacterItem) {
@@ -1356,7 +1335,7 @@ export async function attachPendingBytes(
 export async function pickAttachment() {
   try {
     chatError.set("");
-    const picked = await pickFile({
+    const picked = await pickImport({
       title: "添加附件",
       filters: [fileFilter("attachment")],
     });
@@ -2056,14 +2035,14 @@ export async function exportChatLore() {
   }
 }
 
-async function importChatLoreWith(pick: FileSourcePicker) {
+export async function importChatLore() {
   const character = selected();
   const chat = currentChat();
   if (!character || !chat) return;
   try {
     chatError.set("");
     notice.set("");
-    const picked = await pick({
+    const picked = await pickImport({
       title: "导入聊天世界书",
       filters: [fileFilter("world_book")],
     });
@@ -2082,14 +2061,6 @@ async function importChatLoreWith(pick: FileSourcePicker) {
   } catch (error) {
     chatError.set(`导入聊天世界书失败：${messageOf(error)}`);
   }
-}
-
-export async function importChatLore() {
-  return importChatLoreWith(pickFile);
-}
-
-export async function importChatLoreFromUrl() {
-  return importChatLoreWith(pickRemoteFile);
 }
 
 export async function loadPromptPresets(): Promise<PromptPresetLibrary> {
@@ -2234,11 +2205,11 @@ export async function openWorldBook(book: WorldBookItem) {
   }
 }
 
-async function importWorldBookWith(pick: FileSourcePicker) {
+export async function importWorldBook() {
   try {
     worldError.set("");
     worldNotice.set("");
-    const picked = await pick({
+    const picked = await pickImport({
       title: "导入世界书",
       filters: [fileFilter("world_book")],
     });
@@ -2251,14 +2222,6 @@ async function importWorldBookWith(pick: FileSourcePicker) {
   } catch (error) {
     worldError.set(`导入世界书失败：${messageOf(error)}`);
   }
-}
-
-export async function importWorldBook() {
-  return importWorldBookWith(pickFile);
-}
-
-export async function importWorldBookFromUrl() {
-  return importWorldBookWith(pickRemoteFile);
 }
 
 export async function deleteWorldBook(book: WorldBookItem) {

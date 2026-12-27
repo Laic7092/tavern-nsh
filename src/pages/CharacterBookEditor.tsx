@@ -15,7 +15,6 @@ import {
 } from "../characterBook";
 import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, DialogScroll, FormRow, PageScaffold } from "../components/ui";
 import { PageActionButton } from "../components/PageFrame";
-import { isCompact } from "../adaptation";
 import { toastSignal } from "../toast";
 
 const BOOK_ENTRY_DEFAULTS = JSON.parse(
@@ -338,22 +337,10 @@ export function CharacterBookEditor() {
             </Text>
           ) : bookDraft() ? (
             <View class="gap-4">
-              <View
-                class={
-                  isCompact()
-                    ? "gap-3 rounded-xl border border-border bg-card p-3.5"
-                    : "gap-4 rounded-2xl border border-border bg-card p-5"
-                }
-              >
+              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-                    <Text
-                      class={
-                        isCompact()
-                          ? "text-sm font-semibold text-card-foreground"
-                          : "text-base font-semibold text-card-foreground"
-                      }
-                    >
+                    <Text class="text-base font-semibold text-card-foreground">
                       世界书信息
                     </Text>
                   </View>
@@ -440,7 +427,6 @@ export function CharacterBookEditor() {
                       testID="book-entry-search"
                       value={query()}
                       placeholder="搜索备注、关键词或内容…"
-                      hideLabel={isCompact()}
                       onChange={(value) => query.set(value)}
                     />
                   </View>

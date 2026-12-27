@@ -1,5 +1,4 @@
 import { effect, Text, View } from "nsh";
-import { MenuItem } from "nsh/base";
 import {
   backupBusy,
   backupError,
@@ -7,12 +6,10 @@ import {
   backupNotice,
   backupSummary,
   exportBackup,
-  importBackupFromPicker,
-  importBackupFromUrl,
+  importBackup,
 } from "../backup";
 import { dataRoot } from "../store";
-import { ActionButton, MENU_ITEM_CLASS, MoreMenu, PageScaffold } from "../components/ui";
-import { isCompact } from "../adaptation";
+import { ActionButton, PageScaffold } from "../components/ui";
 import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
 
@@ -39,9 +36,7 @@ function BackupContent() {
   return (
     <View class="gap-3">
       <View class="overflow-hidden rounded-2xl border border-border bg-card">
-        <View
-          class={isCompact() ? "gap-3 p-4" : "gap-4 p-5"}
-        >
+        <View class="gap-4 p-5">
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
               <Text class="text-sm font-semibold text-card-foreground">
@@ -75,34 +70,21 @@ function BackupContent() {
 
         <View class="h-px bg-border" />
 
-        <View
-          class={isCompact() ? "gap-3 p-4" : "gap-4 p-5"}
-        >
+        <View class="gap-4 p-5">
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
               <Text class="text-sm font-semibold text-card-foreground">
                 恢复备份
               </Text>
             </View>
-            <View class="flex-row items-center gap-2">
-              <ActionButton
-                testID="backup-import"
-                label={backupBusy() ? "处理中…" : "导入备份"}
-                tone="outline"
-                size="md"
-                disabled={backupBusy()}
-                onPress={() => void importBackupFromPicker()}
-              />
-              <MoreMenu
-                testID="backup-more"
-                accessibilityLabel="更多备份操作"
-                disabled={backupBusy()}
-                items={[
-                  { id: "url", label: "从链接导入", testID: "backup-import-url" },
-                ]}
-                onSelect={() => void importBackupFromUrl()}
-              />
-            </View>
+            <ActionButton
+              testID="backup-import"
+              label={backupBusy() ? "处理中…" : "导入备份"}
+              tone="outline"
+              size="md"
+              disabled={backupBusy()}
+              onPress={() => void importBackup()}
+            />
           </View>
           {backupImported() ? (
             <View class="rounded-xl bg-muted px-3 py-2">
@@ -119,9 +101,7 @@ function BackupContent() {
 
         <View class="h-px bg-border" />
 
-        <View
-          class={isCompact() ? "gap-1.5 p-4" : "gap-2 p-5"}
-        >
+        <View class="gap-2 p-5">
           <Text class="text-sm font-semibold text-card-foreground">
             当前数据目录
           </Text>

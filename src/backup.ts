@@ -1,6 +1,6 @@
 import { Clipboard, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
+import { pickImport } from "./filePicker";
 import { fileFilter } from "./fileFormats";
 import { boot, messageOf, resetMountedPages } from "./store";
 import { resetLibrarySubpages } from "./uiState";
@@ -39,18 +39,13 @@ export async function exportBackup() {
   }
 }
 
-async function importBackupWith(
-  pick: (options: {
-    title: string;
-    filters: { name: string; extensions: string[] }[];
-  }) => Promise<PickedLocalFile | null>,
-) {
+export async function importBackup() {
   if (backupBusy()) return;
   try {
     backupBusy.set(true);
     backupError.set("");
     backupNotice.set("");
-    const picked = await pick({
+    const picked = await pickImport({
       title: "导入备份",
       filters: [fileFilter("backup")],
     });
@@ -72,12 +67,4 @@ async function importBackupWith(
   } finally {
     backupBusy.set(false);
   }
-}
-
-export async function importBackupFromPicker() {
-  return importBackupWith(pickFile);
-}
-
-export async function importBackupFromUrl() {
-  return importBackupWith(pickRemoteFile);
 }

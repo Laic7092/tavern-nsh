@@ -27,7 +27,7 @@ import type {
   ProviderProbeRequest,
   ProviderSettingsCatalog,
 } from "../types";
-import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
+import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
 import { PageActionButton } from "../components/PageFrame";
 import { SettingsFrame } from "./settingsFrame";
 import type { HeaderAction } from "../headerActions";
@@ -637,42 +637,51 @@ export function ModelSettingsPage() {
                     profileDialog.set("new");
                   }}
                 />
-                <ActionButton
-                  testID="settings-profile-rename"
-                  label="重命名"
-                  tone="outline"
+                <MoreMenu
+                  testID="settings-profile-more"
+                  accessibilityLabel="更多连接配置操作"
                   disabled={!activeProfile() || profileBusy()}
-                  onPress={() => {
-                    profileNameDraft.set(activeProfile()?.name ?? "");
-                    profileDialog.set("rename");
-                  }}
-                />
-                <ActionButton
-                  testID="settings-profile-delete"
-                  label="删除当前配置"
-                  tone="ghost"
-                  disabled={!activeProfile() || profileBusy()}
-                  onPress={() => {
-                    const id = activeProfileId();
-                    const name = activeProfile()?.name ?? "";
-                    if (!id) return;
-                    void confirmDelete({
-                      title: "删除连接配置",
-                      description: `确定删除连接配置「${name}」吗？`,
-                    }).then(async (ok) => {
-                      if (!ok) return;
-                      try {
-                        profileBusy.set(true);
-                        settingsError.set("");
-                        const updated = await deleteConnectionProfile(id);
-                        syncFromConfig(updated);
-                        notice.set("连接配置已删除");
-                      } catch (error) {
-                        settingsError.set(`删除连接配置失败：${messageOf(error)}`);
-                      } finally {
-                        profileBusy.set(false);
-                      }
-                    });
+                  items={[
+                    {
+                      id: "rename",
+                      label: "重命名",
+                      testID: "settings-profile-rename",
+                    },
+                    {
+                      id: "delete",
+                      label: "删除当前配置",
+                      testID: "settings-profile-delete",
+                      destructive: true,
+                    },
+                  ]}
+                  onSelect={(id) => {
+                    if (id === "rename") {
+                      profileNameDraft.set(activeProfile()?.name ?? "");
+                      profileDialog.set("rename");
+                      return;
+                    }
+                    if (id === "delete") {
+                      const profileId = activeProfileId();
+                      const name = activeProfile()?.name ?? "";
+                      if (!profileId) return;
+                      void confirmDelete({
+                        title: "删除连接配置",
+                        description: `确定删除连接配置「${name}」吗？`,
+                      }).then(async (ok) => {
+                        if (!ok) return;
+                        try {
+                          profileBusy.set(true);
+                          settingsError.set("");
+                          const updated = await deleteConnectionProfile(profileId);
+                          syncFromConfig(updated);
+                          notice.set("连接配置已删除");
+                        } catch (error) {
+                          settingsError.set(`删除连接配置失败：${messageOf(error)}`);
+                        } finally {
+                          profileBusy.set(false);
+                        }
+                      });
+                    }
                   }}
                 />
               </View>

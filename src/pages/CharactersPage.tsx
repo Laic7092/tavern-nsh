@@ -12,7 +12,6 @@ import {
   exportCharacterJson,
   exportCharacterPng,
   importCharacter,
-  importCharacterFromUrl,
   importing,
   messageOf,
   notice,
@@ -35,10 +34,10 @@ import { LibraryTabs } from "../components/LibraryTabs";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { avatarShapeClass } from "../preferences";
-import { pickFile } from "../filePicker";
+import { pickImport } from "../filePicker";
 import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
-import { searchAction, type HeaderAction } from "../headerActions";
+import { type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
@@ -405,7 +404,7 @@ export function CharactersPage() {
     try {
       avatarPicking.set(true);
       clearEditError();
-      const picked = await pickFile({
+      const picked = await pickImport({
         title: "选择角色头像",
         filters: [fileFilter("character_avatar")],
       });
@@ -564,18 +563,6 @@ export function CharactersPage() {
 
   const headerStyle = pageHeaderStyle();
 
-  function characterMoreItems() {
-    return [
-      { id: "new", label: "新建角色", testID: "characters-new" },
-      { id: "url", label: "从链接导入", testID: "characters-import-url" },
-    ];
-  }
-
-  function handleCharacterMore(id: string) {
-    if (id === "new") beginCreate();
-    if (id === "url") void importCharacterFromUrl();
-  }
-
   function charactersListActions(): HeaderAction[] {
     return [
       {
@@ -587,16 +574,11 @@ export function CharactersPage() {
         onPress: importCharacter,
       },
       {
-        key: "characters-more",
-        testID: "characters-more",
-        label: "更多角色操作",
-        icon: "more",
-        disabled: importing(),
-        menu: characterMoreItems().map((item, index) => ({
-          ...item,
-          icon: index === 0 ? ("add" as const) : ("link" as const),
-        })),
-        onSelect: handleCharacterMore,
+        key: "characters-new",
+        testID: "characters-new",
+        label: "新建角色",
+        icon: "add",
+        onPress: beginCreate,
       },
     ];
   }
@@ -615,7 +597,7 @@ export function CharactersPage() {
   const listView = (
     <>
             {isCompact() ? <LibraryTabs /> : null}
-            <View class={isCompact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
+            <View class="gap-3 border-b border-border px-4 py-4">
               {!isCompact() ? (
                 <View class="flex-row items-center justify-end gap-3">
                   <View class="flex-row items-center gap-2">
@@ -626,12 +608,11 @@ export function CharactersPage() {
                       disabled={importing()}
                       onPress={importCharacter}
                     />
-                    <MoreMenu
-                      testID="characters-more"
-                      accessibilityLabel="更多角色操作"
-                      disabled={importing()}
-                      items={characterMoreItems()}
-                      onSelect={handleCharacterMore}
+                    <ActionButton
+                      testID="characters-new"
+                      label="新建角色"
+                      tone="outline"
+                      onPress={beginCreate}
                     />
                   </View>
                 </View>
@@ -1131,9 +1112,28 @@ export function CharactersPage() {
               if (route.kind === "edit" && !editingIsNew()) cancelEdit();
             }}
             headerStyle={headerStyle}
+            onBack={
+              isList
+                ? undefined
+                : route.kind === "edit"
+                  ? cancelEdit
+                  : route.kind === "book"
+                    ? () => {
+                        closeCharacterBook();
+                        stack.pop();
+                      }
+                    : () => stack.pop()
+            }
+            backTestID={
+              route.kind === "edit"
+                ? "edit-character-back"
+                : route.kind === "book"
+                  ? "book-back"
+                  : undefined
+            }
             actions={
               isList
-                ? () => [...charactersListActions(), searchAction()]
+                ? () => charactersListActions()
                 : undefined
             }
             primaryAction={

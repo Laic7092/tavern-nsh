@@ -1,5 +1,5 @@
 import { effect, Image, signal, Text, View } from "nsh";
-import { pickFile } from "../filePicker";
+import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
 import {
   characterSprites,
@@ -69,7 +69,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
     }
     try {
       adding.set(true);
-      const picked = await pickFile({
+      const picked = await pickImport({
         title: t("characters.spriteAdd"),
         filters: [fileFilter("character_sprite")],
       });

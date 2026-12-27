@@ -5,9 +5,13 @@ import { normalizeFileExtensions, type FileFilterOption } from "./fileFormats";
 
 export type { FileFilterOption } from "./fileFormats";
 
-export interface PickFileOptions {
+export type ImportSourceKind = "device" | "path" | "url";
+
+export interface ImportRequest {
   title: string;
   filters: FileFilterOption[];
+  /** Restrict the available sources; defaults to the platform's full set. */
+  sources?: ImportSourceKind[];
 }
 
 export interface PickedLocalFile {
@@ -15,9 +19,11 @@ export interface PickedLocalFile {
   bytes: Uint8Array;
 }
 
-export interface FilePathPrompt {
+export interface ImportPrompt {
   title: string;
+  filters: FileFilterOption[];
   extensions: string[];
+  sources: ImportSourceKind[];
 }
 
 export interface LocalDirectoryEntry {
@@ -27,7 +33,11 @@ export interface LocalDirectoryEntry {
   size: number;
 }
 
-export const filePathPrompt = signal<FilePathPrompt | null>(null);
+export const importPrompt = signal<ImportPrompt | null>(null);
+export const importSource = signal<ImportSourceKind>("path");
+export const importDeviceError = signal("");
+export const importDeviceBusy = signal(false);
+
 export const filePathValue = signal("");
 export const filePathError = signal("");
 export const filePathBusy = signal(false);
@@ -70,16 +80,23 @@ function fileNameOf(path: string): string {
   return index >= 0 ? trimmed.slice(index + 1) : trimmed;
 }
 
-export async function pickFile(
-  options: PickFileOptions,
+function platformImportSources(): ImportSourceKind[] {
+  return usesPathFilePicker() ? ["path", "url"] : ["device", "url"];
+}
+
+function resolveImportSources(requested?: ImportSourceKind[]): ImportSourceKind[] {
+  const available = platformImportSources();
+  if (!requested) return available;
+  return available.filter((source) => requested.includes(source));
+}
+
+async function pickFromDevice(
+  filters: FileFilterOption[],
 ): Promise<PickedLocalFile | null> {
-  if (usesPathFilePicker()) {
-    return promptFilePath(options);
-  }
   const picked = await Picker.pickFiles({
     multiple: false,
     limit: 1,
-    filters: options.filters,
+    filters,
   });
   if (picked.length === 0) return null;
   const item = picked[0];
@@ -89,55 +106,103 @@ export async function pickFile(
   return { name: item.name, bytes: await item.file.bytes() };
 }
 
-/** Opens the in-app picker so the user can import from a network link. */
-export async function pickRemoteFile(
-  options: PickFileOptions,
+function resetPromptState() {
+  importDeviceError.set("");
+  importDeviceBusy.set(false);
+  filePathValue.set("");
+  filePathError.set("");
+  filePathBusy.set(false);
+  remoteUrlValue.set("");
+  remoteUrlError.set("");
+  remoteUrlBusy.set(false);
+  fileBrowserPath.set("");
+  fileBrowserParent.set("");
+  fileBrowserHome.set("");
+  fileBrowserEntries.set([]);
+  fileBrowserLoading.set(false);
+  fileBrowserTruncated.set(false);
+}
+
+function openImportPrompt(
+  request: ImportRequest,
+  sources: ImportSourceKind[],
+  initialSource: ImportSourceKind,
 ): Promise<PickedLocalFile | null> {
-  return promptFilePath(options);
-}
-
-function decodeBase64(raw: string): Uint8Array {
-  const binary = atob(raw);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
-}
-
-function promptFilePath(options: PickFileOptions): Promise<PickedLocalFile | null> {
   if (pendingPrompt) {
     const previous = pendingPrompt;
     pendingPrompt = null;
     previous(null);
   }
   const extensions = normalizeFileExtensions(
-    options.filters.flatMap((filter) => filter.extensions),
+    request.filters.flatMap((filter) => filter.extensions),
   );
   return new Promise((resolve) => {
     pendingPrompt = resolve;
-    filePathValue.set("");
-    filePathError.set("");
-    filePathBusy.set(false);
-    remoteUrlValue.set("");
-    remoteUrlError.set("");
-    remoteUrlBusy.set(false);
-    fileBrowserPath.set("");
-    fileBrowserParent.set("");
-    fileBrowserEntries.set([]);
-    fileBrowserLoading.set(false);
-    fileBrowserTruncated.set(false);
-    filePathPrompt.set({ title: options.title, extensions });
-    void startBrowsing();
+    resetPromptState();
+    importPrompt.set({
+      title: request.title,
+      filters: request.filters,
+      extensions,
+      sources,
+    });
+    selectImportSource(initialSource);
   });
+}
+
+/**
+ * Unified import entry: uses the native picker when available, otherwise (or
+ * after canceling it) opens the import dialog with the remaining sources.
+ */
+export async function pickImport(
+  request: ImportRequest,
+): Promise<PickedLocalFile | null> {
+  const sources = resolveImportSources(request.sources);
+  if (sources.length === 0) return null;
+  if (sources[0] === "device") {
+    const picked = await pickFromDevice(request.filters);
+    if (picked) return picked;
+    const fallback = sources.find((source) => source !== "device");
+    if (!fallback) return null;
+    return openImportPrompt(request, sources, fallback);
+  }
+  return openImportPrompt(request, sources, sources[0]);
+}
+
+export function selectImportSource(source: ImportSourceKind) {
+  const prompt = importPrompt();
+  if (!prompt || !prompt.sources.includes(source)) return;
+  importSource.set(source);
+  if (source === "path") void startBrowsing();
+}
+
+export async function chooseDeviceFile() {
+  const prompt = importPrompt();
+  if (
+    !prompt ||
+    importDeviceBusy() ||
+    filePathBusy() ||
+    remoteUrlBusy()
+  ) {
+    return;
+  }
+  importDeviceBusy.set(true);
+  importDeviceError.set("");
+  try {
+    const picked = await pickFromDevice(prompt.filters);
+    if (picked) finishImportPrompt(picked);
+  } catch (error) {
+    importDeviceError.set(`选择文件失败：${errorMessage(error)}`);
+  } finally {
+    if (importPrompt() !== null) importDeviceBusy.set(false);
+  }
 }
 
 async function startBrowsing() {
   if (lastDirectory) {
     const loaded = await loadLocalDirectory(lastDirectory);
-    if (loaded || filePathPrompt() === null) return;
+    if (loaded || importPrompt() === null) return;
   }
-  if (filePathPrompt() !== null) {
+  if (importPrompt() !== null) {
     await loadLocalDirectory("");
   }
 }
@@ -172,32 +237,22 @@ export async function loadLocalDirectory(path: string): Promise<boolean> {
   }
 }
 
-function finishFilePathPrompt(file: PickedLocalFile | null) {
+function finishImportPrompt(file: PickedLocalFile | null) {
   const resolve = pendingPrompt;
   pendingPrompt = null;
   browserRequest++;
-  filePathPrompt.set(null);
-  filePathValue.set("");
-  filePathError.set("");
-  filePathBusy.set(false);
-  remoteUrlValue.set("");
-  remoteUrlError.set("");
-  remoteUrlBusy.set(false);
-  fileBrowserPath.set("");
-  fileBrowserParent.set("");
-  fileBrowserEntries.set([]);
-  fileBrowserLoading.set(false);
-  fileBrowserTruncated.set(false);
+  importPrompt.set(null);
+  resetPromptState();
   resolve?.(file);
 }
 
-export function cancelFilePathPrompt() {
-  if (filePathBusy() || remoteUrlBusy()) return;
-  finishFilePathPrompt(null);
+export function cancelImportPrompt() {
+  if (filePathBusy() || remoteUrlBusy() || importDeviceBusy()) return;
+  finishImportPrompt(null);
 }
 
 export async function confirmRemoteUrl(urlInput?: string) {
-  const prompt = filePathPrompt();
+  const prompt = importPrompt();
   if (!prompt || remoteUrlBusy() || filePathBusy()) return;
   const url = normalizePath(urlInput ?? remoteUrlValue());
   if (!url) {
@@ -220,14 +275,23 @@ export async function confirmRemoteUrl(urlInput?: string) {
     }
     const bytes = decodeBase64(raw.base64);
     const name = (raw.name ?? "").trim() || fileNameOf(url);
-    finishFilePathPrompt({ name, bytes });
+    finishImportPrompt({ name, bytes });
   } catch (error) {
     remoteUrlError.set(`下载失败：${errorMessage(error)}`);
   } finally {
-    if (filePathPrompt() !== null) {
+    if (importPrompt() !== null) {
       remoteUrlBusy.set(false);
     }
   }
+}
+
+function decodeBase64(raw: string): Uint8Array {
+  const binary = atob(raw);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
 }
 
 export function chooseLocalFile(path: string) {
@@ -236,7 +300,7 @@ export function chooseLocalFile(path: string) {
 }
 
 export async function confirmFilePathPrompt(pathInput?: string) {
-  const prompt = filePathPrompt();
+  const prompt = importPrompt();
   if (!prompt || filePathBusy()) return;
   const path = normalizePath(pathInput ?? filePathValue());
   if (!path) {
@@ -256,7 +320,7 @@ export async function confirmFilePathPrompt(pathInput?: string) {
       return;
     }
     const bytes = await Tavern.readLocalFile(path);
-    finishFilePathPrompt({ name: fileNameOf(path), bytes });
+    finishImportPrompt({ name: fileNameOf(path), bytes });
   } catch (error) {
     filePathError.set(`读取文件失败：${errorMessage(error)}`);
   } finally {

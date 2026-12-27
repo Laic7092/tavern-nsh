@@ -17,7 +17,7 @@ import {
   savePromptPreset,
   setActivePromptPreset,
 } from "../store";
-import { pickFile, pickRemoteFile, type PickedLocalFile } from "../filePicker";
+import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import type {
   PromptLayer,
@@ -519,18 +519,13 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     }
   }
 
-  async function importPresetWith(
-    pick: (options: {
-      title: string;
-      filters: { name: string; extensions: string[] }[];
-    }) => Promise<PickedLocalFile | null>,
-  ) {
+  async function importPreset() {
     if (presetSaving() || presetImporting()) return;
     presetImporting.set(true);
     error.set("");
     pageNotice.set("");
     try {
-      const picked = await pick({
+      const picked = await pickImport({
         title: "导入提示词预设",
         filters: [fileFilter("prompt_preset")],
       });
@@ -551,14 +546,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     } finally {
       presetImporting.set(false);
     }
-  }
-
-  async function importPreset() {
-    return importPresetWith(pickFile);
-  }
-
-  async function importPresetFromUrl() {
-    return importPresetWith(pickRemoteFile);
   }
 
   function reloadPreset() {
@@ -620,17 +607,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             testID: "import-prompt-preset",
             icon: "import",
           },
-          {
-            id: "url",
-            label: "从链接导入",
-            testID: "import-prompt-preset-url",
-            icon: "link",
-          },
         ],
         onSelect: (id) => {
           if (id === "jailbreak") void loadBuiltinJailbreak();
           if (id === "import") void importPreset();
-          if (id === "url") void importPresetFromUrl();
         },
       },
     ];
@@ -669,12 +649,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 items={[
                   { id: "jailbreak", label: "内置破限", testID: "builtin-jailbreak-preset" },
                   { id: "import", label: "导入预设文件", testID: "import-prompt-preset" },
-                  { id: "url", label: "从链接导入", testID: "import-prompt-preset-url" },
                 ]}
                 onSelect={(id) => {
                   if (id === "jailbreak") void loadBuiltinJailbreak();
                   if (id === "import") void importPreset();
-                  if (id === "url") void importPresetFromUrl();
                 }}
               />
             </View>

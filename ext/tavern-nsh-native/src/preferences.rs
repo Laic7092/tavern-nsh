@@ -11,10 +11,6 @@ fn default_chat_width() -> String {
     "standard".to_string()
 }
 
-fn default_message_density() -> String {
-    "comfortable".to_string()
-}
-
 fn default_show_timestamps() -> bool {
     false
 }
@@ -41,8 +37,6 @@ pub struct UserPreferences {
     pub locale: String,
     #[serde(default = "default_chat_width")]
     pub chat_width: String,
-    #[serde(default = "default_message_density")]
-    pub message_density: String,
     #[serde(default = "default_show_timestamps")]
     pub show_timestamps: bool,
     #[serde(default = "default_avatar_shape")]
@@ -64,7 +58,6 @@ impl Default for UserPreferences {
         Self {
             locale: default_locale(),
             chat_width: default_chat_width(),
-            message_density: default_message_density(),
             show_timestamps: default_show_timestamps(),
             avatar_shape: default_avatar_shape(),
             avatar_size: default_avatar_size(),
@@ -113,17 +106,6 @@ pub fn apply_patch(prefs: &mut UserPreferences, patch: &Value) -> Result<(), Str
         match width.as_str() {
             "standard" | "wide" | "full" => prefs.chat_width = width,
             _ => return Err("chat_width 仅支持 standard / wide / full".to_string()),
-        }
-    }
-    if let Some(value) = source.get("message_density") {
-        let density = value
-            .as_str()
-            .ok_or_else(|| "message_density 需要是字符串".to_string())?
-            .trim()
-            .to_ascii_lowercase();
-        match density.as_str() {
-            "comfortable" | "compact" => prefs.message_density = density,
-            _ => return Err("message_density 仅支持 comfortable / compact".to_string()),
         }
     }
     if let Some(value) = source.get("show_timestamps") {
@@ -257,7 +239,6 @@ mod tests {
             &json!({
                 "locale": "en",
                 "chat_width": "wide",
-                "message_density": "compact",
                 "show_timestamps": true,
                 "avatar_shape": "rounded",
                 "avatar_size": "lg",
@@ -270,7 +251,6 @@ mod tests {
         let loaded = load(&root).await;
         assert_eq!(loaded.locale, "en");
         assert_eq!(loaded.chat_width, "wide");
-        assert_eq!(loaded.message_density, "compact");
         assert!(loaded.show_timestamps);
         assert_eq!(loaded.avatar_shape, "rounded");
         assert_eq!(loaded.avatar_size, "lg");

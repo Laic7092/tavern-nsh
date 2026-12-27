@@ -1,5 +1,5 @@
 import { effect, signal, Text, View } from "nsh";
-import { pickFile } from "../filePicker";
+import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
 import { t } from "../i18n";
 import {
@@ -116,22 +116,6 @@ export function AppearanceSettingsPage() {
             persist({ chat_width: value as "standard" | "wide" | "full" })
           }
         />
-        <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">
-            {t("settings.appearance.density")}
-          </Text>
-          <ChoiceGroup
-            accessibilityLabel={t("settings.appearance.density")}
-            items={[
-              { value: "comfortable", label: t("settings.appearance.densityComfortable"), testID: "appearance-density-comfortable" },
-              { value: "compact", label: t("settings.appearance.densityCompact"), testID: "appearance-density-compact" },
-            ]}
-            value={preferences().message_density}
-            onChange={(value) =>
-              persist({ message_density: value as "comfortable" | "compact" })
-            }
-          />
-        </View>
         <SwitchControl
           testID="appearance-timestamps"
           checked={preferences().show_timestamps}
@@ -481,7 +465,7 @@ export function ExtensionsSettingsPage() {
       importing.set(true);
       extensionsError.set("");
       extensionsNotice.set("");
-      const picked = await pickFile({
+      const picked = await pickImport({
         title: t("settings.extensions.import"),
         filters: [fileFilter("extension_package")],
       });

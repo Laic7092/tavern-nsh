@@ -62,6 +62,8 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   expect(app.value("id:settings-base-url")).toBe("http://localhost:11434/v1");
   expect(app.value("id:settings-model")).toBe("llama3.1");
 
+  await app.press("id:settings-profile-more");
+  await app.waitFor("id:settings-profile-rename", { timeout: 15000 });
   await app.press("id:settings-profile-rename");
   await app.waitFor("id:settings-profile-name-input", { timeout: 15000 });
   await app.clear("id:settings-profile-name-input");
@@ -76,6 +78,8 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   expect(app.value("id:settings-base-url")).toBe("http://127.0.0.1:9/v1");
   expect(app.value("id:settings-model")).toBe("cloud-model");
 
+  await app.press("id:settings-profile-more");
+  await app.waitFor("id:settings-profile-delete", { timeout: 15000 });
   await app.press("id:settings-profile-delete");
   await app.waitFor("text:连接配置已删除", { timeout: 15000 });
   await app.press("id:settings-profile-select");

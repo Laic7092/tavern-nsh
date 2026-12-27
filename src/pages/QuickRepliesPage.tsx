@@ -19,7 +19,7 @@ import {
 import { confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
-import { searchAction, type HeaderAction } from "../headerActions";
+import { type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
 import { PageFrame, pageHeaderStyle } from "../components/PageFrame";
 import { LibraryTabs } from "../components/LibraryTabs";
@@ -436,9 +436,10 @@ export function QuickRepliesPage() {
             title={isList ? "快捷回复" : "编辑快捷回复"}
             hidesBottomBarWhenPushed={!isList}
             headerStyle={headerStyle}
+            onBack={isList ? undefined : () => stack.pop()}
             actions={
               isList
-                ? () => [...quickReplyListActions(), searchAction()]
+                ? () => quickReplyListActions()
                 : undefined
             }
           >

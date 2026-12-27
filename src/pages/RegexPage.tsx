@@ -17,7 +17,7 @@ import {
 import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
-import { searchAction, type HeaderAction } from "../headerActions";
+import { type HeaderAction } from "../headerActions";
 import { syncLibrarySubpage } from "../uiState";
 import { PageActionButton, PageFrame, pageHeaderStyle } from "../components/PageFrame";
 import { LibraryTabs } from "../components/LibraryTabs";
@@ -278,13 +278,7 @@ export function RegexPage() {
           </View>
         </View>
 
-              <View
-                class={
-                  isCompact()
-                    ? "gap-3 rounded-xl border border-border bg-card p-3.5"
-                    : "gap-4 rounded-2xl border border-border bg-card p-5"
-                }
-              >
+              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
                 <Field
                   label="名称"
                   testID="regex-name"
@@ -347,20 +341,8 @@ export function RegexPage() {
                 />
               </View>
 
-              <View
-                class={
-                  isCompact()
-                    ? "gap-3 rounded-xl border border-border bg-card p-3.5"
-                    : "gap-4 rounded-2xl border border-border bg-card p-5"
-                }
-              >
-                <Text
-                  class={
-                    isCompact()
-                      ? "text-sm font-semibold text-card-foreground"
-                      : "text-base font-semibold text-card-foreground"
-                  }
-                >
+              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+                <Text class="text-base font-semibold text-card-foreground">
                   测试预览
                 </Text>
                 <Field
@@ -434,9 +416,10 @@ export function RegexPage() {
             }
             hidesBottomBarWhenPushed={!isList}
             headerStyle={headerStyle}
+            onBack={isList ? undefined : () => stack.pop()}
             actions={
               isList
-                ? () => [...regexListActions(), searchAction()]
+                ? () => regexListActions()
                 : undefined
             }
             primaryAction={isList ? undefined : regexSaveAction}

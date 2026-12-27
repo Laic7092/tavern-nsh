@@ -139,6 +139,3 @@ export function chatWidthStyle(): { maxWidth?: number } {
   }
 }
 
-export function compactMessages(): boolean {
-  return preferences().message_density === "compact";
-}

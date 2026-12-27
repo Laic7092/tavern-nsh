@@ -69,10 +69,20 @@ test("groups can be created, edited, started and send messages", async () => {
   await app.waitFor("id:group-member-default_Seraphina", { timeout: 15000 });
   await app.press("id:group-member-add-伙伴");
   await app.waitFor("id:group-member-伙伴", { timeout: 15000 });
+  await app.press("id:group-member-more-伙伴");
+  await app.waitFor("id:group-member-mute-伙伴", { timeout: 15000 });
   await app.press("id:group-member-mute-伙伴");
-  await app.waitFor("role:button[取消静音成员 伙伴]", { timeout: 15000 });
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("（静音）")),
+    { timeout: 15000 },
+  );
+  await app.press("id:group-member-more-伙伴");
+  await app.waitFor("id:group-member-mute-伙伴", { timeout: 15000 });
   await app.press("id:group-member-mute-伙伴");
-  await app.waitFor("role:button[静音成员 伙伴]", { timeout: 15000 });
+  await app.waitUntil(
+    () => !app.texts().some((text) => text.includes("（静音）")),
+    { timeout: 15000 },
+  );
   await app.press("id:group-active-伙伴");
   await app.press("id:save-group");
   await app.waitFor("text:已保存群聊：测试群聊", { timeout: 15000 });
@@ -100,13 +110,17 @@ test("groups can be created, edited, started and send messages", async () => {
 
   await app.press("id:nav-library");
   await app.press("id:library-tab-groups");
-  await app.waitFor("role:button[编辑群聊 测试群聊]", { timeout: 15000 });
-  await app.press("role:button[编辑群聊 测试群聊]");
+  await app.waitFor("role:button[更多群聊操作 测试群聊]", { timeout: 15000 });
+  await app.press("role:button[更多群聊操作 测试群聊]");
+  await app.waitFor("text:编辑群聊", { timeout: 15000 });
+  await app.press("text:编辑群聊");
   await app.press("id:group-mode-round_robin");
   await app.press("id:save-group");
   await app.waitFor("text:轮流发言", { timeout: 15000 });
 
-  await app.press("role:button[删除群聊 测试群聊]");
+  await app.press("role:button[更多群聊操作 测试群聊]");
+  await app.waitFor("text:删除群聊", { timeout: 15000 });
+  await app.press("text:删除群聊");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("群聊已删除")),
     { timeout: 15000 },

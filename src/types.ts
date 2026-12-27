@@ -566,7 +566,6 @@ export interface DeletedMessageSnapshot {
 export interface UserPreferences {
   locale: "zh" | "en";
   chat_width: "standard" | "wide" | "full";
-  message_density: "comfortable" | "compact";
   show_timestamps: boolean;
   avatar_shape: "circle" | "rounded" | "square";
   avatar_size: "sm" | "md" | "lg";

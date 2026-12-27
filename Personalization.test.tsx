@@ -50,8 +50,6 @@ test("appearance preferences persist, apply and switch locale to English", async
   await app.wait(120);
   await app.press("id:appearance-chat-width-wide");
   await app.wait(120);
-  await app.press("id:appearance-density-compact");
-  await app.wait(120);
   await app.press("id:appearance-timestamps");
   await app.wait(120);
   await app.press("id:appearance-avatar-shape-rounded");
@@ -71,9 +69,6 @@ test("appearance preferences persist, apply and switch locale to English", async
   await app.press("id:settings-entry-appearance");
   await app.waitFor("id:appearance-panel", { timeout: 15000 });
   expect(app.accessibility("id:appearance-chat-width-wide")?.selected).toBe(
-    true,
-  );
-  expect(app.accessibility("id:appearance-density-compact")?.selected).toBe(
     true,
   );
   expect(app.accessibility("id:appearance-avatar-size-lg")?.selected).toBe(

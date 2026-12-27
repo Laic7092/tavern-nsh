@@ -8,7 +8,7 @@ import {
   setActivePersona,
 } from "../store";
 import type { Persona, PersonaLibrary } from "../types";
-import { ActionButton, confirmDelete, Field, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { notify, toastSignal } from "../toast";
 
@@ -304,20 +304,27 @@ export function PersonaPage() {
                   />
                 )}
                 <View class="flex-1" />
-                <ActionButton
-                  testID={`persona-duplicate-${persona().id}`}
-                  label="复制"
-                  accessibilityLabel={`复制人设 ${persona().name}`}
-                  tone="outline"
-                  onPress={() => void duplicatePersona(persona())}
-                />
-                <ActionButton
-                  testID={`persona-delete-${persona().id}`}
-                  label="删除"
-                  accessibilityLabel={`删除人设 ${persona().name}`}
-                  tone="ghost"
-                  disabled={library().personas.length <= 1}
-                  onPress={() => void removePersona(persona())}
+                <MoreMenu
+                  testID={`persona-more-${persona().id}`}
+                  accessibilityLabel={`更多人设操作 ${persona().name}`}
+                  items={[
+                    {
+                      id: "duplicate",
+                      label: "复制",
+                      testID: `persona-duplicate-${persona().id}`,
+                    },
+                    {
+                      id: "delete",
+                      label: "删除",
+                      testID: `persona-delete-${persona().id}`,
+                      destructive: true,
+                      disabled: library().personas.length <= 1,
+                    },
+                  ]}
+                  onSelect={(id) => {
+                    if (id === "duplicate") void duplicatePersona(persona());
+                    if (id === "delete") void removePersona(persona());
+                  }}
                 />
               </View>
             );

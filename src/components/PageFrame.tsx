@@ -4,7 +4,7 @@ import type { HeaderStyle } from "nsh/base";
 import { NavPage } from "nsh/base";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { usesNativeIOSHeader } from "../adaptation";
-import { ActionButton } from "./ui";
+import { ActionButton, DesktopNavHeader } from "./ui";
 
 /** Shared native/desktop page header palette. */
 export function pageHeaderStyle(): HeaderStyle {
@@ -28,6 +28,10 @@ export function PageFrame(props: {
   onBackPress?: () => void;
   onDismiss?: () => void;
   header?: JSX.Element;
+  /** Desktop/web in-page header back button. */
+  onBack?: () => void;
+  backTestID?: string;
+  headerTestID?: string;
   /** Toolbar actions on compact hosts (not the primary action). */
   actions?: () => HeaderAction[];
   /** Primary action shown in the native iOS header when available. */
@@ -41,11 +45,24 @@ export function PageFrame(props: {
       ...(primary ? [primary] : []),
     ]);
   }
+  const header = props.header ?? (
+    <DesktopNavHeader
+      title={props.title ?? ""}
+      onBack={props.onBack}
+      backTestID={props.backTestID}
+      testID={props.headerTestID}
+      actions={
+        props.actions ? (
+          <HeaderToolbar actions={() => props.actions?.() ?? []} />
+        ) : undefined
+      }
+    />
+  );
   return (
     <NavPage
       testID={props.testID}
       title={props.title}
-      header={props.header}
+      header={header}
       headerRight={
         usesNativeIOSHeader() || !props.actions
           ? undefined

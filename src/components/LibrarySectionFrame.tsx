@@ -2,7 +2,7 @@ import type { JSX } from "nsh";
 import { View } from "nsh";
 import { createNavStack, NavStack } from "nsh/base";
 import { isCompact } from "../adaptation";
-import { searchAction, type HeaderAction } from "../headerActions";
+import { type HeaderAction } from "../headerActions";
 import { librarySubpage } from "../uiState";
 import { LibraryTabs } from "./LibraryTabs";
 import { PageFrame, pageHeaderStyle } from "./PageFrame";
@@ -27,7 +27,7 @@ export function LibrarySectionFrame(props: {
           testID={`${props.testID}-page`}
           title={props.title}
           headerStyle={pageHeaderStyle()}
-          actions={() => [...(props.actions?.() ?? []), searchAction()]}
+          actions={props.actions}
           primaryAction={props.primaryAction}
         >
           <View class="flex-1 flex-col bg-background">

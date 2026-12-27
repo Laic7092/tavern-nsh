@@ -67,7 +67,6 @@ import {
   impersonateReply,
   importCharacter,
   importChat,
-  importChatFromUrl,
   importChatLore,
   importing,
   librarySection,
@@ -129,7 +128,7 @@ import {
   isSlashCommand,
 } from "../slashCommands";
 import type { CharacterChatEntry } from "../store";
-import { chatMobilePane, searchOpen, setLibrarySubpage } from "../uiState";
+import { chatMobilePane, setLibrarySubpage } from "../uiState";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { ListDetailLayout } from "../components/ListDetail";
@@ -140,7 +139,6 @@ import { renderMacros } from "../macros";
 import { Tavern } from "tavern-nsh-native";
 import {
   chatWidthStyle,
-  compactMessages,
   messageAvatarSize,
   preferences,
 } from "../preferences";
@@ -159,7 +157,7 @@ import {
   synthesizeSpeech,
   transcribeAudio,
 } from "../media";
-import { pickFile } from "../filePicker";
+import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import { speakerModeLabel } from "../groupPresentation";
 
@@ -1761,7 +1759,7 @@ export function ChatPage() {
     try {
       transcribing.set(true);
       chatError.set("");
-      const picked = await pickFile({
+      const picked = await pickImport({
         title: t("chat.transcribe"),
         filters: [fileFilter("audio")],
       });
@@ -2174,18 +2172,6 @@ export function ChatPage() {
     ...(selected()
       ? [
           {
-            key: "import-chat-url",
-            testID: "import-chat-url",
-            label: "从链接导入聊天",
-            icon: "link" as const,
-            disabled: sending(),
-            onPress: () => {
-              editingIndex.set(-1);
-              contextOpen.set(false);
-              void importChatFromUrl();
-            },
-          },
-          {
             key: "import-chat",
             testID: "import-chat",
             label: "导入聊天",
@@ -2207,13 +2193,6 @@ export function ChatPage() {
           },
         ]
       : []),
-    {
-      key: "open-search",
-      testID: "open-search",
-      label: "搜索全部内容",
-      icon: "search",
-      onPress: () => searchOpen.set(true),
-    },
   ];
 
   const chatHeaderActions = (): HeaderAction[] => [
@@ -2292,11 +2271,11 @@ export function ChatPage() {
       : []),
   ];
 
-  const chatListHeaderRight = <HeaderToolbar actions={chatListActions} />;
+  const chatListHeaderRight = () => <HeaderToolbar actions={chatListActions} />;
 
-  const chatHeaderRight = <HeaderToolbar actions={chatHeaderActions} />;
+  const chatHeaderRight = () => <HeaderToolbar actions={chatHeaderActions} />;
 
-  const characterFilterControl = (
+  const characterFilterControl = () => (
     <AppSelect
       testID="character-select"
       triggerTestID="character-switcher"
@@ -2403,7 +2382,7 @@ export function ChatPage() {
   const sidebarView = (
     <>
           {!usesSplitView() && !isCompact() ? (
-            <View class="px-3 pt-2">{characterFilterControl}</View>
+            <View class="px-3 pt-2">{characterFilterControl()}</View>
           ) : null}
           <View class="gap-2 px-3 pb-2 pt-2">
             <View class="flex-row items-center justify-between gap-2 px-1 pb-1">
@@ -2417,17 +2396,6 @@ export function ChatPage() {
               </View>
               {chatTargets().length > 0 && !isCompact() ? (
                 <View class="flex-row items-center gap-1.5">
-                  <ActionButton
-                    testID="import-chat-url"
-                    label={t("chat.link")}
-                    tone="outline"
-                    disabled={!selected() || sending()}
-                    onPress={() => {
-                      editingIndex.set(-1);
-                      contextOpen.set(false);
-                      void importChatFromUrl();
-                    }}
-                  />
                   <ActionButton
                     testID="import-chat"
                     label={t("chat.import")}
@@ -2693,100 +2661,71 @@ export function ChatPage() {
                   ) : null
                 ) : (
                   <View class="gap-3 border-b border-border bg-card px-4 py-3">
-
-                  <View
-                    class={
-                      isCompact()
-                        ? "flex-row items-center justify-between gap-1.5"
-                        : "flex-row flex-wrap items-center justify-between gap-3"
-                    }
-                  >
-                    <View
-                      class={
-                        isCompact()
-                          ? "flex-1 flex-row items-center gap-2"
-                          : "flex-1 flex-row items-center gap-3"
-                      }
-                      style={{ minWidth: isCompact() ? 0 : 180 }}
-                    >
-                      <CharacterAvatar
-                        character={selected()!}
-                        size={isCompact() ? 26 : 36}
-                      />
-                      <View class="flex-1 gap-0.5">
-                        <Text
-                          class={
-                            isCompact()
-                              ? "text-sm font-semibold text-foreground"
-                              : "text-base font-semibold text-foreground"
-                          }
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {selected()!.name}
-                        </Text>
-                        {isCompact() ? null : (
+                    <View class="flex-row flex-wrap items-center justify-between gap-3">
+                      <View
+                        class="flex-1 flex-row items-center gap-3"
+                        style={{ minWidth: 180 }}
+                      >
+                        <CharacterAvatar character={selected()!} size={36} />
+                        <View class="flex-1 gap-0.5">
+                          <Text
+                            class="text-base font-semibold text-foreground"
+                            style={{ numberOfLines: 1 }}
+                          >
+                            {selected()!.name}
+                          </Text>
                           <Text
                             class="text-xs text-muted-foreground"
                             style={{ numberOfLines: 1 }}
                           >
                             {currentChat()?.file_name ?? "选择或创建聊天"}
                           </Text>
-                        )}
+                        </View>
+                      </View>
+                      <View class="flex-row flex-wrap items-center gap-2">
+                        {!modelReady() ? (
+                          <ActionButton
+                            testID="configure-model"
+                            label={t("chat.configureModel")}
+                            tone="primary"
+                            onPress={() => {
+                              openSettings("model");
+                            }}
+                          />
+                        ) : null}
+                        {selected() ? (
+                          <ActionButton
+                            testID="chat-context"
+                            label={t("chat.context")}
+                            tone={contextOpen() ? "primary" : "outline"}
+                            selected={contextOpen()}
+                            expanded={contextOpen()}
+                            accessibilityLabel={
+                              contextOpen()
+                                ? "收起本次对话信息面板"
+                                : "打开本次对话信息面板"
+                            }
+                            onPress={selectConversationContext}
+                          />
+                        ) : null}
+                        {currentChat() ? (
+                          <MoreMenu
+                            testID="chat-more"
+                            accessibilityLabel="聊天管理"
+                            label={t("chat.more")}
+                            items={[
+                              { id: "rename", label: "重命名聊天", testID: "rename-chat", disabled: sending() },
+                              { id: "duplicate", label: "复制为新聊天", testID: "duplicate-chat", disabled: sending() },
+                              { id: "checkpoints", label: "检查点", testID: "open-checkpoints", disabled: sending() },
+                              { id: "export-json", label: "导出 JSONL", testID: "export-chat" },
+                              { id: "export-txt", label: "导出 TXT", testID: "export-chat-txt" },
+                              { id: "delete", label: "删除聊天", testID: "delete-chat", destructive: true, disabled: sending() },
+                            ]}
+                            onSelect={(id) => runChatManageAction(id)}
+                          />
+                        ) : null}
                       </View>
                     </View>
-                    <View
-                      class={
-                        isCompact()
-                          ? "flex-row items-center gap-1"
-                          : "flex-row flex-wrap items-center gap-2"
-                      }
-                    >
-                      {!modelReady() ? (
-                        <ActionButton
-                          testID="configure-model"
-                          label={isCompact() ? t("chat.configureCompact") : t("chat.configureModel")}
-                          tone="primary"
-                          onPress={() => {
-                            openSettings("model");
-                          }}
-                        />
-                      ) : null}
-                      {selected() ? (
-                        <ActionButton
-                          testID="chat-context"
-                          label={isCompact() ? t("chat.contextCompact") : t("chat.context")}
-                          hitSlop={isCompact() ? 8 : undefined}
-                          tone={
-                            contextOpen() && !isCompact() ? "primary" : "outline"
-                          }
-                          selected={contextOpen() && !isCompact()}
-                          expanded={contextOpen()}
-                          accessibilityLabel={
-                            contextOpen() && !isCompact()
-                              ? "收起本次对话信息面板"
-                              : "打开本次对话信息面板"
-                          }
-                          onPress={selectConversationContext}
-                        />
-                      ) : null}
-                      {currentChat() ? (
-                        <MoreMenu
-                          testID="chat-more"
-                          accessibilityLabel="聊天管理"
-                          label={isCompact() ? "⋯" : t("chat.more")}
-                          items={[
-                            { id: "rename", label: "重命名聊天", testID: "rename-chat", disabled: sending() },
-                            { id: "duplicate", label: "复制为新聊天", testID: "duplicate-chat", disabled: sending() },
-                            { id: "checkpoints", label: "检查点", testID: "open-checkpoints", disabled: sending() },
-                            { id: "export-json", label: "导出 JSONL", testID: "export-chat" },
-                            { id: "export-txt", label: "导出 TXT", testID: "export-chat-txt" },
-                            { id: "delete", label: "删除聊天", testID: "delete-chat", destructive: true, disabled: sending() },
-                          ]}
-                          onSelect={(id) => runChatManageAction(id)}
-                        />
-                      ) : null}
-                    </View>
-                  </View>
                   {currentChatPath().length > 1 ? (
                     <View
                       testID="chat-breadcrumb"
@@ -2833,21 +2772,13 @@ export function ChatPage() {
                 >
                   <View
                     testID="chat-messages-inner"
-                    class={
-                      compactMessages()
-                        ? isCompact()
-                          ? "gap-1.5 py-2"
-                          : "gap-2.5 py-3"
-                        : isCompact()
-                          ? "gap-2.5 py-3"
-                          : "gap-4 py-5"
-                    }
+                    class="gap-4 py-5"
                     style={{
                       ...chatWidthStyle(),
                       width: "100%",
                       alignSelf: "center",
-                      paddingLeft: isCompact() ? 12 : 24,
-                      paddingRight: isCompact() ? 12 : 24,
+                      paddingLeft: 24,
+                      paddingRight: 24,
                     }}
                   >
                     <Each
@@ -2873,15 +2804,7 @@ export function ChatPage() {
                           }}
                         >
                           <View
-                            class={
-                              compactMessages()
-                                ? isCompact()
-                                  ? "gap-1 rounded-2xl border px-2.5 py-1.5"
-                                  : "gap-1.5 rounded-2xl border px-3 py-2"
-                                : isCompact()
-                                  ? "gap-1.5 rounded-2xl border px-3 py-2"
-                                  : "gap-2 rounded-2xl border px-4 py-3"
-                            }
+                            class="gap-2 rounded-2xl border px-4 py-3"
                             style={{
                               maxWidth: "100%",
                               backgroundColor: row().message.is_user
@@ -2962,10 +2885,7 @@ export function ChatPage() {
                             {editingIndex() === row().index ? (
                               <View
                                 class="gap-2"
-                                style={{
-                                  width: isCompact() ? 260 : 420,
-                                  maxWidth: "100%",
-                                }}
+                                style={{ width: 420, maxWidth: "100%" }}
                               >
                                 <Input
                                   testID="message-edit-input"
@@ -3220,11 +3140,7 @@ export function ChatPage() {
                     {currentChat() &&
                     currentChat()!.messages.length === 0 &&
                     !sending() ? (
-                      <EmptyState
-                        glyph="✦"
-                        title="还没有消息"
-                        class={isCompact() ? "py-6" : "py-12"}
-                      />
+                      <EmptyState glyph="✦" title="还没有消息" />
                     ) : null}
                   </View>
                 </Scroll>
@@ -3233,8 +3149,8 @@ export function ChatPage() {
                   <View
                     style={{
                       position: "absolute",
-                      right: isCompact() ? 12 : 20,
-                      bottom: isCompact() ? 10 : 16,
+                      right: 16,
+                      bottom: 16,
                     }}
                   >
                     <ActionButton
@@ -3247,13 +3163,7 @@ export function ChatPage() {
                 ) : null}
                 </View>
 
-                <View
-                  class={
-                    isCompact()
-                      ? "gap-1.5 border-t border-border bg-card px-2.5 py-2"
-                      : "gap-2 border-t border-border bg-card px-4 py-3"
-                  }
-                >
+                <View class="gap-2 border-t border-border bg-card px-4 py-3">
                   {deletedMessage() &&
                   currentChat()?.file_name === deletedMessage()!.file ? (
                     <View
@@ -3431,7 +3341,6 @@ export function ChatPage() {
                         label={t("chat.stop")}
                         tone="destructive"
                         size="md"
-                        hitSlop={isCompact() ? 4 : undefined}
                         onPress={cancelGeneration}
                       />
                     ) : (
@@ -3440,7 +3349,6 @@ export function ChatPage() {
                         label={t("chat.send")}
                         tone="primary"
                         size="md"
-                        hitSlop={isCompact() ? 4 : undefined}
                         class={isCompact() ? "h-10 px-3.5" : undefined}
                         disabled={
                           draft().trim() === "" &&
@@ -3549,11 +3457,11 @@ export function ChatPage() {
             header={
               <DesktopNavHeader
                 title="聊天"
-                leading={characterFilterControl}
+                leading={characterFilterControl()}
               />
             }
-            headerLeft={characterFilterControl}
-            headerRight={chatListHeaderRight}
+            headerLeft={characterFilterControl()}
+            headerRight={chatListHeaderRight()}
             headerStyle={nativeHeaderStyle}
             headerVisible={usesSystemHeader()}
           >
@@ -3564,7 +3472,7 @@ export function ChatPage() {
           <NavPage
             testID="chat-detail-page"
             title={selected()?.name ?? "聊天"}
-            headerRight={chatHeaderRight}
+            headerRight={chatHeaderRight()}
             headerStyle={nativeHeaderStyle}
             headerVisible={usesSystemHeader()}
           >
@@ -3576,9 +3484,16 @@ export function ChatPage() {
             <NavPage
               testID="chat-list-page"
               title="聊天"
+              header={
+                <DesktopNavHeader
+                  title="聊天"
+                  leading={characterFilterControl()}
+                  actions={chatListHeaderRight()}
+                />
+              }
               headerStyle={nativeHeaderStyle}
-              headerLeft={characterFilterControl}
-              headerRight={chatListHeaderRight}
+              headerLeft={characterFilterControl()}
+              headerRight={chatListHeaderRight()}
               ios={
                 usesNativeIOSHeader()
                   ? { headerRightItems: headerItems(chatListActions()) }
@@ -3591,6 +3506,13 @@ export function ChatPage() {
             <NavPage
               testID="context-page"
               title={t("chat.context")}
+              header={
+                <DesktopNavHeader
+                  title={t("chat.context")}
+                  onBack={closeConversationContext}
+                  backTestID="context-back"
+                />
+              }
               headerStyle={nativeHeaderStyle}
               hidesBottomBarWhenPushed
             >
@@ -3600,8 +3522,16 @@ export function ChatPage() {
             <NavPage
               testID="chat-page"
               title={selected()?.name ?? "聊天"}
+              header={
+                <DesktopNavHeader
+                  title={selected()?.name ?? "聊天"}
+                  onBack={() => mobileStack.pop()}
+                  backTestID="chat-back"
+                  actions={chatHeaderRight()}
+                />
+              }
               headerStyle={nativeHeaderStyle}
-              headerRight={chatHeaderRight}
+              headerRight={chatHeaderRight()}
               ios={
                 usesNativeIOSHeader()
                   ? { headerRightItems: headerItems(chatHeaderActions()) }

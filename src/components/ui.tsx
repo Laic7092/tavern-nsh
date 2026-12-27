@@ -155,7 +155,7 @@ export function SectionTabs<T extends string | number>(props: {
     <Tabs
       orientation="horizontal"
       accessibilityLabel={props.accessibilityLabel}
-      class={`flex-row items-center ${compact ? "gap-2" : "gap-1.5"}`}
+      class="flex-row items-center gap-1.5"
     >
       <Each of={props.items} key={(item) => String(item.value)}>
         {(item) => {
@@ -165,15 +165,8 @@ export function SectionTabs<T extends string | number>(props: {
               testID={item().testID}
               selected={active()}
               accessibilityLabel={item().label}
-              hitSlop={
-                compact
-                  ? { top: 2, bottom: 2, left: 4, right: 4 }
-                  : undefined
-              }
               onPress={() => props.onChange(item().value)}
-              class={`group ${
-                compact ? "h-10 px-4" : "h-9 px-3.5"
-              } flex-row items-center justify-center rounded-full active:opacity-80 ${
+              class={`group h-9 px-3.5 flex-row items-center justify-center rounded-full active:opacity-80 ${
                 active() ? "bg-primary" : "bg-muted"
               }`}
             >
@@ -243,7 +236,6 @@ export function ChoiceGroup<T extends string | number | boolean | null>(props: {
               checked={active()}
               disabled={props.disabled}
               accessibilityLabel={item().label}
-              hitSlop={isCompact() ? { top: 2, bottom: 2 } : undefined}
               onChange={() => props.onChange(item().value)}
               class={`group h-10 flex-row items-center justify-center rounded-xl px-3.5 active:opacity-80 disabled:opacity-45 ${
                 active() ? "bg-primary" : "bg-muted"
@@ -282,7 +274,6 @@ export function SwitchControl(props: {
       checked={props.checked}
       disabled={props.disabled}
       accessibilityLabel={props.label}
-      hitSlop={isCompact() ? 6 : undefined}
       onChange={(event: { checked: boolean }) => props.onChange(event.checked)}
       class={`flex-row items-center gap-2 active:opacity-80 ${props.class ?? ""}`}
       trackClass={`h-6 w-10 justify-center rounded-full px-0.5 ${
@@ -446,7 +437,6 @@ export function PickerSheet(props: {
                 accessibilityLabel={entry().title}
                 selected={entry().value === props.value}
                 disabled={entry().disabled}
-                hitSlop={isCompact() ? { top: 2, bottom: 2 } : undefined}
                 onPress={() => props.onSelect(entry().value)}
                 class={`w-full flex-row items-center bg-card active:bg-muted disabled:opacity-45 ${
                   props.renderItem ? "" : "px-4 py-3"
@@ -483,10 +473,14 @@ export interface AppSelectItem {
   group?: string | null;
 }
 
+/** Short option lists use the native system menu instead of a full picker sheet. */
+const SELECT_NATIVE_MENU_MAX = 8;
+
 /**
- * App-level select field. On real iOS it opens a native pageSheet picker
- * (UIKit presentation, native Input and List); elsewhere and in tests it
- * falls back to the framework Select so desktop/web behavior and testIDs stay.
+ * App-level select field. On mobile, short lists open a native system menu;
+ * longer or searchable lists open a native iOS pageSheet picker. Elsewhere
+ * and in tests it falls back to the framework Select so desktop/web behavior
+ * and testIDs stay.
  */
 export function AppSelect(props: {
   testID?: string;
@@ -524,6 +518,42 @@ export function AppSelect(props: {
   const close = () => {
     open.set(false);
   };
+  if (usesNativeMenu() && props.items.length <= SELECT_NATIVE_MENU_MAX) {
+    return (
+      <View testID={props.testID}>
+        <MenuButton
+          testID={props.triggerTestID}
+          disabled={props.disabled}
+          accessibilityLabel={props.accessibilityLabel}
+          title={props.pickerTitle ?? null}
+          items={props.items.map((item, index) => ({
+            id: String(index),
+            label: item.title,
+            checked: item.value === props.value,
+            disabled: item.disabled,
+          }))}
+          onSelect={(event) => {
+            const item = props.items[Number(event.id)];
+            if (item && !item.disabled) props.onChange({ value: item.value });
+          }}
+          class={`w-full flex-row items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 active:bg-muted disabled:opacity-45 ${props.triggerClass ?? ""}`}
+          style={{ minHeight: 36 }}
+        >
+          {props.triggerContent ? (
+            <View class="flex-1">{props.triggerContent}</View>
+          ) : (
+            <Text
+              class="flex-1 text-sm font-medium text-card-foreground"
+              style={{ numberOfLines: 1 }}
+            >
+              {displayLabel()}
+            </Text>
+          )}
+          <Text class="text-xs text-muted-foreground">▾</Text>
+        </MenuButton>
+      </View>
+    );
+  }
   if (!usesNativeSheet()) {
     const fallbackTrigger = props.trigger ?? (
       <ActionButton
@@ -569,7 +599,6 @@ export function AppSelect(props: {
         disabled={props.disabled}
         accessibilityLabel={props.accessibilityLabel}
         accessibilityState={{ expanded: open() }}
-        hitSlop={isCompact() ? 6 : undefined}
         onPress={() => open.set(true)}
         class={`w-full flex-row items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 active:bg-muted disabled:opacity-45 ${props.triggerClass ?? ""}`}
         style={{ minHeight: 36 }}
@@ -621,7 +650,7 @@ export function Field(props: {
   onChange: (value: string) => void;
 }) {
   return (
-    <View class={isCompact() ? "gap-1" : "gap-1.5"}>
+    <View class="gap-1.5">
       {props.hideLabel ? null : (
         <Text class="text-xs font-medium text-muted-foreground">{props.label}</Text>
       )}
@@ -654,9 +683,7 @@ export function SectionCard(props: {
 }) {
   return (
     <View
-      class={`border border-border bg-card ${
-        isCompact() ? "gap-3 rounded-xl p-3.5" : "gap-3 rounded-2xl p-4"
-      } ${props.class ?? ""}`}
+      class={`gap-3 rounded-2xl border border-border bg-card p-4 ${props.class ?? ""}`}
     >
       {props.title || props.action ? (
         <View class="flex-row items-start justify-between gap-3">
@@ -692,9 +719,7 @@ export function CollapsibleCard(props: {
   return (
     <View
       testID={props.testID}
-      class={`border border-border bg-card ${
-        isCompact() ? "rounded-xl p-3.5" : "rounded-2xl p-4"
-      } ${props.class ?? ""}`}
+      class={`rounded-2xl border border-border bg-card p-4 ${props.class ?? ""}`}
     >
       <Collapsible
         open={open()}
@@ -909,9 +934,7 @@ export function EmptyState(props: {
 }) {
   return (
     <View
-      class={`items-center justify-center gap-2.5 px-8 ${
-        isCompact() ? "py-7" : "py-10"
-      } ${props.class ?? ""}`}
+      class={`items-center justify-center gap-2.5 px-8 py-10 ${props.class ?? ""}`}
     >
       <View class="h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
         <Text class="text-lg text-muted-foreground">{props.glyph ?? "✦"}</Text>
@@ -1109,10 +1132,7 @@ export function ActionButton(props: {
       testID={props.testID}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      hitSlop={
-        props.hitSlop ??
-        (isCompact() ? { top: 6, bottom: 6, left: 2, right: 2 } : undefined)
-      }
+      hitSlop={props.hitSlop}
       accessibilityState={
         hasState
           ? {

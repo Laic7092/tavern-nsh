@@ -194,8 +194,7 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.waitFor("text:另一句开场白", { timeout: 15000 });
   await app.press("id:nav-library");
   await app.press("id:library-tab-characters");
-  await app.waitFor("id:characters-more", { timeout: 15000 });
-  await app.press("id:characters-more");
+  await app.waitFor("id:characters-new", { timeout: 15000 });
   await app.press("id:characters-new");
   await app.waitFor("id:character-edit-form");
   await app.type("id:character-edit-name", "新建角色");

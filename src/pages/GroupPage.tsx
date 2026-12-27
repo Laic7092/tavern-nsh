@@ -13,7 +13,7 @@ import {
 } from "../store";
 import type { CharacterItem, GroupInfo, GroupSpeakerMode } from "../types";
 import { speakerModeLabel } from "../groupPresentation";
-import { ActionButton, ChoiceGroup, confirmDelete, Field, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, ChoiceGroup, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { toastSignal } from "../toast";
 
@@ -207,19 +207,26 @@ export function GroupPage() {
                         tone="primary"
                         onPress={() => void startGroupChat(group())}
                       />
-                      <ActionButton
-                        testID={`group-edit-${group().id}`}
-                        label="编辑"
-                        accessibilityLabel={`编辑群聊 ${group().name}`}
-                        tone="outline"
-                        onPress={() => beginEdit(group())}
-                      />
-                      <ActionButton
-                        testID={`group-delete-${group().id}`}
-                        label="删除"
-                        accessibilityLabel={`删除群聊 ${group().name}`}
-                        tone="ghost"
-                        onPress={() => void removeGroup(group())}
+                      <MoreMenu
+                        testID={`group-more-${group().id}`}
+                        accessibilityLabel={`更多群聊操作 ${group().name}`}
+                        items={[
+                          {
+                            id: "edit",
+                            label: "编辑群聊",
+                            testID: `group-edit-${group().id}`,
+                          },
+                          {
+                            id: "delete",
+                            label: "删除群聊",
+                            testID: `group-delete-${group().id}`,
+                            destructive: true,
+                          },
+                        ]}
+                        onSelect={(id) => {
+                          if (id === "edit") beginEdit(group());
+                          if (id === "delete") void removeGroup(group());
+                        }}
                       />
                     </View>
                   </View>
@@ -305,18 +312,26 @@ export function GroupPage() {
                         disabled={index() === memberIds().length - 1}
                         onPress={() => moveMember(id(), 1)}
                       />
-                      <ActionButton
-                        testID={`group-member-mute-${id()}`}
-                        label={mutedIds().includes(id()) ? "取消静音" : "静音"}
-                        accessibilityLabel={`${mutedIds().includes(id()) ? "取消静音" : "静音"}成员 ${characterById(id())?.name ?? id()}`}
-                        tone="outline"
-                        onPress={() => toggleMuted(id())}
-                      />
-                      <ActionButton
-                        testID={`group-member-remove-${id()}`}
-                        label="移除"
-                        tone="ghost"
-                        onPress={() => toggleMember(id())}
+                      <MoreMenu
+                        testID={`group-member-more-${id()}`}
+                        accessibilityLabel={`更多成员操作 ${characterById(id())?.name ?? id()}`}
+                        items={[
+                          {
+                            id: "mute",
+                            label: mutedIds().includes(id()) ? "取消静音" : "静音",
+                            testID: `group-member-mute-${id()}`,
+                          },
+                          {
+                            id: "remove",
+                            label: "移除成员",
+                            testID: `group-member-remove-${id()}`,
+                            destructive: true,
+                          },
+                        ]}
+                        onSelect={(action) => {
+                          if (action === "mute") toggleMuted(id());
+                          if (action === "remove") toggleMember(id());
+                        }}
                       />
                     </View>
                   )}

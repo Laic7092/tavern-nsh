@@ -67,6 +67,13 @@ function nativeTabItems() {
       icon: nativeTabIcon("person", TAB_SVGS[2]),
       selectedIcon: nativeTabIcon("person.fill", TAB_SVGS[2]),
     },
+    {
+      title: t("shell.search"),
+      icon: nativeTabIcon(
+        "magnifyingglass",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l4 4"/></svg>',
+      ),
+    },
   ];
 }
 
@@ -573,6 +580,10 @@ function App() {
               TABS.findIndex((tab) => tab.id === page()),
             )}
             onChange={(event) => {
+              if (event.index === TABS.length) {
+                searchOpen.set(true);
+                return;
+              }
               const tab = TABS[event.index];
               if (tab) openTab(tab.id);
             }}
@@ -585,12 +596,12 @@ function App() {
           !(page() === "chat" && chatMobilePane() === "chat") ? (
           <View
             testID="compact-tabbar"
-            class="border-t border-border bg-card px-2 py-1"
+            class="flex-row items-center gap-2 border-t border-border bg-card px-2 pt-1.5 pb-1"
           >
               <Tabs
                 orientation="horizontal"
                 accessibilityLabel="主导航"
-                class="flex-row items-center gap-1"
+                class="flex-1 flex-row items-center gap-1.5"
               >
                 <Each of={TABS} key={(tab) => tab.id}>
                   {(tab) => {
@@ -601,12 +612,12 @@ function App() {
                         selected={active()}
                         accessibilityLabel={t(tab().labelKey)}
                         onPress={() => openTab(tab().id)}
-                        class={`h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl active:opacity-80 ${
+                        class={`h-12 flex-1 flex-row items-center justify-center gap-2 rounded-2xl px-2 active:opacity-80 ${
                           active() ? "bg-sidebar-accent" : "bg-transparent"
                         }`}
                       >
-                        <Text class="text-sm">{tab().icon}</Text>
-                        <Text class="text-xs font-medium">
+                        <Text class="text-lg">{tab().icon}</Text>
+                        <Text class="text-sm font-medium">
                           {t(tab().labelKey)}
                         </Text>
                       </Tab>
@@ -614,6 +625,14 @@ function App() {
                   }}
                 </Each>
             </Tabs>
+            <Button
+              testID="open-search"
+              accessibilityLabel={t("shell.search")}
+              onPress={() => searchOpen.set(true)}
+              class="h-12 w-12 items-center justify-center rounded-2xl active:opacity-80"
+            >
+              <Text class="text-lg">🔍</Text>
+            </Button>
           </View>
         ) : null}
       </View>
