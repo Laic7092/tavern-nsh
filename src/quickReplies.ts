@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import { draft, messageOf, page } from "./store";
+import { messageOf, page } from "./store";
+import { executeQuickReply } from "./slashCommands";
 
 export interface QuickReplyItem {
   id: string;
@@ -92,8 +93,8 @@ export async function deleteQuickReplySet(name: string) {
 }
 
 export function useQuickReply(message: string) {
-  draft.set(message);
   page.set("chat");
+  void executeQuickReply(message);
 }
 
 export async function nextQuickReplyItemId(

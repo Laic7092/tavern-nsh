@@ -117,7 +117,14 @@ pub(crate) fn set_chat_identity_in_header(
         *metadata = json!({});
     }
     let metadata_object = metadata.as_object_mut().expect("metadata object");
-    let mut namespace: Map<String, Value> = Map::new();
+    let mut namespace: Map<String, Value> = metadata_object
+        .get("tavern_nsh")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for key in ["id", "parent_id", "branch_index", "branch_label", "created_at"] {
+        namespace.remove(key);
+    }
     if let Some(id) = identity.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         namespace.insert("id".to_string(), json!(id));
     }
@@ -597,8 +604,29 @@ pub(crate) fn prepare_chat_lines(
         Some(Value::Object(metadata)) => {
             metadata.insert("chat_id_hash".to_string(), json!(chat_hash));
             // Imported/duplicated/branched chats receive a fresh identity while
-            // headered by the caller; never inherit the source tree relationship.
-            metadata.remove("tavern_nsh");
+            // headered by the caller; never inherit the source tree relationship
+            // or the source chat's checkpoint snapshots, but preserve chat-level
+            // summary/variables metadata in the extension namespace.
+            let mut empty_namespace = false;
+            if let Some(namespace) = metadata
+                .get_mut("tavern_nsh")
+                .and_then(Value::as_object_mut)
+            {
+                for key in [
+                    "id",
+                    "parent_id",
+                    "branch_index",
+                    "branch_label",
+                    "created_at",
+                    "checkpoints",
+                ] {
+                    namespace.remove(key);
+                }
+                empty_namespace = namespace.is_empty();
+            }
+            if empty_namespace {
+                metadata.remove("tavern_nsh");
+            }
         }
         _ => {
             header.insert(

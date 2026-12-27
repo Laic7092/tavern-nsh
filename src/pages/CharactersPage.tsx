@@ -1,5 +1,5 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView, TextView } from "nsh/base";
+import { Button, createNavStack, Input, MenuItem, NavPage, NavStack, Select, SplitView, TextView } from "nsh/base";
 import {
   characters,
   charactersError,
@@ -19,6 +19,7 @@ import {
   showCharacterDetail,
   startChatWith,
   startChatWithGreeting,
+  toggleCharacterFavorite,
   updateCharacter,
 } from "../store";
 import type { CharacterFields, CharacterItem } from "../types";
@@ -88,6 +89,7 @@ function Detail(props: {
   onCopy: () => void;
   onEditBook: () => void;
   onExportPng: () => void;
+  onToggleFavorite: () => void;
 }) {
   return (
     <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
@@ -120,6 +122,7 @@ function Detail(props: {
                   testID="character-detail-name"
                   class="text-2xl font-semibold text-foreground"
                 >
+                  {props.character.fav ? "★ " : ""}
                   {props.character.name}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
@@ -133,6 +136,12 @@ function Detail(props: {
               </View>
             </View>
             <View class="flex-row flex-wrap items-center gap-2">
+              <ActionButton
+                testID="toggle-character-favorite"
+                label={props.character.fav ? "取消收藏" : "收藏"}
+                tone={props.character.fav ? "primary" : "outline"}
+                onPress={props.onToggleFavorite}
+              />
               <ActionButton
                 testID="edit-character"
                 label="编辑角色"
@@ -367,18 +376,45 @@ export function CharactersPage() {
   const postHistory = signal("");
   const creatorNotes = signal("");
   const tags = signal("");
+  const alternateGreetings = signal<string[]>([]);
+  const tagFilter = signal("all");
+  const sortMode = signal("name-asc");
+
+  const allTags = computed(() => {
+    const values = new Set<string>();
+    for (const character of characters()) {
+      for (const tag of character.tags ?? []) {
+        if (tag.trim()) values.add(tag.trim());
+      }
+    }
+    return [...values].sort((left, right) => left.localeCompare(right));
+  });
 
   const filteredCharacters = computed(() => {
     const needle = query().trim().toLowerCase();
-    const list = characters();
-    if (!needle) return list;
-    return list.filter((character) => {
+    const activeTag = tagFilter();
+    let list = characters().filter((character) => {
+      if (activeTag !== "all" && !(character.tags ?? []).includes(activeTag)) {
+        return false;
+      }
+      if (!needle) return true;
       if (character.name.toLowerCase().includes(needle)) return true;
       if ((character.creator ?? "").toLowerCase().includes(needle)) return true;
       return (character.tags ?? []).some((tag) =>
         tag.toLowerCase().includes(needle),
       );
     });
+    const mode = sortMode();
+    list = [...list].sort((left, right) => {
+      if (mode === "fav-first") {
+        const favDelta = Number(right.fav === true) - Number(left.fav === true);
+        if (favDelta !== 0) return favDelta;
+        return left.name.localeCompare(right.name, "zh");
+      }
+      if (mode === "name-desc") return right.name.localeCompare(left.name, "zh");
+      return left.name.localeCompare(right.name, "zh");
+    });
+    return list;
   });
 
   function clearEditError() {
@@ -402,6 +438,7 @@ export function CharactersPage() {
     postHistory.set("");
     creatorNotes.set("");
     tags.set("");
+    alternateGreetings.set([]);
     editing.set(true);
     showRoute({ kind: "edit" });
   }
@@ -423,6 +460,7 @@ export function CharactersPage() {
     postHistory.set(character.post_history_instructions);
     creatorNotes.set(character.creator_notes);
     tags.set((character.tags ?? []).join(", "));
+    alternateGreetings.set([...(character.alternate_greetings ?? [])]);
     editing.set(true);
     stack.replace({ kind: "edit" });
   }
@@ -449,6 +487,15 @@ export function CharactersPage() {
       charactersError.set("角色名称不能为空");
       return;
     }
+    const detail = characterDetail();
+    const existing =
+      !editingIsNew()
+        ? detail && detail.avatar === editingAvatar()
+          ? detail
+          : characters().find(
+              (character) => character.avatar === editingAvatar(),
+            )
+        : undefined;
     const fields: CharacterFields = {
       name: name().trim(),
       description: description(),
@@ -460,6 +507,10 @@ export function CharactersPage() {
       post_history_instructions: postHistory(),
       creator_notes: creatorNotes(),
       tags: parseTags(tags()),
+      alternate_greetings: alternateGreetings()
+        .map((greeting) => greeting.trim())
+        .filter((greeting) => greeting.length > 0),
+      fav: existing?.fav === true,
     };
     saving.set(true);
     clearEditError();
@@ -482,13 +533,6 @@ export function CharactersPage() {
           }
         }
       } else {
-        const detail = characterDetail();
-        const existing =
-          detail && detail.avatar === editingAvatar()
-            ? detail
-            : characters().find(
-                (character) => character.avatar === editingAvatar(),
-              );
         if (!existing) {
           charactersError.set("找不到要编辑的角色");
           return;
@@ -609,6 +653,86 @@ export function CharactersPage() {
                 onChange={(event: { value: string }) => query.set(event.value)}
                 class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
               />
+              <View class="flex-row flex-wrap items-center gap-2">
+                <Select
+                  testID="characters-tag-filter-select"
+                  items={[
+                    { value: "all", title: "全部标签" },
+                    ...allTags().map((tag) => ({ value: tag, title: tag })),
+                  ]}
+                  value={tagFilter()}
+                  accessibilityLabel="按标签筛选"
+                  popupClass="min-w-40 rounded-xl border border-border bg-card p-1.5"
+                  itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                  empty={
+                    <Text class="px-3 py-3 text-center text-xs text-muted-foreground">
+                      没有标签
+                    </Text>
+                  }
+                  renderItem={(entry) => (
+                    <View
+                      testID={`characters-tag-option-${entry.value}`}
+                      class="flex-row items-center gap-2 px-3 py-2"
+                    >
+                      <Text class="flex-1 text-sm text-card-foreground">
+                        {entry.title}
+                      </Text>
+                    </View>
+                  )}
+                  trigger={
+                    <ActionButton
+                      testID="characters-tag-filter"
+                      label={
+                        tagFilter() === "all" ? "全部标签" : tagFilter()
+                      }
+                      tone="outline"
+                      accessibilityLabel="按标签筛选"
+                    />
+                  }
+                  onChange={(event) => {
+                    if (event.value) tagFilter.set(event.value);
+                  }}
+                />
+                <Select
+                  testID="characters-sort-select"
+                  items={[
+                    { value: "name-asc", title: "名称 A→Z" },
+                    { value: "name-desc", title: "名称 Z→A" },
+                    { value: "fav-first", title: "收藏优先" },
+                  ]}
+                  value={sortMode()}
+                  accessibilityLabel="角色排序"
+                  popupClass="min-w-40 rounded-xl border border-border bg-card p-1.5"
+                  itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                  renderItem={(entry) => (
+                    <View
+                      testID={`characters-sort-option-${entry.value}`}
+                      class="flex-row items-center gap-2 px-3 py-2"
+                    >
+                      <Text class="flex-1 text-sm text-card-foreground">
+                        {entry.title}
+                      </Text>
+                    </View>
+                  )}
+                  trigger={
+                    <ActionButton
+                      testID="characters-sort"
+                      label={
+                        sortMode() === "fav-first"
+                          ? "收藏优先"
+                          : sortMode() === "name-desc"
+                            ? "名称 Z→A"
+                            : "名称 A→Z"
+                      }
+                      tone="outline"
+                      accessibilityLabel="角色排序"
+                    />
+                  }
+                  onChange={(event) => {
+                    if (event.value) sortMode.set(event.value);
+                  }}
+                />
+              </View>
             </View>
 
             <View class="flex-1">
@@ -689,6 +813,22 @@ export function CharactersPage() {
                           </Text>
                         ) : null}
                       </View>
+                      <Button
+                        testID={`character-favorite-${character().name}`}
+                        accessibilityLabel={
+                          character().fav ? "取消收藏" : "收藏角色"
+                        }
+                        onPress={() => void toggleCharacterFavorite(character())}
+                        class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
+                      >
+                        <Text
+                          class={`text-base ${
+                            character().fav ? "text-primary" : "text-muted-foreground"
+                          }`}
+                        >
+                          {character().fav ? "★" : "☆"}
+                        </Text>
+                      </Button>
                       <Text class="text-xs text-muted-foreground">›</Text>
                     </View>
                 )}
@@ -782,6 +922,62 @@ export function CharactersPage() {
                         placeholder="<START>&#10;{{user}}: 你好&#10;{{char}}: 你好呀"
                         onChange={(value) => mesExample.set(value)}
                       />
+                      <View testID="character-alt-greetings-editor" class="gap-2">
+                        <View class="flex-row items-center justify-between gap-2">
+                          <Text class="text-xs font-medium text-muted-foreground">
+                            备选开场白
+                          </Text>
+                          <ActionButton
+                            testID="character-add-alt-greeting"
+                            label="新增备选开场白"
+                            tone="outline"
+                            onPress={() =>
+                              alternateGreetings.update((list) => [...list, ""])
+                            }
+                          />
+                        </View>
+                        {alternateGreetings().length === 0 ? (
+                          <Text class="text-xs text-muted-foreground">
+                            还没有备选开场白
+                          </Text>
+                        ) : null}
+                        <Each of={alternateGreetings()} key="index">
+                          {(greeting, index) => (
+                            <View
+                              testID={`character-alt-greeting-row-${index()}`}
+                              class="gap-2 rounded-xl border border-border bg-background p-2.5"
+                            >
+                              <Field
+                                label={`备选开场白 ${index() + 1}`}
+                                testID={`character-edit-alt-greeting-${index()}`}
+                                value={greeting()}
+                                multiline
+                                onChange={(value) =>
+                                  alternateGreetings.update((list) =>
+                                    list.map((item, current) =>
+                                      current === index() ? value : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <View class="flex-row justify-end">
+                                <ActionButton
+                                  testID={`character-remove-alt-greeting-${index()}`}
+                                  label="删除这条"
+                                  tone="ghost"
+                                  onPress={() =>
+                                    alternateGreetings.update((list) =>
+                                      list.filter(
+                                        (_, current) => current !== index(),
+                                      ),
+                                    )
+                                  }
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
                     </SectionCard>
 
                     <SectionCard title="提示词与备注">
@@ -876,6 +1072,10 @@ export function CharactersPage() {
                 onExportPng={() => {
                   const current = characterDetail();
                   if (current) void exportCharacterPng(current);
+                }}
+                onToggleFavorite={() => {
+                  const current = characterDetail();
+                  if (current) void toggleCharacterFavorite(current);
                 }}
               />
   ) : (

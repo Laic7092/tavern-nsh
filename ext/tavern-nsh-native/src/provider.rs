@@ -768,6 +768,88 @@ pub struct StreamOutcome {
     pub cancelled: bool,
 }
 
+pub(crate) fn stop_strings_for(config: &LlmConfig) -> Vec<String> {
+    config
+        .stop_strings
+        .iter()
+        .map(|item| item.to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+pub(crate) fn find_stop_cut(text: &str, stops: &[String]) -> Option<usize> {
+    stops.iter().filter_map(|stop| text.find(stop)).min()
+}
+
+fn pending_stop_suffix_len(text: &str, stops: &[String]) -> usize {
+    let mut longest = 0usize;
+    for stop in stops {
+        let max = stop.len().min(text.len());
+        for end in 1..=max {
+            if !stop.is_char_boundary(end) {
+                continue;
+            }
+            if text.ends_with(&stop[..end]) {
+                longest = longest.max(end);
+            }
+        }
+    }
+    longest
+}
+
+struct StopFilter<'a> {
+    stops: &'a [String],
+    text: String,
+    emitted: usize,
+}
+
+impl<'a> StopFilter<'a> {
+    fn new(stops: &'a [String]) -> Self {
+        Self {
+            stops,
+            text: String::new(),
+            emitted: 0,
+        }
+    }
+
+    /// Appends a delta and emits only text that can no longer become part of a
+    /// configured stop sequence. Returns true when a stop sequence was hit.
+    fn push(&mut self, delta: &str, on_delta: &mut dyn FnMut(&str)) -> bool {
+        if self.stops.is_empty() {
+            self.text.push_str(delta);
+            self.emitted = self.text.len();
+            on_delta(delta);
+            return false;
+        }
+        self.text.push_str(delta);
+        if let Some(cut) = find_stop_cut(&self.text, self.stops) {
+            self.text.truncate(cut);
+            if self.text.len() > self.emitted {
+                let piece = self.text[self.emitted..].to_string();
+                on_delta(&piece);
+                self.emitted = self.text.len();
+            }
+            return true;
+        }
+        let pending = pending_stop_suffix_len(&self.text, self.stops).min(self.text.len());
+        let safe_len = self.text.len() - pending;
+        if safe_len > self.emitted {
+            let piece = self.text[self.emitted..safe_len].to_string();
+            on_delta(&piece);
+            self.emitted = safe_len;
+        }
+        false
+    }
+
+    fn flush(&mut self, on_delta: &mut dyn FnMut(&str)) {
+        if self.text.len() > self.emitted {
+            let piece = self.text[self.emitted..].to_string();
+            on_delta(&piece);
+            self.emitted = self.text.len();
+        }
+    }
+}
+
 pub async fn stream_completion(
     config: &LlmConfig,
     api_key: &str,
@@ -777,6 +859,7 @@ pub async fn stream_completion(
     mut on_delta: impl FnMut(&str),
 ) -> Result<StreamOutcome, String> {
     let request = build_wire_request_with_session(config, api_key, messages, session_id)?;
+    let stops = stop_strings_for(config);
     let client = reqwest::Client::builder()
         .user_agent("TavernNSH/0.1")
         .connect_timeout(std::time::Duration::from_secs(30))
@@ -800,17 +883,13 @@ pub async fn stream_completion(
     let mut stream = response.bytes_stream();
     let mut buffer = String::new();
     let mut raw_body = String::new();
-    let mut text = String::new();
-    let process_line = |line: &str, text: &mut String, on_delta: &mut dyn FnMut(&str)| {
-        if let Some(delta) = delta_from_line(line) {
-            text.push_str(&delta);
-            on_delta(&delta);
-        }
-    };
-    while let Some(chunk) = stream.next().await {
+    let mut filter = StopFilter::new(&stops);
+    let mut stopped = false;
+    'stream: while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
+            filter.flush(&mut on_delta);
             return Ok(StreamOutcome {
-                text,
+                text: filter.text,
                 cancelled: true,
             });
         }
@@ -821,34 +900,52 @@ pub async fn stream_completion(
         while let Some(index) = buffer.find('\n') {
             let line = buffer[..index].trim_end_matches('\r').to_string();
             buffer.drain(..=index);
-            process_line(&line, &mut text, &mut on_delta);
+            if let Some(delta) = delta_from_line(&line)
+                && filter.push(&delta, &mut on_delta)
+            {
+                stopped = true;
+                break 'stream;
+            }
         }
     }
     if cancel.load(Ordering::Relaxed) {
+        filter.flush(&mut on_delta);
         return Ok(StreamOutcome {
-            text,
+            text: filter.text,
             cancelled: true,
         });
     }
-    if !buffer.trim().is_empty() {
-        process_line(&buffer, &mut text, &mut on_delta);
+    if stopped {
+        return Ok(StreamOutcome {
+            text: filter.text,
+            cancelled: false,
+        });
     }
-    if text.is_empty() {
+    if !buffer.trim().is_empty()
+        && let Some(delta) = delta_from_line(&buffer)
+    {
+        filter.push(&delta, &mut on_delta);
+    }
+    if filter.text.is_empty() {
         for line in raw_body.lines() {
-            process_line(line, &mut text, &mut on_delta);
+            if let Some(delta) = delta_from_line(line)
+                && filter.push(&delta, &mut on_delta)
+            {
+                break;
+            }
         }
-        if text.is_empty()
+        if filter.text.is_empty()
             && let Ok(value) = serde_json::from_str::<Value>(&raw_body)
         {
             let full = extract_full_text(&value);
             if !full.is_empty() {
-                text.push_str(&full);
-                on_delta(&full);
+                filter.push(&full, &mut on_delta);
             }
         }
     }
+    filter.flush(&mut on_delta);
     Ok(StreamOutcome {
-        text,
+        text: filter.text,
         cancelled: false,
     })
 }
@@ -930,4 +1027,69 @@ pub async fn fetch_models(
         return Err(format!("请求模型列表失败（{status}）：{excerpt}"));
     }
     serde_json::from_slice::<Value>(&bytes).map_err(|error| format!("模型列表响应无效：{error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_filter_holds_back_partial_sequences_and_trims_matches() {
+        let stops = vec!["STOP".to_string(), "###".to_string()];
+        assert_eq!(find_stop_cut("你好STOP世界", &stops), Some("你好".len()));
+        assert_eq!(find_stop_cut("没有停止词", &stops), None);
+        assert_eq!(pending_stop_suffix_len("abcST", &stops), 2);
+        assert_eq!(pending_stop_suffix_len("abcSTO", &stops), 3);
+        let mut emitted = String::new();
+        let mut filter = StopFilter::new(&stops);
+        {
+            let mut on_delta = |piece: &str| emitted.push_str(piece);
+            assert!(!filter.push("你好ST", &mut on_delta));
+            assert!(filter.push("OP世界", &mut on_delta));
+        }
+        assert_eq!(filter.text, "你好");
+        assert_eq!(emitted, "你好");
+    }
+
+    #[tokio::test]
+    async fn streaming_completion_stops_on_custom_stop_string() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept");
+            let mut buffer = [0_u8; 4096];
+            let _ = socket.read(&mut buffer);
+            let body = concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"你好ST\"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"OP世界\"}}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{}",
+                body
+            );
+            let _ = socket.write_all(response.as_bytes());
+        });
+        let mut config = LlmConfig::default();
+        config.provider = "custom".to_string();
+        config.base_url = format!("http://{address}/v1");
+        config.model = "demo".to_string();
+        config.stop_strings = vec!["STOP".to_string()];
+        let mut streamed = String::new();
+        let outcome = stream_completion(
+            &config,
+            "",
+            &[json!({"role":"user","content":"hi"})],
+            None,
+            Arc::new(AtomicBool::new(false)),
+            |delta| streamed.push_str(delta),
+        )
+        .await
+        .expect("stream");
+        assert_eq!(outcome.text, "你好");
+        assert_eq!(streamed, "你好");
+        assert!(!outcome.cancelled);
+        let _ = server.join();
+    }
 }
