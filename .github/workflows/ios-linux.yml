@@ -21,6 +21,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Only the Rust toolchain/registry/NSH and Cargo target directory are
+      # cached: the macOS rootfs + Xcode are too large for the 10 GB Actions
+      # cache budget and are provisioned per job by iDroid.
+      - name: Cache iOS Rust toolchain and Cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cache/ios-linux/rustup
+            .cache/ios-linux/cargo
+            .cache/ios-linux/nsh
+          key: ios-linux-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('nsh.lock', 'ext/tavern-nsh-native/Cargo.lock', 'ext/tavern-nsh-native/Cargo.toml') }}
+          restore-keys: |
+            ios-linux-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Cache iOS Rust target
+        uses: actions/cache@v6
+        with:
+          path: target
+          key: ios-linux-target-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('nsh.lock', 'ext/tavern-nsh-native/Cargo.lock', 'ext/tavern-nsh-native/Cargo.toml', 'ext/tavern-nsh-native/src/**') }}
+          restore-keys: |
+            ios-linux-target-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}-${{ env.RUST_TOOLCHAIN }}-
+
       # Runs the existing macOS/iOS build inside a headless macOS guest
       # (Xcode 27.3 + iPhoneOS SDK) on an ARM64 Linux runner, avoiding the
       # macos-26 hosted-runner queue.
@@ -35,14 +57,22 @@ jobs:
           command: |
             set -euo pipefail
             export HOME=/var/root
-            export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$HOME/bin:$PATH"
             export NSH_VERSION="v0.10.1"
+            export RUST_TOOLCHAIN="1.97.1"
             export CARGO_INCREMENTAL="0"
             export CARGO_PROFILE_RUNNER_LTO="false"
             export CARGO_PROFILE_RUNNER_OPT_LEVEL="1"
             export CARGO_PROFILE_RUNNER_CODEGEN_UNITS="16"
             export CARGO_PROFILE_RUNNER_DEBUG="false"
             export CARGO_PROFILE_RUNNER_STRIP="none"
+
+            # Host-side cache restored into the bind-mounted workspace.
+            CACHE_ROOT="/work/workspace/.cache/ios-linux"
+            export RUSTUP_HOME="$CACHE_ROOT/rustup"
+            export CARGO_HOME="$CACHE_ROOT/cargo"
+            export NSH_INSTALL_DIR="$CACHE_ROOT/nsh"
+            mkdir -p "$RUSTUP_HOME" "$CARGO_HOME" "$NSH_INSTALL_DIR"
+            export PATH="$HOME/bin:$CARGO_HOME/bin:$NSH_INSTALL_DIR/bin:$HOME/.local/bin:$PATH"
 
             echo "Host: $(uname -a)"
             echo "macOS: $(sw_vers -productVersion)"
@@ -51,14 +81,18 @@ jobs:
             df -h /
 
             # Install Rust (aarch64-apple-darwin) + iOS device target inside the guest.
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- \
-              -y --profile minimal --default-toolchain "1.97.1" --no-modify-path
-            rustup target add aarch64-apple-ios --toolchain "1.97.1"
+            if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- \
+                -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN" --no-modify-path
+            fi
+            rustup target add aarch64-apple-ios --toolchain "$RUST_TOOLCHAIN"
             rustc --version
             cargo --version
 
-            # Install the pinned NSH toolchain.
-            curl -fsSL https://nsh.dev/install.sh | sh
+            # Install the pinned NSH toolchain (reused from the cache when present).
+            if [ ! -x "$NSH_INSTALL_DIR/bin/nsh" ] || ! "$NSH_INSTALL_DIR/bin/nsh" --version | grep -q "0.10.1"; then
+              curl -fsSL https://nsh.dev/install.sh | sh
+            fi
             mkdir -p "$HOME/bin"
             cp scripts/ios-cc-wrapper.sh "$HOME/bin/cc"
             chmod +x "$HOME/bin/cc"
@@ -104,6 +138,17 @@ jobs:
             unzip -l "$IPA" | grep -E 'Payload/.*\.app/Info\.plist'
             ls -lh "$IPA"
             df -h /
+
+      # Guest processes run as root and create root-owned files in the
+      # bind-mounted workspace; hand them back so cache save/cleanup works.
+      - name: Fix workspace cache ownership
+        if: always()
+        run: |
+          for d in target .cache; do
+            if [ -e "$d" ]; then
+              sudo chown -R "$(id -u):$(id -g)" "$d" || true
+            fi
+          done
 
       - name: Summary
         run: |
