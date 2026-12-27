@@ -1,5 +1,6 @@
-import { host, Picker, platform, signal } from "nsh";
+import { Picker, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
+import { usesPathFilePicker } from "./adaptation";
 
 export interface FileFilterOption {
   name: string;
@@ -69,13 +70,6 @@ function fileNameOf(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, "");
   const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return index >= 0 ? trimmed.slice(index + 1) : trimmed;
-}
-
-/** The terminal target has no native file picker, so browse or type a path instead. */
-export function usesPathFilePicker(): boolean {
-  if (platform.idiom === "terminal") return true;
-  const params = host.params as Record<string, unknown>;
-  return params?.pathPicker === true;
 }
 
 export async function pickFile(

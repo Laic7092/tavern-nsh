@@ -1,7 +1,7 @@
 import { Clipboard, signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { pickFile, pickRemoteFile, type PickedLocalFile } from "./filePicker";
-import { boot, messageOf } from "./store";
+import { boot, messageOf, resetMountedPages } from "./store";
 
 export interface BackupSummary {
   files: number;
@@ -57,6 +57,9 @@ async function importBackupWith(
       await Tavern.importBackupBytes(picked.bytes),
     ) as { files: number; bytes: number };
     await boot();
+    // Restored data replaces everything on disk: drop cached tabs so they
+    // remount and reload fresh data on the next visit.
+    resetMountedPages();
     backupImported.set(result);
     backupNotice.set(
       `已导入备份：${result.files} 个文件，共 ${result.bytes} 字节`,

@@ -6,20 +6,13 @@ import {
   groupError,
   groups,
   notice,
+  page,
   refreshGroups,
   saveGroup,
   startGroupChat,
 } from "../store";
 import type { CharacterItem, GroupInfo } from "../types";
-import {
-  ActionButton,
-  AppDialog,
-  ChoiceGroup,
-  compact,
-  Field,
-  PageScaffold,
-  SectionCard,
-} from "../components/ui";
+import { ActionButton, AppDialog, ChoiceGroup, Field, PageScaffold, SectionCard } from "../components/ui";
 import { toastSignal } from "../toast";
 
 const MODE_LABELS: Record<string, string> = {
@@ -54,10 +47,12 @@ export function GroupPage() {
   toastSignal(() => groupError(), () => groupError.set(""), {
     tone: "error",
     testID: "group-error",
+    when: () => page() === "library",
   });
 
   toastSignal(() => notice(), () => notice.set(""), {
     testID: "notice-text",
+    when: () => page() === "library",
   });
 
   function beginCreate() {
@@ -161,7 +156,7 @@ export function GroupPage() {
     characters().filter((character) => !memberIds().includes(characterId(character)));
 
   return (
-    <PageScaffold title="群聊" testID="groups-panel" maxWidth={860} hideHeader>
+    <PageScaffold testID="groups-panel" maxWidth={860}>
       {editingId() === null ? (
         <View class="gap-4">
           <SectionCard
@@ -409,7 +404,7 @@ export function GroupPage() {
           open={deleting() !== null}
           testID="group-delete-dialog"
           accessibilityLabel="删除群聊"
-          width={compact() ? "100%" : 360}
+          size="sm"
           panelClass="gap-3"
           onCancel={() => deleting.set(null)}
         >

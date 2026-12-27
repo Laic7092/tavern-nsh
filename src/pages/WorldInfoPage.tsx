@@ -1,5 +1,6 @@
 import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input, MenuItem, NavPage, NavStack, SplitView } from "nsh/base";
+import { createNavStack, Input, MenuItem, NavPage } from "nsh/base";
+import { ListDetailLayout } from "../components/ListDetail";
 import {
   addWorldEntry,
   config,
@@ -9,6 +10,7 @@ import {
   exportWorldBook,
   importWorldBook,
   importWorldBookFromUrl,
+  loadWorldBooks,
   messageOf,
   openWorldBook,
   runWorldScan,
@@ -29,26 +31,11 @@ import type {
   WorldEntryPatch,
   WorldInfoSettings,
 } from "../types";
-import {
-  ActionButton,
-  AppDialog,
-  Badge,
-  ChoiceGroup,
-  CollapsibleCard,
-  compact,
-  DesktopNavHeader,
-  EmptyState,
-  Field,
-  MENU_ITEM_CLASS,
-  MoreMenu,
-  nativeIOSHeader,
-  medium,
-  nativeSplit,
-  SwitchControl,
-} from "../components/ui";
+import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, DialogScroll, FormRow } from "../components/ui";
+import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
-import { librarySubpage } from "../uiState";
+import { syncLibrarySubpage } from "../uiState";
 
 interface EntryDraft {
   comment: string;
@@ -239,14 +226,14 @@ function EntryEditor(props: {
     <View
       testID="world-entry-editor"
       class={
-        compact()
+        isCompact()
           ? "gap-3 rounded-xl border border-primary bg-card p-3.5"
           : "gap-4 rounded-2xl border border-primary bg-card p-5"
       }
     >
       <Text
         class={
-          compact()
+          isCompact()
             ? "text-sm font-semibold text-card-foreground"
             : "text-base font-semibold text-card-foreground"
         }
@@ -287,7 +274,7 @@ function EntryEditor(props: {
         toggleTestID="toggle-world-entry-advanced"
         class="border-border bg-background p-4"
       >
-      <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+      <FormRow gap="md">
         <View class="flex-1">
           <Field
             label="顺序"
@@ -312,7 +299,7 @@ function EntryEditor(props: {
             onChange={(value) => props.onChange({ depth: value })}
           />
         </View>
-      </View>
+      </FormRow>
       <View class="flex-row flex-wrap items-center gap-4">
         <SwitchControl
           testID="world-edit-constant"
@@ -431,7 +418,7 @@ function EntryEditor(props: {
         <Text class="text-xs font-semibold text-muted-foreground">
           分组、扫描深度与角色
         </Text>
-        <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+        <FormRow gap="md">
           <View class="flex-1">
             <Field
               label="分组"
@@ -458,7 +445,7 @@ function EntryEditor(props: {
               onChange={(value) => props.onChange({ scanDepth: value })}
             />
           </View>
-        </View>
+        </FormRow>
         <View class="flex-row flex-wrap items-center gap-2">
           <SwitchControl
             testID="world-edit-group-override"
@@ -490,7 +477,7 @@ function EntryEditor(props: {
           label="取消"
           onPress={props.onCancel}
         />
-        {nativeIOSHeader() ? null : (
+        {usesNativeIOSHeader() ? null : (
           <ActionButton
             testID="save-world-entry"
             label={props.saving ? "保存中…" : "保存条目"}
@@ -504,6 +491,7 @@ function EntryEditor(props: {
 }
 
 export function WorldInfoPage() {
+  void loadWorldBooks();
   const confirmDelete = signal(false);
   const confirmDeleteEntry = signal("");
   const searchQuery = signal("");
@@ -511,7 +499,7 @@ export function WorldInfoPage() {
   const savingEntry = signal(false);
   type Route = { kind: "list" } | { kind: "detail" };
   const stack = createNavStack<Route>(
-    compact() ? [{ kind: "list" }] : [{ kind: "detail" }],
+    initialListDetailRoutes<Route>({ kind: "list" }, { kind: "detail" }),
   );
   const sidebarStack = createNavStack(["list"]);
 
@@ -520,14 +508,7 @@ export function WorldInfoPage() {
   toastSignal(() => worldError(), () => worldError.set(""), { tone: "error", testID: "world-error" });
 
   function showRoute(route: Route) {
-    if (!compact() && route.kind === "detail") {
-      stack.setRoutes([route]);
-      return;
-    }
-    const routes = stack.routes();
-    const top = routes[routes.length - 1];
-    if (top?.kind !== route.kind) stack.push(route);
-    else stack.replace(route);
+    showListDetailRoute(stack, route);
   }
   const entryDraft = signal<EntryDraft>(blankEntryDraft());
   const worldSettings = signal<WorldSettingsDraft>(
@@ -772,7 +753,7 @@ export function WorldInfoPage() {
   };
 
   effect(() => {
-    if (!compact()) return;
+    if (!isCompact()) return;
     const routes = stack.routes();
     const top = routes[routes.length - 1];
     if (top && top.kind !== "list") return;
@@ -804,21 +785,8 @@ export function WorldInfoPage() {
   });
 
   const listView = (
-<View
-            class={
-              compact()
-                ? "flex-1 flex-col bg-card"
-                : nativeSplit()
-                  ? "flex-1 flex-col border-r border-border bg-card"
-                  : "flex-col border-r border-border bg-card"
-            }
-            style={
-              nativeSplit()
-                ? undefined
-                : { width: compact() ? "100%" : medium() ? 264 : 296 }
-            }
-          >
-            {compact() ? null : (
+    <>
+            {isCompact() ? null : (
               <View class="flex-row items-center justify-end gap-3 border-b border-border px-4 py-4">
                 <View class="flex-row items-center gap-2">
                   <ActionButton
@@ -903,13 +871,14 @@ export function WorldInfoPage() {
                 )}
               </List>
             </View>
-          </View>
+    </>
   );
+
   const detailView = (
     <View class="flex-1 bg-background">
             {selectedBook() ? (
               <View class="flex-1 flex-col">
-                <View class={compact() ? "gap-2 border-b border-border bg-card px-3 py-2.5" : "gap-3 border-b border-border bg-card px-4 py-3"}>
+                <View class={isCompact() ? "gap-2 border-b border-border bg-card px-3 py-2.5" : "gap-3 border-b border-border bg-card px-4 py-3"}>
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <View class="flex-row flex-wrap items-center gap-2">
                       {isActive(selectedBook()!.file_id) ? (
@@ -991,8 +960,8 @@ export function WorldInfoPage() {
                   <View
                     class="gap-4 pb-24"
                     style={{
-                      paddingLeft: compact() ? 16 : 20,
-                      paddingRight: compact() ? 16 : 20,
+                      paddingLeft: isCompact() ? 16 : 20,
+                      paddingRight: isCompact() ? 16 : 20,
                       paddingTop: 16,
                     }}
                   >
@@ -1362,20 +1331,13 @@ export function WorldInfoPage() {
       {editingId() !== "" ? (
         <AppDialog
           open={editingId() !== ""}
-          animation="fade"
           testID="world-entry-dialog"
           accessibilityLabel={editingId() === "__new__" ? "新增世界书条目" : "编辑世界书条目"}
-          width={compact() ? "100%" : 620}
-          top={40}
+          size="lg"
           panelClass="gap-2"
           onCancel={() => editingId.set("")}
         >
-          <Scroll
-            class={compact() ? "flex-1" : ""}
-            style={compact() ? undefined : { maxHeight: 600 }}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-          >
+          <DialogScroll>
             <EntryEditor
               isNew={editingId() === "__new__"}
               draft={entryDraft()}
@@ -1384,105 +1346,60 @@ export function WorldInfoPage() {
               onSave={() => void saveEntry()}
               onCancel={() => editingId.set("")}
             />
-          </Scroll>
+          </DialogScroll>
         </AppDialog>
       ) : null}
-      {nativeSplit() ? (
-        <SplitView
-          testID="world-split"
-          class="flex-1"
-          sidebarWidth={{
-            min: 220,
-            ideal: medium() ? 264 : 296,
-            max: 400,
-          }}
-          sidebar={
-            <NavStack
-              testID="world-sidebar-stack"
-              class="flex-1"
-              state={sidebarStack}
-            >
-              {() => (
-                <NavPage
-                  testID="world-sidebar-page"
-                  title="世界书"
-                  headerVisible={false}
-                  headerStyle={headerStyle}
-                >
-                  {listView}
-                </NavPage>
-              )}
-            </NavStack>
-          }
-          detail={
-            <NavStack testID="world-detail-stack" class="flex-1" state={stack}>
-              {(route) => (
-                <NavPage
-                  testID={`world-detail-${route.kind}`}
-                  title={routeTitle(route)}
-                  headerStyle={headerStyle}
-                >
-                  {route.kind === "detail" ? detailView : <View />}
-                </NavPage>
-              )}
-            </NavStack>
-          }
-        />
-      ) : compact() ? (
-        <NavStack
-          testID="world-nav"
-          class="flex-1"
-          state={stack}
-          onChange={(event) => {
-            const top = event.routes[event.routes.length - 1];
-            librarySubpage.set(compact() && !!top && top.kind !== "list");
-          }}
-        >
-          {(route) => (
-            <NavPage
-              testID={`world-page-${route.kind}`}
-              title={routeTitle(route)}
-              headerVisible={route.kind !== "list"}
-              hidesBottomBarWhenPushed={route.kind !== "list"}
-              headerStyle={headerStyle}
-              ios={
-                nativeIOSHeader() && route.kind === "detail" && editingId()
-                  ? {
-                      headerRightItems: [
-                        {
-                          key: "save-world-entry",
-                          symbol: "checkmark",
-                          label: savingEntry() ? "保存中…" : "保存条目",
-                          disabled: savingEntry(),
-                          onPress: () => void saveEntry(),
-                        },
-                      ],
-                    }
-                  : undefined
-              }
-            >
-              {route.kind === "list" ? listView : detailView}
-            </NavPage>
-          )}
-        </NavStack>
-      ) : (
-        <View class="flex-1 flex-row">
-          {listView}
-          <View class="flex-1 bg-background">
-            <NavStack testID="world-detail-stack" class="flex-1" state={stack}>
-              {(route) => (
-                <NavPage
-                  testID={`world-detail-${route.kind}`}
-                  title={routeTitle(route)}
-                  headerStyle={headerStyle}
-                >
-                  {route.kind === "detail" ? detailView : <View />}
-                </NavPage>
-              )}
-            </NavStack>
-          </View>
-        </View>
-      )}
+      <ListDetailLayout
+        testID="world"
+        sidebarTitle="世界书"
+        sidebarStack={sidebarStack}
+        stack={stack}
+        headerStyle={headerStyle}
+        list={listView}
+        isListRoute={(route) => route.kind === "list"}
+        detail={(route) =>
+          route.kind === "detail" ? detailView : <View />
+        }
+        detailPage={(route, content) => (
+          <NavPage
+            testID={`world-detail-${route.kind}`}
+            title={routeTitle(route)}
+            headerStyle={headerStyle}
+          >
+            {content}
+          </NavPage>
+        )}
+        compactPage={(route, content, isList) => (
+          <NavPage
+            testID={`world-page-${route.kind}`}
+            title={routeTitle(route)}
+            headerVisible={!isList}
+            hidesBottomBarWhenPushed={!isList}
+            headerStyle={headerStyle}
+            ios={
+              usesNativeIOSHeader() && route.kind === "detail" && editingId()
+                ? {
+                    headerRightItems: [
+                      {
+                        key: "save-world-entry",
+                        symbol: "checkmark",
+                        label: savingEntry() ? "保存中…" : "保存条目",
+                        disabled: savingEntry(),
+                        onPress: () => void saveEntry(),
+                      },
+                    ],
+                  }
+                : undefined
+            }
+          >
+            {content}
+          </NavPage>
+        )}
+        onCompactChange={(routes) => {
+          const top = routes[routes.length - 1];
+          syncLibrarySubpage(top?.kind);
+        }}
+      />
     </View>
   );
 }

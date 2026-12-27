@@ -6,7 +6,7 @@ async function openPathPickerApp() {
   return open("./App.tsx", {
     width: 1200,
     height: 800,
-    host: { params: { isolatedTestData: true, pathPicker: true } },
+    host: { params: { isolatedTestData: true, testHost: true, pathPicker: true } },
   });
 }
 

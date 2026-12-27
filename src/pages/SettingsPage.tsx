@@ -1,5 +1,5 @@
 import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { Button, Input, Select } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import {
   activateConnectionProfile,
   config,
@@ -11,6 +11,7 @@ import {
   renameConnectionProfile,
   saveConnectionProfile,
   openSettings,
+  page,
   saveModelSettings,
   settingsError,
   testProviderConnection,
@@ -22,20 +23,8 @@ import type {
   ProviderCatalogEntry,
   ProviderProbeRequest,
 } from "../types";
-import {
-  ActionButton,
-  AppDialog,
-  Badge,
-  CollapsibleCard,
-  compact,
-  bindIOSHeaderAction,
-  Field,
-  nativeIOSHeader,
-  ChoiceGroup,
-  PageScaffold,
-  SaveBar,
-  SectionCard,
-} from "../components/ui";
+import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, bindIOSHeaderAction, Field, ChoiceGroup, PageScaffold, SaveBar, SectionCard, FormRow } from "../components/ui";
+import { isCompact, usesNativeIOSHeader } from "../adaptation";
 import { dismissToastByTestID, toastSignal } from "../toast";
 
 const EMPTY_PROVIDER: ProviderCatalogEntry = {
@@ -140,7 +129,7 @@ export function MyPage(props: {
   onOpenExtensions: () => void;
 }) {
   return (
-    <PageScaffold title={t("my.title")} testID="settings-panel" maxWidth={720}>
+    <PageScaffold testID="settings-panel" maxWidth={720}>
       <View
         testID="settings-profile-card"
         class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
@@ -273,7 +262,10 @@ export function ModelSettingsPage() {
 
   toastSignal(() => settingsError(), () => settingsError.set(""), { tone: "error", testID: "settings-error" });
 
-  toastSignal(() => notice(), () => notice.set(""), { testID: "settings-notice" });
+  toastSignal(() => notice(), () => notice.set(""), {
+    testID: "settings-notice",
+    when: () => page() === "settings",
+  });
 
   toastSignal(() => probeNotice(), () => probeNotice.set(""), { testID: "settings-connection-notice" });
 
@@ -578,7 +570,7 @@ export function ModelSettingsPage() {
   }
 
   effect(() => {
-    if (!nativeIOSHeader()) return;
+    if (!usesNativeIOSHeader() || page() !== "settings") return;
     return bindIOSHeaderAction({
       key: "save-settings",
       label: saving() ? "保存中…" : "保存设置",
@@ -590,12 +582,10 @@ export function ModelSettingsPage() {
   return (
     <View class="flex-1">
     <PageScaffold
-      title={t("settings.model.title")}
       testID="settings-model-panel"
-      hideHeader={compact()}
       maxWidth={860}
       footer={
-        !nativeIOSHeader() ? (
+        !usesNativeIOSHeader() ? (
           <SaveBar>
             <View class="flex-1" />
             <ActionButton
@@ -612,36 +602,17 @@ export function ModelSettingsPage() {
     >
           <SectionCard title="连接配置">
             <View class="gap-2">
-              <Select
+              <AppSelect
                 testID="profile-select"
+                triggerTestID="settings-profile-select"
+                pickerTitle="选择连接配置"
                 items={profiles().map((profile) => ({
                   value: profile.id,
                   title: profile.name,
                 }))}
                 value={activeProfileId()}
                 accessibilityLabel="选择连接配置"
-                popupClass="min-w-56 rounded-xl border border-border bg-card p-1.5"
-                itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
-                trigger={
-                  <ActionButton
-                    testID="settings-profile-select"
-                    label={activeProfile()?.name ?? "选择连接配置"}
-                    tone="outline"
-                  />
-                }
-                renderItem={(entry) => (
-                  <View
-                    testID={`settings-profile-option-${entry.value}`}
-                    class="flex-row items-center gap-2 px-3 py-2.5"
-                  >
-                    <Text class="flex-1 text-sm text-card-foreground">
-                      {entry.title}
-                    </Text>
-                    {activeProfileId() === entry.value ? (
-                      <Text class="text-xs text-primary">当前</Text>
-                    ) : null}
-                  </View>
-                )}
+                placeholder="选择连接配置"
                 onChange={(event) => {
                   if (event.value) void chooseProfile(event.value);
                 }}
@@ -701,8 +672,10 @@ export function ModelSettingsPage() {
               <Text class="text-xs font-medium text-muted-foreground">
                 服务商
               </Text>
-              <Select
+              <AppSelect
                 testID="provider-select"
+                triggerTestID="settings-provider-select"
+                pickerTitle="选择服务商"
                 items={allProviders().map((item) => ({
                   value: item.id,
                   title: item.name,
@@ -713,34 +686,10 @@ export function ModelSettingsPage() {
                 searchAccessibilityLabel="搜索服务商"
                 searchPlaceholder="搜索服务商"
                 accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
-                popupClass="min-w-64 rounded-xl border border-border bg-card p-1.5"
-                searchClass="mx-1 mt-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
                 empty={
-                  <Text class="px-3 py-4 text-center text-xs text-muted-foreground">
+                  <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
                     没有匹配的服务商
                   </Text>
-                }
-                renderItem={(entry) => (
-                  <View
-                    testID={`settings-provider-${entry.value}`}
-                    class="flex-row items-center gap-2 px-3 py-2.5"
-                  >
-                    <Text class="flex-1 text-sm text-card-foreground">
-                      {entry.title}
-                    </Text>
-                    {provider() === entry.value ? (
-                      <Text class="text-xs text-primary">当前</Text>
-                    ) : null}
-                  </View>
-                )}
-                trigger={
-                  <ActionButton
-                    testID="settings-provider-select"
-                    label={providerMeta().name}
-                    tone="outline"
-                    accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
-                  />
                 }
                 onChange={(event) => {
                   if (event.value) chooseProvider(event.value);
@@ -789,8 +738,10 @@ export function ModelSettingsPage() {
                   onChange={(value) => model.set(value)}
                 />
               </View>
-              <Select
+              <AppSelect
                 testID="model-select"
+                triggerTestID="settings-model-select"
+                pickerTitle="选择模型"
                 items={availableModels().map((item) => ({
                   value: item,
                   title: item,
@@ -804,34 +755,11 @@ export function ModelSettingsPage() {
                 searchAccessibilityLabel="搜索模型"
                 searchPlaceholder="搜索模型"
                 accessibilityLabel="选择模型"
-                popupClass="min-w-64 rounded-xl border border-border bg-card p-1.5"
-                searchClass="mx-1 mt-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-                itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                placeholder="选择模型"
                 empty={
-                  <Text class="px-3 py-4 text-center text-xs text-muted-foreground">
+                  <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
                     没有匹配的模型
                   </Text>
-                }
-                renderItem={(entry) => (
-                  <View
-                    testID={`settings-model-option-${entry.value}`}
-                    class="flex-row items-center gap-2 px-3 py-2.5"
-                  >
-                    <Text class="flex-1 text-sm text-card-foreground">
-                      {entry.title}
-                    </Text>
-                    {model() === entry.value ? (
-                      <Text class="text-xs text-primary">当前</Text>
-                    ) : null}
-                  </View>
-                )}
-                trigger={
-                  <ActionButton
-                    testID="settings-model-select"
-                    label="选择模型"
-                    tone="outline"
-                    accessibilityLabel="选择模型"
-                  />
                 }
                 onChange={(event) => {
                   if (event.value) model.set(event.value);
@@ -875,7 +803,7 @@ export function ModelSettingsPage() {
             title={t("settings.model.advanced")}
             toggleTestID="toggle-settings-provider"
           >
-            <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+            <FormRow gap="lg">
               <View class="flex-1">
                 <Field
                   label="Top K"
@@ -894,7 +822,7 @@ export function ModelSettingsPage() {
                   onChange={(value) => reasoningEffort.set(value)}
                 />
               </View>
-            </View>
+            </FormRow>
             <ChoiceGroup
               accessibilityLabel="推理强度"
               items={REASONING_EFFORTS.map((item) => ({
@@ -979,7 +907,7 @@ export function ModelSettingsPage() {
                 {(entry, index) => (
                   <View
                     class={
-                      compact()
+                      isCompact()
                         ? "gap-2"
                         : "flex-row items-center gap-2"
                     }
@@ -995,7 +923,7 @@ export function ModelSettingsPage() {
                         updateHeader(index(), { name: event.value })
                       }
                       class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
-                        compact() ? "w-full" : "flex-1"
+                        isCompact() ? "w-full" : "flex-1"
                       }`}
                     />
                     <Input
@@ -1009,7 +937,7 @@ export function ModelSettingsPage() {
                         updateHeader(index(), { value: event.value })
                       }
                       class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
-                        compact() ? "w-full" : "flex-1"
+                        isCompact() ? "w-full" : "flex-1"
                       }`}
                     />
                     <ActionButton
@@ -1044,7 +972,7 @@ export function ModelSettingsPage() {
               placeholder="接口默认，例如 8192"
               onChange={(value) => contextWindow.set(value)}
             />
-            <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+            <FormRow gap="lg">
               <View class="flex-1">
                 <Field
                   label="Temperature"
@@ -1069,8 +997,8 @@ export function ModelSettingsPage() {
                   onChange={(value) => maxTokens.set(value)}
                 />
               </View>
-            </View>
-            <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+            </FormRow>
+            <FormRow gap="lg">
               <View class="flex-1">
                 <Field
                   label="Frequency Penalty"
@@ -1087,7 +1015,7 @@ export function ModelSettingsPage() {
                   onChange={(value) => presencePenalty.set(value)}
                 />
               </View>
-            </View>
+            </FormRow>
 
           </SectionCard>
     </PageScaffold>
@@ -1102,7 +1030,7 @@ export function ModelSettingsPage() {
               ? "重命名连接配置"
               : "删除连接配置"
         }
-        width={compact() ? "100%" : 380}
+        size="sm"
         panelClass="gap-3"
         onCancel={() => profileDialog.set("")}
       >

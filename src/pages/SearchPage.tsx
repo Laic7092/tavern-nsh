@@ -11,7 +11,7 @@ import {
   searchResults,
   type SearchKind,
 } from "../search";
-import { ActionButton, compact, SectionTabs } from "../components/ui";
+import { ActionButton, SectionTabs } from "../components/ui";
 import { toastSignal } from "../toast";
 
 const FILTERS: { id: "all" | SearchKind; label: string }[] = [

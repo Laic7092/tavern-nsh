@@ -54,6 +54,30 @@ export type LibrarySection =
 export type SettingsSection = "home" | "model" | "data" | "appearance" | "media" | "extensions";
 
 export const page = signal<Page>("chat");
+/**
+ * Main tabs that have been mounted at least once. Separate booleans keep a
+ * tab's subtree stable: visiting another tab does not re-run its conditional.
+ */
+export const mountedPages = {
+  chat: signal(page() === "chat"),
+  library: signal(page() === "library"),
+  settings: signal(page() === "settings"),
+};
+export function showPage(next: Page) {
+  batch(() => {
+    mountedPages[next].set(true);
+    page.set(next);
+  });
+}
+/** Unmount all cached tab subtrees except the current one (after full reset). */
+export function resetMountedPages() {
+  batch(() => {
+    const current = page();
+    mountedPages.chat.set(current === "chat");
+    mountedPages.library.set(current === "library");
+    mountedPages.settings.set(current === "settings");
+  });
+}
 export const librarySection = signal<LibrarySection>("characters");
 export const settingsSection = signal<SettingsSection>("home");
 export const settingsStack = createNavStack<SettingsSection>(["home"]);
@@ -63,7 +87,7 @@ export function openSettings(section: SettingsSection) {
   settingsStack.setRoutes(
     section === "home" ? ["home"] : ["home", section],
   );
-  page.set("settings");
+  showPage("settings");
 }
 export const ready = signal(false);
 export const dataRoot = signal("");
@@ -354,7 +378,7 @@ export async function deleteGroup(groupId: string) {
 
 export async function startGroupChat(group: GroupInfo) {
   const target = groupVirtualCharacter(group);
-  page.set("chat");
+  showPage("chat");
   try {
     chatError.set("");
     notice.set("");
@@ -1161,7 +1185,7 @@ export async function deleteCharacter(character: CharacterItem) {
 }
 
 export async function startChatWith(character: CharacterItem) {
-  page.set("chat");
+  showPage("chat");
   if (selected()?.avatar !== character.avatar) {
     await selectCharacter(character);
   }
@@ -1171,7 +1195,7 @@ export async function startChatWithGreeting(
   character: CharacterItem,
   greeting: string,
 ) {
-  page.set("chat");
+  showPage("chat");
   if (selected()?.avatar !== character.avatar) {
     await selectCharacter(character);
   }

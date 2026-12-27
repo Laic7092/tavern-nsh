@@ -1,5 +1,6 @@
-import { effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, NavPage, NavStack, SplitView } from "nsh/base";
+import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
+import { createNavStack, NavPage } from "nsh/base";
+import { ListDetailLayout } from "../components/ListDetail";
 import {
   deleteRegexScript,
   loadRegexScripts,
@@ -13,21 +14,11 @@ import {
   type RegexScript,
   type RegexTarget,
 } from "../regexScripts";
-import {
-  ActionButton,
-  Badge,
-  ChoiceGroup,
-  compact,
-  EmptyState,
-  Field,
-  nativeIOSHeader,
-  medium,
-  nativeSplit,
-  SwitchControl,
-} from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
-import { librarySubpage } from "../uiState";
+import { syncLibrarySubpage } from "../uiState";
 
 function targetLabel(target: RegexTarget): string {
   if (target === "user") return "用户输入";
@@ -54,11 +45,7 @@ export function RegexPage() {
   const confirmDelete = signal(false);
   type Route = { kind: "list" } | { kind: "editor" };
   const stack = createNavStack<Route>(
-    nativeSplit()
-      ? [{ kind: "editor" }]
-      : compact()
-        ? [{ kind: "list" }]
-        : [{ kind: "list" }, { kind: "editor" }],
+    initialListDetailRoutes<Route>({ kind: "list" }, { kind: "editor" }),
   );
   const sidebarStack = createNavStack(["list"]);
 
@@ -69,16 +56,7 @@ export function RegexPage() {
   toastSignal(() => previewError(), () => previewError.set(""), { tone: "error", testID: "regex-preview-error" });
 
   function showRoute(route: Route) {
-    if (nativeSplit()) {
-      stack.setRoutes([route]);
-    } else if (compact()) {
-      const routes = stack.routes();
-      if (routes[routes.length - 1]?.kind !== route.kind) stack.push(route);
-    } else {
-      const routes = stack.routes();
-      if (routes.length > 1) stack.replace(route);
-      else stack.setRoutes([{ kind: "list" }, route]);
-    }
+    showListDetailRoute(stack, route);
   }
 
   async function initialize() {
@@ -197,7 +175,7 @@ export function RegexPage() {
   );
 
   effect(() => {
-    if (!compact()) return;
+    if (!isCompact()) return;
     const routes = stack.routes();
     const top = routes[routes.length - 1];
     if (top && top.kind !== "list") return;
@@ -214,19 +192,8 @@ export function RegexPage() {
   });
 
   const listView = (
-    <View
-      class={
-        compact()
-          ? "flex-1 flex-col bg-card"
-          : "flex-1 flex-col border-r border-border bg-card"
-      }
-      style={
-        nativeSplit()
-          ? undefined
-          : { width: compact() ? "100%" : medium() ? 264 : 296 }
-      }
-    >
-      {compact() ? null : (
+    <>
+      {isCompact() ? null : (
         <View class="flex-row items-center justify-end border-b border-border px-4 py-3">
           {newButton()}
         </View>
@@ -288,20 +255,11 @@ export function RegexPage() {
           </View>
         )}
       </List>
-    </View>
+    </>
   );
 
   const editorView = (
-    <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-      <View
-        class="gap-4 pb-24"
-        style={{
-          paddingLeft: compact() ? 16 : 24,
-          paddingRight: compact() ? 16 : 24,
-          paddingTop: compact() ? 16 : 24,
-          maxWidth: 820,
-        }}
-      >
+    <PageScaffold maxWidth={820}>
         <View class="flex-row flex-wrap items-center justify-between gap-3">
           <View class="flex-1" />
           <View class="flex-row flex-wrap items-center gap-2">
@@ -327,7 +285,7 @@ export function RegexPage() {
                 />
               )
             ) : null}
-            {nativeIOSHeader() ? null : (
+            {usesNativeIOSHeader() ? null : (
               <ActionButton
                 testID="regex-save"
                 label="保存脚本"
@@ -341,7 +299,7 @@ export function RegexPage() {
 
               <View
                 class={
-                  compact()
+                  isCompact()
                     ? "gap-3 rounded-xl border border-border bg-card p-3.5"
                     : "gap-4 rounded-2xl border border-border bg-card p-5"
                 }
@@ -353,7 +311,7 @@ export function RegexPage() {
                   placeholder="例如：清理多余空格"
                   onChange={(value) => draftName.set(value)}
                 />
-                <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+                <FormRow gap="lg">
                   <View class="flex-1">
                     <Field
                       label="查找表达式"
@@ -372,8 +330,8 @@ export function RegexPage() {
                       onChange={(value) => draftReplace.set(value)}
                     />
                   </View>
-                </View>
-                <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+                </FormRow>
+                <FormRow gap="lg">
                   <View class="flex-1">
                     <Field
                       label="标志（flags）"
@@ -399,7 +357,7 @@ export function RegexPage() {
                       class="flex-1"
                     />
                   </View>
-                </View>
+                </FormRow>
                 <SwitchControl
                   testID="regex-enabled"
                   checked={draftEnabled()}
@@ -410,7 +368,7 @@ export function RegexPage() {
 
               <View
                 class={
-                  compact()
+                  isCompact()
                     ? "gap-3 rounded-xl border border-border bg-card p-3.5"
                     : "gap-4 rounded-2xl border border-border bg-card p-5"
                 }
@@ -418,7 +376,7 @@ export function RegexPage() {
                 <View class="gap-1">
                   <Text
                     class={
-                      compact()
+                      isCompact()
                         ? "text-sm font-semibold text-card-foreground"
                         : "text-base font-semibold text-card-foreground"
                     }
@@ -460,117 +418,72 @@ export function RegexPage() {
                   </View>
                 ) : null}
               </View>
-      </View>
-    </Scroll>
+    </PageScaffold>
   );
 
   const pageBody = (
     <View class="flex-1 flex-col bg-background">
-      {nativeSplit() ? (
-        <SplitView
-          testID="regex-split"
-          class="flex-1"
-          sidebarWidth={{
-            min: 220,
-            ideal: medium() ? 264 : 296,
-            max: 400,
-          }}
-          sidebar={
-            <NavStack
-              testID="regex-sidebar-stack"
-              class="flex-1"
-              state={sidebarStack}
+      <ListDetailLayout
+        testID="regex"
+        sidebarTitle="正则脚本"
+        sidebarStack={sidebarStack}
+        stack={stack}
+        headerStyle={headerStyle}
+        list={listView}
+        isListRoute={(route) => route.kind === "list"}
+        detail={(route) =>
+          route.kind === "editor" ? editorView : <View />
+        }
+        detailPage={(route, content) => (
+          <NavPage
+            testID="regex-editor-page"
+            title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
+            headerStyle={headerStyle}
+          >
+            {content}
+          </NavPage>
+        )}
+        compactPage={(route, content, isList) =>
+          isList ? (
+            <NavPage
+              testID="regex-list-page"
+              title="正则脚本"
+              headerVisible={false}
+              headerStyle={headerStyle}
             >
-              {() => (
-                <NavPage
-                  testID="regex-sidebar-page"
-                  title="正则脚本"
-                  headerVisible={false}
-                  headerStyle={headerStyle}
-                >
-                  {listView}
-                </NavPage>
-              )}
-            </NavStack>
-          }
-          detail={
-            <NavStack testID="regex-detail-stack" class="flex-1" state={stack}>
-              {(route) => (
-                <NavPage
-                  testID="regex-editor-page"
-                  title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-                  headerStyle={headerStyle}
-                >
-                  {route.kind === "editor" ? editorView : <View />}
-                </NavPage>
-              )}
-            </NavStack>
-          }
-        />
-      ) : compact() ? (
-        <NavStack
-          testID="regex-nav"
-          class="flex-1"
-          state={stack}
-          onChange={(event) => {
-            const top = event.routes[event.routes.length - 1];
-            librarySubpage.set(compact() && !!top && top.kind !== "list");
-          }}
-        >
-          {(route) =>
-            route.kind === "list" ? (
-              <NavPage
-                testID="regex-list-page"
-                title="正则脚本"
-                headerVisible={false}
-                headerStyle={headerStyle}
-              >
-                {listView}
-              </NavPage>
-            ) : (
-              <NavPage
-                testID="regex-editor-page"
-                title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-                hidesBottomBarWhenPushed
-                headerStyle={headerStyle}
-                ios={
-                  nativeIOSHeader()
-                    ? {
-                        headerRightItems: [
-                          {
-                            key: "regex-save",
-                            symbol: "checkmark",
-                            label: "保存脚本",
-                            onPress: () => void save(),
-                          },
-                        ],
-                      }
-                    : undefined
-                }
-              >
-                {editorView}
-              </NavPage>
-            )
-          }
-        </NavStack>
-      ) : (
-        <View class="flex-1 flex-row">
-          {listView}
-          <View class="flex-1 bg-background">
-            <NavStack testID="regex-detail-stack" class="flex-1" state={stack}>
-              {(route) =>
-                route.kind === "editor" ? (
-                  <NavPage>{editorView}</NavPage>
-                ) : (
-                  <View />
-                )
+              {content}
+            </NavPage>
+          ) : (
+            <NavPage
+              testID="regex-editor-page"
+              title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
+              hidesBottomBarWhenPushed
+              headerStyle={headerStyle}
+              ios={
+                usesNativeIOSHeader()
+                  ? {
+                      headerRightItems: [
+                        {
+                          key: "regex-save",
+                          symbol: "checkmark",
+                          label: "保存脚本",
+                          onPress: () => void save(),
+                        },
+                      ],
+                    }
+                  : undefined
               }
-            </NavStack>
-          </View>
-        </View>
-      )}
+            >
+              {content}
+            </NavPage>
+          )
+        }
+        onCompactChange={(routes) => {
+          const top = routes[routes.length - 1];
+          syncLibrarySubpage(top?.kind);
+        }}
+      />
     </View>
   );
-
   return pageBody;
 }

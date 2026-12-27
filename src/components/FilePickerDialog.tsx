@@ -19,9 +19,9 @@ import {
   remoteUrlBusy,
   remoteUrlError,
   remoteUrlValue,
-  usesPathFilePicker,
 } from "../filePicker";
-import { ActionButton, AppDialog, compact } from "./ui";
+import { ActionButton, AppDialog } from "./ui";
+import { isCompact, usesPathFilePicker } from "../adaptation";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -55,10 +55,9 @@ export function FilePickerDialog() {
   return (
     <AppDialog
       open={prompt() !== null}
-      animation="fade"
       testID="file-picker-dialog"
       accessibilityLabel="选择文件"
-      width={680}
+      size="lg"
       panelTestID="file-picker-panel"
       onCancel={cancelFilePathPrompt}
     >
@@ -89,7 +88,7 @@ export function FilePickerDialog() {
                   accessibilityLabel="文件路径"
                   value={filePathValue()}
                   placeholder="例如：/home/user/card.png 或 ~/card.json"
-                  autoFocus={!compact()}
+                  autoFocus={!isCompact()}
                   autoCapitalize="none"
                   autoCorrect={false}
                   selectTextOnFocus

@@ -24,15 +24,7 @@ import {
   removeExtensionPackage,
   setExtensionEnabled,
 } from "../extensions";
-import {
-  ActionButton,
-  ChoiceGroup,
-  compact,
-  Field,
-  PageScaffold,
-  SectionCard,
-  SwitchControl,
-} from "../components/ui";
+import { ActionButton, ChoiceGroup, Field, FormRow, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
 import { toastSignal } from "../toast";
 
 export function AppearanceSettingsPage() {
@@ -70,12 +62,7 @@ export function AppearanceSettingsPage() {
   };
 
   return (
-    <PageScaffold
-      title={t("settings.appearance.title")}
-      testID="appearance-panel"
-      hideHeader={compact()}
-      maxWidth={720}
-    >
+    <PageScaffold testID="appearance-panel" maxWidth={720}>
       <SectionCard title={t("settings.appearance.language")}>
         <ChoiceGroup
           accessibilityLabel={t("settings.appearance.language")}
@@ -265,9 +252,7 @@ export function MediaSettingsPage() {
 
   return (
     <PageScaffold
-      title={t("settings.media.title")}
       testID="media-panel"
-      hideHeader={compact()}
       maxWidth={860}
       footer={
         <View class="flex-row justify-end">
@@ -300,7 +285,7 @@ export function MediaSettingsPage() {
           placeholder="https://api.openai.com/v1"
           onChange={(value) => imageBaseUrl.set(value)}
         />
-        <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+        <FormRow gap="md">
           <View class="flex-1">
             <Field
               label={t("settings.media.model")}
@@ -319,7 +304,7 @@ export function MediaSettingsPage() {
               onChange={(value) => imageSize.set(value)}
             />
           </View>
-        </View>
+        </FormRow>
         <Field
           label={t("settings.media.apiKey")}
           testID="image-api-key"
@@ -342,7 +327,7 @@ export function MediaSettingsPage() {
           placeholder="https://api.openai.com/v1"
           onChange={(value) => ttsBaseUrl.set(value)}
         />
-        <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+        <FormRow gap="md">
           <View class="flex-1">
             <Field
               label={t("settings.media.model")}
@@ -370,7 +355,7 @@ export function MediaSettingsPage() {
               onChange={(value) => ttsFormat.set(value)}
             />
           </View>
-        </View>
+        </FormRow>
         <Field
           label={t("settings.media.apiKey")}
           testID="tts-api-key"
@@ -393,7 +378,7 @@ export function MediaSettingsPage() {
           placeholder="https://api.openai.com/v1"
           onChange={(value) => sttBaseUrl.set(value)}
         />
-        <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+        <FormRow gap="md">
           <View class="flex-1">
             <Field
               label={t("settings.media.model")}
@@ -412,7 +397,7 @@ export function MediaSettingsPage() {
               onChange={(value) => sttLanguage.set(value)}
             />
           </View>
-        </View>
+        </FormRow>
         <Field
           label={t("settings.media.apiKey")}
           testID="stt-api-key"
@@ -495,12 +480,7 @@ export function ExtensionsSettingsPage() {
   }
 
   return (
-    <PageScaffold
-      title={t("settings.extensions.title")}
-      testID="extensions-panel"
-      hideHeader={compact()}
-      maxWidth={820}
-    >
+    <PageScaffold testID="extensions-panel" maxWidth={820}>
       <View class="flex-row flex-wrap items-center justify-between gap-3">
         <Text class="text-sm font-semibold text-card-foreground">
           {t("settings.extensions.title")}

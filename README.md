@@ -40,6 +40,8 @@ scripts/                构建辅助脚本
 
 纯函数核心不直接读文件或访问网络，副作用由 Rust 命令外壳处理。
 
+框架适配（宽度档位、平台能力、弹窗尺寸、列表/详情布局、安全区与键盘）统一遵守 [`ADAPTATION_RULES.md`](ADAPTATION_RULES.md)，代码入口是 `src/adaptation.ts`；页面不直接读取窗口宽度、平台或宿主参数。
+
 ## 开发
 
 ```sh

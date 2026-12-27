@@ -3,12 +3,12 @@ import {
   characterDetail,
   characters,
   librarySection,
-  loadWorldBooks,
   showCharacterDetail,
   type LibrarySection,
 } from "../store";
 import { librarySubpage } from "../uiState";
-import { compact, SectionTabs } from "../components/ui";
+import { SectionTabs } from "../components/ui";
+import { isCompact, pageSpacing } from "../adaptation";
 import { t } from "../i18n";
 import { CharactersPage } from "./CharactersPage";
 import { GroupPage } from "./GroupPage";
@@ -32,9 +32,6 @@ export function LibraryPage() {
   function selectSection(section: LibrarySection) {
     librarySection.set(section);
     librarySubpage.set(false);
-    if (section === "worldinfo") {
-      void loadWorldBooks();
-    }
     if (section === "characters" && !characterDetail() && characters()[0]) {
       void showCharacterDetail(characters()[0]);
     }
@@ -54,19 +51,20 @@ export function LibraryPage() {
     />
   );
 
+  const spacing = pageSpacing;
   return (
     <View class="flex-1 flex-col bg-background">
-      {compact() && librarySubpage() ? null : (
+      {isCompact() && librarySubpage() ? null : (
         <View class="border-b border-border bg-card">
           <View
             class="gap-2"
             style={{
               alignSelf: "center",
               width: "100%",
-              paddingLeft: compact() ? 16 : 28,
-              paddingRight: compact() ? 16 : 28,
-              paddingTop: compact() ? 8 : 14,
-              paddingBottom: compact() ? 8 : 10,
+              paddingLeft: spacing().x,
+              paddingRight: spacing().x,
+              paddingTop: spacing().sectionTop,
+              paddingBottom: spacing().sectionBottom,
             }}
           >
             {tabs}

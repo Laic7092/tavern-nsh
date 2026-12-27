@@ -247,12 +247,7 @@ export function PersonaPage() {
   };
 
   return (
-    <PageScaffold
-      title="用户人设"
-      testID="persona-panel"
-      maxWidth={860}
-      hideHeader
-    >
+    <PageScaffold testID="persona-panel" maxWidth={860}>
       <SectionCard
         title="人设库"
         action={

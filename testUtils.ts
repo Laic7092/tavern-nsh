@@ -6,6 +6,6 @@ export async function openTestApp(
 ): Promise<App> {
   return open("./App.tsx", {
     ...options,
-    host: { params: { isolatedTestData: true } },
+    host: { params: { isolatedTestData: true, testHost: true } },
   });
 }

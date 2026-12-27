@@ -11,13 +11,8 @@ import {
   importBackupFromUrl,
 } from "../backup";
 import { dataRoot } from "../store";
-import {
-  ActionButton,
-  compact,
-  MENU_ITEM_CLASS,
-  MoreMenu,
-  PageScaffold,
-} from "../components/ui";
+import { ActionButton, MENU_ITEM_CLASS, MoreMenu, PageScaffold } from "../components/ui";
+import { isCompact } from "../adaptation";
 import { toastSignal } from "../toast";
 
 function formatTime(millis: number): string {
@@ -44,7 +39,7 @@ function BackupContent() {
     <View class="gap-3">
       <View class="overflow-hidden rounded-2xl border border-border bg-card">
         <View
-          class={compact() ? "gap-3 p-4" : "gap-4 p-5"}
+          class={isCompact() ? "gap-3 p-4" : "gap-4 p-5"}
         >
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
@@ -80,7 +75,7 @@ function BackupContent() {
         <View class="h-px bg-border" />
 
         <View
-          class={compact() ? "gap-3 p-4" : "gap-4 p-5"}
+          class={isCompact() ? "gap-3 p-4" : "gap-4 p-5"}
         >
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
@@ -124,7 +119,7 @@ function BackupContent() {
         <View class="h-px bg-border" />
 
         <View
-          class={compact() ? "gap-1.5 p-4" : "gap-2 p-5"}
+          class={isCompact() ? "gap-1.5 p-4" : "gap-2 p-5"}
         >
           <Text class="text-sm font-semibold text-card-foreground">
             当前数据目录
@@ -152,11 +147,7 @@ export function BackupPage(props: { embedded?: boolean } = {}) {
     );
   }
   return (
-    <PageScaffold
-      title="数据与备份"
-      testID="backup-panel"
-      maxWidth={780}
-    >
+    <PageScaffold testID="backup-panel" maxWidth={780}>
       <BackupContent />
     </PageScaffold>
   );

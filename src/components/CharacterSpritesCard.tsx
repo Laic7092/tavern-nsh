@@ -12,12 +12,8 @@ import {
 } from "../sprites";
 import { t } from "../i18n";
 import type { CharacterItem } from "../types";
-import {
-  ActionButton,
-  compact,
-  Field,
-  SectionCard,
-} from "./ui";
+import { ActionButton, Field, SectionCard, FormRow } from "./ui";
+import { isCompact } from "../adaptation";
 import { toastSignal } from "../toast";
 import { formatAttachmentSize } from "../attachments";
 
@@ -102,7 +98,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
 
   return (
     <SectionCard title={t("characters.sprites")}>
-      <View class={compact() ? "gap-2" : "flex-row items-end gap-2"}>
+      <FormRow gap="sm" align="end">
         <View class="flex-1">
           <Field
             label={t("characters.spriteEmotion")}
@@ -120,7 +116,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
           disabled={adding() || spritesBusy()}
           onPress={() => void addSprite()}
         />
-      </View>
+      </FormRow>
 
       {rows().length === 0 ? (
         <Text

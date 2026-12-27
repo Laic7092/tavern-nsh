@@ -43,14 +43,23 @@ export function notify(
 export function toastSignal(
   read: () => string,
   clear: () => void,
-  options: { tone?: ToastTone; testID?: string; timeout?: number } = {},
+  options: {
+    tone?: ToastTone;
+    testID?: string;
+    timeout?: number;
+    /** Only bridge while this returns true (e.g. the owning tab is visible). */
+    when?: () => boolean;
+  } = {},
 ) {
+  const { when, ...toastOptions } = options;
   effect(() => {
     const message = read();
     if (!message) return;
+    if (when && !when()) return;
     setTimeout(() => {
       if (read() !== message) return;
-      notify(message, options);
+      if (when && !when()) return;
+      notify(message, toastOptions);
       clear();
     }, 0);
   });

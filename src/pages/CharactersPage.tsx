@@ -1,5 +1,6 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { Button, createNavStack, Input, MenuItem, NavPage, NavStack, Select, SplitView, TextView } from "nsh/base";
+import { Button, createNavStack, Input, MenuItem, NavPage, TextView } from "nsh/base";
+import { ListDetailLayout } from "../components/ListDetail";
 import {
   characters,
   charactersError,
@@ -15,6 +16,7 @@ import {
   importing,
   messageOf,
   notice,
+  page,
   ready,
   showCharacterDetail,
   startChatWith,
@@ -27,28 +29,12 @@ import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import {
-  ActionButton,
-  Badge,
-  CollapsibleCard,
-  compact,
-  DesktopNavHeader,
-  EmptyState,
-  Field,
-  iosHeaderAction,
-  nativeIOSHeader,
-  iosSaveHeaderItems,
-  MENU_ITEM_CLASS,
-  medium,
-  MoreMenu,
-  nativeSplit,
-  SectionCard,
-  TagList,
-} from "../components/ui";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, DesktopNavHeader, EmptyState, Field, iosHeaderAction, iosSaveHeaderItems, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
+import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
 import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
-import { librarySubpage } from "../uiState";
+import { syncLibrarySubpage } from "../uiState";
 
 function parseTags(raw: string): string[] {
   return raw
@@ -93,20 +79,7 @@ function Detail(props: {
   onToggleFavorite: () => void;
 }) {
   return (
-    <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-      <View
-        testID="character-detail"
-        class="gap-5"
-        style={{
-          alignSelf: "center",
-          width: "100%",
-          maxWidth: 860,
-          paddingLeft: compact() ? 16 : 28,
-          paddingRight: compact() ? 16 : 28,
-          paddingTop: compact() ? 16 : 24,
-          paddingBottom: 96,
-        }}
-      >
+    <PageScaffold testID="character-detail" maxWidth={860}>
         <View class="gap-5 rounded-2xl border border-border bg-card p-5">
           <View class="flex-row flex-wrap items-start justify-between gap-4">
             <View
@@ -325,8 +298,7 @@ function Detail(props: {
             content={characterMacroText(props.character.creator_notes, props.character.name)}
           />
         </CollapsibleCard>
-      </View>
-    </Scroll>
+    </PageScaffold>
   );
 }
 
@@ -342,32 +314,29 @@ export function CharactersPage() {
     | { kind: "detail" }
     | { kind: "edit" }
     | { kind: "book" };
+  const initialDetailRoute: Route = bookEditorOpen()
+    ? { kind: "book" }
+    : editing()
+      ? { kind: "edit" }
+      : { kind: "detail" };
   const stack = createNavStack<Route>(
-    compact()
-      ? [{ kind: "list" }]
-      : [
-          bookEditorOpen()
-            ? { kind: "book" }
-            : editing()
-              ? { kind: "edit" }
-              : { kind: "detail" },
-        ],
+    initialListDetailRoutes<Route>({ kind: "list" }, initialDetailRoute),
   );
   const sidebarStack = createNavStack(["list"]);
 
-  toastSignal(() => notice(), () => notice.set(""), { testID: "characters-notice" });
+  toastSignal(() => notice(), () => notice.set(""), {
+    testID: "characters-notice",
+    when: () => page() === "library",
+  });
 
-  toastSignal(() => charactersError(), () => charactersError.set(""), { tone: "error", testID: "characters-page-error" });
+  toastSignal(() => charactersError(), () => charactersError.set(""), {
+    tone: "error",
+    testID: "characters-page-error",
+    when: () => page() === "library",
+  });
 
   function showRoute(route: Route) {
-    if (!compact() && route.kind === "detail") {
-      stack.setRoutes([route]);
-      return;
-    }
-    const routes = stack.routes();
-    const top = routes[routes.length - 1];
-    if (top?.kind !== route.kind) stack.push(route);
-    else stack.replace(route);
+    showListDetailRoute(stack, route, { primaryKind: "detail" });
   }
   const name = signal("");
   const description = signal("");
@@ -475,7 +444,7 @@ export function CharactersPage() {
       stack.replace({ kind: "detail" });
       return;
     }
-    if (compact()) {
+    if (isCompact()) {
       stack.popToRoot();
     } else if (stack.routes().length > 1) {
       stack.pop();
@@ -522,7 +491,7 @@ export function CharactersPage() {
         const ok = await createCharacter(fields);
         if (ok) {
           editing.set(false);
-          if (compact()) {
+          if (isCompact()) {
             const routes = stack.routes();
             if (routes[routes.length - 1]?.kind === "edit") {
               stack.replace({ kind: "detail" });
@@ -569,7 +538,7 @@ export function CharactersPage() {
   };
 
   effect(() => {
-    if (!compact()) return;
+    if (!isCompact()) return;
     const routes = stack.routes();
     const top = routes[routes.length - 1];
     if (top && top.kind !== "list") return;
@@ -607,22 +576,9 @@ export function CharactersPage() {
   });
 
   const listView = (
-<View
-            class={
-              compact()
-                ? "flex-1 flex-col bg-card"
-                : nativeSplit()
-                  ? "flex-1 flex-col border-r border-border bg-card"
-                  : "flex-col border-r border-border bg-card"
-            }
-            style={
-              nativeSplit()
-                ? undefined
-                : { width: compact() ? "100%" : medium() ? 284 : 312 }
-            }
-          >
-            <View class={compact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
-              {!compact() ? (
+    <>
+            <View class={isCompact() ? "gap-2 border-b border-border px-3 py-2.5" : "gap-3 border-b border-border px-4 py-4"}>
+              {!isCompact() ? (
                 <View class="flex-row items-center justify-end gap-3">
                   <View class="flex-row items-center gap-2">
                     <ActionButton
@@ -657,47 +613,30 @@ export function CharactersPage() {
                 class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
               />
               <View class="flex-row flex-wrap items-center gap-2">
-                <Select
+                <AppSelect
                   testID="characters-tag-filter-select"
+                  triggerTestID="characters-tag-filter"
+                  pickerTitle="按标签筛选"
                   items={[
                     { value: "all", title: "全部标签" },
                     ...allTags().map((tag) => ({ value: tag, title: tag })),
                   ]}
                   value={tagFilter()}
                   accessibilityLabel="按标签筛选"
-                  popupClass="min-w-40 rounded-xl border border-border bg-card p-1.5"
-                  itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
+                  placeholder="全部标签"
                   empty={
-                    <Text class="px-3 py-3 text-center text-xs text-muted-foreground">
+                    <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
                       没有标签
                     </Text>
-                  }
-                  renderItem={(entry) => (
-                    <View
-                      testID={`characters-tag-option-${entry.value}`}
-                      class="flex-row items-center gap-2 px-3 py-2"
-                    >
-                      <Text class="flex-1 text-sm text-card-foreground">
-                        {entry.title}
-                      </Text>
-                    </View>
-                  )}
-                  trigger={
-                    <ActionButton
-                      testID="characters-tag-filter"
-                      label={
-                        tagFilter() === "all" ? "全部标签" : tagFilter()
-                      }
-                      tone="outline"
-                      accessibilityLabel="按标签筛选"
-                    />
                   }
                   onChange={(event) => {
                     if (event.value) tagFilter.set(event.value);
                   }}
                 />
-                <Select
+                <AppSelect
                   testID="characters-sort-select"
+                  triggerTestID="characters-sort"
+                  pickerTitle="角色排序"
                   items={[
                     { value: "name-asc", title: "名称 A→Z" },
                     { value: "name-desc", title: "名称 Z→A" },
@@ -705,32 +644,7 @@ export function CharactersPage() {
                   ]}
                   value={sortMode()}
                   accessibilityLabel="角色排序"
-                  popupClass="min-w-40 rounded-xl border border-border bg-card p-1.5"
-                  itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
-                  renderItem={(entry) => (
-                    <View
-                      testID={`characters-sort-option-${entry.value}`}
-                      class="flex-row items-center gap-2 px-3 py-2"
-                    >
-                      <Text class="flex-1 text-sm text-card-foreground">
-                        {entry.title}
-                      </Text>
-                    </View>
-                  )}
-                  trigger={
-                    <ActionButton
-                      testID="characters-sort"
-                      label={
-                        sortMode() === "fav-first"
-                          ? "收藏优先"
-                          : sortMode() === "name-desc"
-                            ? "名称 Z→A"
-                            : "名称 A→Z"
-                      }
-                      tone="outline"
-                      accessibilityLabel="角色排序"
-                    />
-                  }
+                  placeholder="名称 A→Z"
                   onChange={(event) => {
                     if (event.value) sortMode.set(event.value);
                   }}
@@ -773,7 +687,7 @@ export function CharactersPage() {
                       accessibilityLabel={`查看角色 ${character().name}`}
                       accessibilityState={{
                         selected:
-                          !compact() &&
+                          !isCompact() &&
                           !editing() &&
                           characterDetail()?.avatar === character().avatar,
                       }}
@@ -786,7 +700,7 @@ export function CharactersPage() {
                         void showCharacterDetail(character());
                       }}
                       class={`flex-row items-center gap-3 px-2 py-2.5 ${
-                        !compact() &&
+                        !isCompact() &&
                         !editing() &&
                         characterDetail()?.avatar === character().avatar
                           ? "rounded-xl bg-muted"
@@ -837,29 +751,41 @@ export function CharactersPage() {
                 )}
               </List>
             </View>
-          </View>
+    </>
   );
 
   const editView = (
-<View class="flex-1 flex-col">
-                <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-                  <View
-                    testID="character-edit-form"
-                    class={compact() ? "gap-3" : "gap-5"}
-                    style={{
-                      alignSelf: "center",
-                      width: "100%",
-                      maxWidth: 860,
-                      paddingLeft: compact() ? 16 : 28,
-                      paddingRight: compact() ? 16 : 28,
-                      paddingTop: compact() ? 12 : 24,
-                      paddingBottom: compact() ? 24 : 32,
-                    }}
-                  >
-
-
-                    <SectionCard title="基础资料">
-                      <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+    <PageScaffold
+      testID="character-edit-form"
+      maxWidth={860}
+      footer={
+        <SaveBar>
+          <View class="flex-1" />
+          <View class="flex-row flex-wrap items-center gap-2">
+            <ActionButton
+              testID="cancel-edit-character"
+              label="取消"
+              tone="outline"
+              onPress={cancelEdit}
+              class={isCompact() ? "flex-1" : ""}
+            />
+            {usesNativeIOSHeader() ? null : (
+              <ActionButton
+                testID="save-character"
+                label={saving() ? "保存中…" : "保存角色"}
+                tone="primary"
+                size="md"
+                disabled={saving()}
+                onPress={() => void saveEdit()}
+                class={isCompact() ? "flex-1" : ""}
+              />
+            )}
+          </View>
+        </SaveBar>
+      }
+    >
+      <SectionCard title="基础资料">
+                      <FormRow gap="lg">
                         <View class="flex-1">
                           <Field
                             label="名称"
@@ -878,7 +804,7 @@ export function CharactersPage() {
                             onChange={(value) => tags.set(value)}
                           />
                         </View>
-                      </View>
+                      </FormRow>
                       <Field
                         label="简介"
                         testID="character-edit-description"
@@ -890,7 +816,7 @@ export function CharactersPage() {
                     </SectionCard>
 
                     <SectionCard title="角色设定">
-                      <View class={compact() ? "gap-4" : "flex-row gap-4"}>
+                      <FormRow gap="lg">
                         <View class="flex-1">
                           <Field
                             label="性格"
@@ -909,7 +835,7 @@ export function CharactersPage() {
                             onChange={(value) => scenario.set(value)}
                           />
                         </View>
-                      </View>
+                      </FormRow>
                       <Field
                         label="开场白"
                         testID="character-edit-first-mes"
@@ -1005,48 +931,8 @@ export function CharactersPage() {
                         multiline
                         onChange={(value) => creatorNotes.set(value)}
                       />
-                    </SectionCard>
-                  </View>
-                </Scroll>
-                <View class="border-t border-border bg-card">
-                  <View
-                    class="gap-2"
-                    style={{
-                      alignSelf: "center",
-                      width: "100%",
-                      maxWidth: 860,
-                      paddingLeft: compact() ? 16 : 28,
-                      paddingRight: compact() ? 16 : 28,
-                      paddingTop: 12,
-                      paddingBottom: compact() ? 12 : 16,
-                    }}
-                  >
-                    <View class="flex-row flex-wrap items-center justify-between gap-2">
-                      <View class="flex-1" />
-                      <View class="flex-row flex-wrap items-center gap-2">
-                        <ActionButton
-                          testID="cancel-edit-character"
-                          label="取消"
-                          tone="outline"
-                          onPress={cancelEdit}
-                          class={compact() ? "flex-1" : ""}
-                        />
-                        {nativeIOSHeader() ? null : (
-                          <ActionButton
-                            testID="save-character"
-                            label={saving() ? "保存中…" : "保存角色"}
-                            tone="primary"
-                            size="md"
-                            disabled={saving()}
-                            onPress={() => void saveEdit()}
-                            class={compact() ? "flex-1" : ""}
-                          />
-                        )}
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              </View>
+      </SectionCard>
+    </PageScaffold>
   );
 
   const detailView = characterDetail() ? (
@@ -1131,130 +1017,73 @@ export function CharactersPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      {nativeSplit() ? (
-        <SplitView
-          testID="characters-split"
-          class="flex-1"
-          sidebarWidth={{
-            min: 240,
-            ideal: medium() ? 284 : 312,
-            max: 420,
-          }}
-          sidebar={
-            <NavStack
-              testID="characters-sidebar-stack"
-              class="flex-1"
-              state={sidebarStack}
-            >
-              {() => (
-                <NavPage
-                  testID="characters-sidebar-page"
-                  title="角色"
-                  headerVisible={false}
-                  headerStyle={headerStyle}
-                >
-                  {listView}
-                </NavPage>
-              )}
-            </NavStack>
-          }
-          detail={
-            <NavStack
-              testID="characters-detail-stack"
-              class="flex-1"
-              state={stack}
-            >
-              {(route) => (
-                <NavPage
-                  testID={`characters-detail-${route.kind}`}
-                  title={routeTitle(route)}
-                  header={desktopHeader(route)}
-                  headerStyle={headerStyle}
-                  onDismiss={() => {
-                    if (route.kind === "book") closeCharacterBook();
-                  }}
-                >
-                  {route.kind === "list" ? <View /> : renderContent(route)}
-                </NavPage>
-              )}
-            </NavStack>
-          }
-        />
-      ) : compact() ? (
-        <NavStack
-          testID="characters-nav"
-          class="flex-1"
-          state={stack}
-          onChange={(event) => {
-            const top = event.routes[event.routes.length - 1];
-            librarySubpage.set(compact() && !!top && top.kind !== "list");
-          }}
-        >
-          {(route) => (
-            <NavPage
-              testID={`characters-page-${route.kind}`}
-              title={routeTitle(route)}
-              headerVisible={route.kind !== "list"}
-              hidesBottomBarWhenPushed={route.kind !== "list"}
-              popOnBack={!(route.kind === "edit" && !editingIsNew())}
-              onBackPress={() => {
-                if (route.kind === "edit" && !editingIsNew()) cancelEdit();
-              }}
-              headerStyle={headerStyle}
-              ios={
-                nativeIOSHeader()
-                  ? {
-                      headerRightItems:
-                        route.kind === "edit"
-                          ? [
-                              {
-                                key: "save-character",
-                                symbol: "checkmark",
-                                label: saving() ? "保存中…" : "保存角色",
-                                disabled: saving(),
-                                onPress: () => void saveEdit(),
-                              },
-                            ]
-                          : route.kind === "book"
-                            ? iosSaveHeaderItems(iosHeaderAction())
-                            : undefined,
-                    }
-                  : undefined
-              }
-              onDismiss={() => {
-                if (route.kind === "book") closeCharacterBook();
-              }}
-            >
-              {renderContent(route)}
-            </NavPage>
-          )}
-        </NavStack>
-      ) : (
-        <View class="flex-1 flex-row">
-          {listView}
-          <View class="flex-1 bg-background">
-            <NavStack
-              testID="characters-detail-stack"
-              class="flex-1"
-              state={stack}
-            >
-              {(route) => (
-                <NavPage
-                  testID={`characters-detail-${route.kind}`}
-                  title={routeTitle(route)}
-                  header={desktopHeader(route)}
-                  headerStyle={headerStyle}
-                  onDismiss={() => {
-                    if (route.kind === "book") closeCharacterBook();
-                  }}
-                >
-                  {route.kind === "list" ? <View /> : renderContent(route)}
-                </NavPage>
-              )}
-            </NavStack>
-          </View>
-        </View>
-      )}
+      <ListDetailLayout
+        testID="characters"
+        sidebarTitle="角色"
+        sidebarStack={sidebarStack}
+        stack={stack}
+        headerStyle={headerStyle}
+        list={listView}
+        isListRoute={(route) => route.kind === "list"}
+        detail={(route) =>
+          route.kind === "list" ? <View /> : renderContent(route)
+        }
+        detailPage={(route, content) => (
+          <NavPage
+            testID={`characters-detail-${route.kind}`}
+            title={routeTitle(route)}
+            header={desktopHeader(route)}
+            headerStyle={headerStyle}
+            onDismiss={() => {
+              if (route.kind === "book") closeCharacterBook();
+            }}
+          >
+            {content}
+          </NavPage>
+        )}
+        compactPage={(route, content, isList) => (
+          <NavPage
+            testID={`characters-page-${route.kind}`}
+            title={routeTitle(route)}
+            headerVisible={!isList}
+            hidesBottomBarWhenPushed={!isList}
+            popOnBack={!(route.kind === "edit" && !editingIsNew())}
+            onBackPress={() => {
+              if (route.kind === "edit" && !editingIsNew()) cancelEdit();
+            }}
+            headerStyle={headerStyle}
+            ios={
+              usesNativeIOSHeader()
+                ? {
+                    headerRightItems:
+                      route.kind === "edit"
+                        ? [
+                            {
+                              key: "save-character",
+                              symbol: "checkmark",
+                              label: saving() ? "保存中…" : "保存角色",
+                              disabled: saving(),
+                              onPress: () => void saveEdit(),
+                            },
+                          ]
+                        : route.kind === "book"
+                          ? iosSaveHeaderItems(iosHeaderAction())
+                          : undefined,
+                  }
+                : undefined
+            }
+            onDismiss={() => {
+              if (route.kind === "book") closeCharacterBook();
+            }}
+          >
+            {content}
+          </NavPage>
+        )}
+        onCompactChange={(routes) => {
+          const top = routes[routes.length - 1];
+          syncLibrarySubpage(top?.kind);
+        }}
+      />
     </View>
   );
 }

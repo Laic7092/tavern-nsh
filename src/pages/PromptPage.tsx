@@ -8,6 +8,7 @@ import {
   importPromptPreset,
   loadPromptPreviewDetail,
   messageOf,
+  page,
   promptDefaults,
   promptPresets,
   promptPresetsError,
@@ -24,21 +25,8 @@ import type {
   PromptPreviewDetail,
   RegexScript,
 } from "../types";
-import {
-  ActionButton,
-  Badge,
-  bindIOSHeaderAction,
-  ChoiceGroup,
-  CollapsibleCard,
-  compact,
-  Field,
-  MENU_ITEM_CLASS,
-  MoreMenu,
-  nativeIOSHeader,
-  PageScaffold,
-  SectionCard,
-  SwitchControl,
-} from "../components/ui";
+import { ActionButton, Badge, bindIOSHeaderAction, ChoiceGroup, CollapsibleCard, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
+import { isCompact, usesNativeIOSHeader } from "../adaptation";
 import { bindLibraryHeaderActions, type HeaderAction } from "../headerActions";
 import { toastSignal } from "../toast";
 
@@ -648,7 +636,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   };
 
   effect(() => {
-    if (!nativeIOSHeader() || !layersOpen()) return;
+    if (!usesNativeIOSHeader() || page() !== "library" || !layersOpen()) return;
     return bindIOSHeaderAction({
       key: "save-prompt-preset",
       label: presetSaving() ? "保存中…" : "保存预设",
@@ -658,7 +646,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   });
 
   effect(() => {
-    if (!props.embedded || !compact()) return;
+    if (!props.embedded || !isCompact()) return;
     const actions: HeaderAction[] = [
       {
         key: "prompt-new-preset",
@@ -705,17 +693,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   });
 
   return (
-    <PageScaffold
-      title="提示词预设"
-      testID="prompt-panel"
-      maxWidth={920}
-      hideHeader={props.embedded}
-    >
+    <PageScaffold testID="prompt-panel" maxWidth={920}>
 
       <SectionCard
         title="预设库"
         action={
-          props.embedded && compact() ? undefined : (
+          props.embedded && isCompact() ? undefined : (
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="prompt-new-preset"
@@ -1053,7 +1036,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
-            {nativeIOSHeader() ? null : (
+            {usesNativeIOSHeader() ? null : (
               <ActionButton
                 testID="save-prompt-preset"
                 label={presetSaving() ? "保存中…" : "保存预设"}
@@ -1269,7 +1252,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               label="上下文模板 Context Template"
               onChange={(checked) => contextTemplateEnabled.set(checked)}
             />
-            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+            <FormRow gap="md">
               <View class="flex-1">
                 <Field
                   label="最大历史消息数（留空不限）"
@@ -1288,7 +1271,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   onChange={(value) => contextTemplateWindow.set(value)}
                 />
               </View>
-            </View>
+            </FormRow>
           </View>
 
           <View class="gap-2 rounded-xl border border-border bg-background p-3">
@@ -1301,7 +1284,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             <Text class="text-xs text-muted-foreground">
               序列支持 {"{{name}}"} 与 {"{{content}}"}；用于支持的模型与预览。
             </Text>
-            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+            <FormRow gap="md">
               <View class="flex-1">
                 <Field
                   label="系统序列"
@@ -1329,8 +1312,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   onChange={(value) => instructAssistantSequence.set(value)}
                 />
               </View>
-            </View>
-            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+            </FormRow>
+            <FormRow gap="md">
               <View class="flex-1">
                 <Field
                   label="系统名称"
@@ -1355,8 +1338,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   onChange={(value) => instructAssistantName.set(value)}
                 />
               </View>
-            </View>
-            <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+            </FormRow>
+            <FormRow gap="md">
               <View class="flex-1">
                 <Field
                   label="系统后缀"
@@ -1381,7 +1364,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   onChange={(value) => instructAssistantSuffix.set(value)}
                 />
               </View>
-            </View>
+            </FormRow>
             <Field
               label="Instruct 停止序列"
               testID="prompt-instruct-stop"

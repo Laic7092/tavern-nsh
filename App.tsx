@@ -1,5 +1,5 @@
-import { boot, characters, characterDetail, config, librarySection, loadWorldBooks, openSettings, page, settingsSection, settingsStack, showCharacterDetail, type LibrarySection, type Page, type SettingsSection } from "./src/store";
-import { computed, effect, keyboardFrame, keymap, mount, platform, safeArea, signal, Text, token, View } from "nsh";
+import { boot, characters, characterDetail, config, librarySection, mountedPages, openSettings, page, settingsSection, settingsStack, showCharacterDetail, showPage, type LibrarySection, type Page, type SettingsSection } from "./src/store";
+import { effect, keymap, mount, safeArea, Text, token, View } from "nsh";
 import {
   Button,
   Command,
@@ -17,7 +17,16 @@ import { ModelSettingsPage, MyPage } from "./src/pages/SettingsPage";
 import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./src/pages/EcosystemPages";
 import { BackupPage } from "./src/pages/BackupPage";
 import { SearchPage } from "./src/pages/SearchPage";
-import { AppDialog, compact, DesktopNavHeader, iosHeaderAction, iosSaveHeaderItems, isTestHost, nativeIOSHeader, ToastHost, wide } from "./src/components/ui";
+import { AppDialog, DesktopNavHeader, iosHeaderAction, iosSaveHeaderItems, ToastHost } from "./src/components/ui";
+import {
+  appSidebar,
+  isCompact,
+  isIOS,
+  keyboardHeight,
+  keyboardOpen,
+  usesNativeIOSHeader,
+  usesNativeTabBar,
+} from "./src/adaptation";
 import { HeaderToolbar, headerItems, libraryHeaderActions, type HeaderAction } from "./src/headerActions";
 import { FilePickerDialog } from "./src/components/FilePickerDialog";
 import { chatMobilePane, commandPaletteOpen, librarySubpage, searchOpen } from "./src/uiState";
@@ -41,7 +50,7 @@ const TAB_SVGS = [
 
 function nativeTabIcon(symbol: string, svg: string) {
   // With both props the SVG is primary; iOS should use the SF Symbol directly.
-  return platform.os === "ios"
+  return isIOS
     ? Icon({ symbol })
     : Icon({ symbol, svg });
 }
@@ -70,16 +79,12 @@ function nativeTabItems() {
 }
 
 function openTab(tab: Page) {
-  page.set(tab);
-  librarySubpage.set(false);
+  showPage(tab);
   if (tab === "settings") {
     settingsSection.set("home");
     settingsStack.setRoutes(["home"]);
   }
   if (tab === "library") {
-    if (librarySection() === "worldinfo") {
-      void loadWorldBooks();
-    }
     if (
       librarySection() === "characters" &&
       !characterDetail() &&
@@ -91,8 +96,10 @@ function openTab(tab: Page) {
 }
 
 function openLibrary(section: LibrarySection) {
-  librarySection.set(section);
-  librarySubpage.set(false);
+  if (librarySection() !== section) {
+    librarySection.set(section);
+    librarySubpage.set(false);
+  }
   openTab("library");
 }
 
@@ -257,11 +264,9 @@ function CommandPalette() {
   return (
     <AppDialog
       open={commandPaletteOpen()}
-      animation="fade"
       testID="command-palette"
       accessibilityLabel={t("shell.command")}
-      width={540}
-      top={64}
+      size="md"
       panelClass="gap-3"
       onCancel={() => commandPaletteOpen.set(false)}
     >
@@ -270,7 +275,7 @@ function CommandPalette() {
           {t("shell.command")}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {compact() ? t("shell.closeHintCompact") : t("shell.closeHintDesktop")}
+          {isCompact() ? t("shell.closeHintCompact") : t("shell.closeHintDesktop")}
         </Text>
       </View>
       <Command
@@ -278,7 +283,7 @@ function CommandPalette() {
         placeholder={t("shell.commandHint")}
         accessibilityLabel={t("shell.command")}
         searchAccessibilityLabel="搜索页面或命令"
-        autoFocus={!compact()}
+        autoFocus={!isCompact()}
         searchBarClass="mb-2"
         searchClass="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
         listClass="max-h-80"
@@ -310,7 +315,7 @@ function CommandPalette() {
           );
         }}
       />
-      {compact() ? null : (
+      {isCompact() ? null : (
         <Text class="text-xs text-muted-foreground">
           {t("shell.commandFooter")}
         </Text>
@@ -323,16 +328,11 @@ function SearchOverlay() {
   return (
     <AppDialog
       open={searchOpen()}
-      animation="fade"
+      variant="palette"
       testID="search-palette"
       accessibilityLabel="全局搜索"
-      width={compact() ? "100%" : 720}
-      height={compact() ? "88%" : 620}
-      maxHeight="88%"
-      top={compact() ? 24 : 48}
-      fill
+      size="lg"
       panelClass="gap-0"
-      class={compact() ? "bg-background" : "gap-0 overflow-hidden border border-border bg-background"}
       onCancel={() => searchOpen.set(false)}
     >
       <SearchPage onClose={() => searchOpen.set(false)} />
@@ -353,13 +353,8 @@ function App() {
     setTimeout(() => applyAccentTheme(prefs), 0);
   });
   const insets = safeArea;
-  const keyboard = keyboardFrame;
-  const keyboardOpen = () => keyboard().height > 0;
   const modelReady = () => config().base_url !== "" && config().model !== "";
-  const useNativeTabBar = () =>
-    compact() &&
-    (platform.os === "ios" || platform.os === "android") &&
-    !isTestHost();
+  const sidebar = appSidebar;
 
   const appHeaderStyle = {
     backgroundColor: token("card"),
@@ -400,35 +395,44 @@ function App() {
   keymap.bind("mod+2", () => openTab("library"), { when: "always" });
   keymap.bind("mod+3", () => openTab("settings"), { when: "always" });
 
+  // Tab keep-alive: a tab mounts on first visit, then stays mounted and is
+  // hidden when inactive, preserving local state, scroll positions and loaded
+  // data instead of remounting/reloading on every switch.
+  const tabPanelStyle = (tab: Page) => ({
+    flex: 1,
+    flexDirection: "column" as const,
+    display: page() === tab ? ("flex" as const) : ("none" as const),
+  });
+
   return (
     <View
       testID="app-root"
       class="flex-1 bg-background"
       style={{
-        flexDirection: compact() ? "column" : "row",
-        paddingTop: compact() ? 0 : insets().top,
+        flexDirection: isCompact() ? "column" : "row",
+        paddingTop: isCompact() ? 0 : insets().top,
         paddingLeft: insets().left,
         paddingRight: insets().right,
         paddingBottom:
-          keyboard().height > 0
-            ? keyboard().height
-            : compact() && useNativeTabBar()
+          keyboardHeight() > 0
+            ? keyboardHeight()
+            : isCompact() && usesNativeTabBar()
               ? 0
               : insets().bottom,
       }}
     >
-      {compact() ? null : (
+      {isCompact() ? null : (
         <View
           class={
-            wide()
+            sidebar().expanded
               ? "flex-col gap-3 border-r border-sidebar-border bg-sidebar px-3 py-4"
               : "flex-col items-center gap-3 border-r border-sidebar-border bg-sidebar px-2 py-4"
           }
-          style={{ width: wide() ? 232 : 80 }}
+          style={{ width: sidebar().width }}
         >
           <View
             class={
-              wide()
+              sidebar().expanded
                 ? "flex-row items-center gap-3 px-1 pb-1"
                 : "items-center justify-center"
             }
@@ -441,7 +445,7 @@ function App() {
                 T
               </Text>
             </View>
-            {wide() ? (
+            {sidebar().expanded ? (
               <View class="flex-1 gap-0.5">
                 <Text class="text-sm font-semibold text-sidebar-foreground">
                   Tavern NSH
@@ -456,13 +460,13 @@ function App() {
             accessibilityLabel={t("shell.search")}
             onPress={() => searchOpen.set(true)}
             class={
-              wide()
+              sidebar().expanded
                 ? "h-9 w-full flex-row items-center gap-2 rounded-xl border border-sidebar-border bg-card px-2.5 active:opacity-80"
                 : "h-10 w-full items-center justify-center rounded-xl border border-sidebar-border bg-card active:opacity-80"
             }
           >
             <Text class="text-sm">🔍</Text>
-            {wide() ? (
+            {sidebar().expanded ? (
               <>
                 <Text
                   class="flex-1 text-left text-xs text-muted-foreground"
@@ -493,7 +497,7 @@ function App() {
                       active() ? "bg-sidebar-accent" : "bg-transparent"
                     }`}
                   >
-                    {wide() ? (
+                    {sidebar().expanded ? (
                       <View
                         class={`h-9 w-9 items-center justify-center rounded-xl ${
                           active() ? "bg-primary" : "bg-muted"
@@ -504,7 +508,7 @@ function App() {
                     ) : (
                       <Text class="text-base">{tab().icon}</Text>
                     )}
-                    {wide() ? (
+                    {sidebar().expanded ? (
                       <View class="flex-1 gap-0.5">
                         <Text class="text-sm font-medium text-sidebar-foreground">
                           {t(tab().labelKey)}
@@ -540,13 +544,13 @@ function App() {
               accessibilityLabel={t("shell.command")}
               onPress={() => commandPaletteOpen.set(true)}
               class={
-                wide()
+                sidebar().expanded
                   ? "h-9 w-full flex-row items-center gap-2 rounded-xl px-2.5 active:opacity-80"
                   : "h-10 w-full items-center justify-center rounded-xl active:opacity-80"
               }
             >
               <Text class="text-sm">⌘</Text>
-              {wide() ? (
+              {sidebar().expanded ? (
                 <>
                   <Text class="flex-1 text-left text-xs text-muted-foreground">
                     {t("shell.command")}
@@ -560,7 +564,7 @@ function App() {
               accessibilityLabel="模型连接状态"
               onPress={() => openSettings("model")}
               class={
-                wide()
+                sidebar().expanded
                   ? "w-full flex-row items-center gap-2.5 rounded-2xl border border-border bg-card px-3 py-2.5 active:opacity-80"
                   : "h-11 w-11 items-center justify-center rounded-2xl border border-border bg-card active:opacity-80"
               }
@@ -570,7 +574,7 @@ function App() {
                   modelReady() ? "bg-primary" : "bg-muted-foreground"
                 }`}
               />
-              {wide() ? (
+              {sidebar().expanded ? (
                 <View class="flex-1 gap-0.5">
                   <Text class="text-xs font-medium text-card-foreground">
                     {modelReady() ? t("shell.modelReady") : t("shell.modelMissing")}
@@ -589,11 +593,14 @@ function App() {
       )}
 
       <View class="flex-1 flex-col">
-        <View class="flex-1">
-          {page() === "chat" ? (
+        {mountedPages.chat() ? (
+          <View style={tabPanelStyle("chat")}>
             <ChatPage />
-          ) : page() === "library" ? (
-            compact() ? (
+          </View>
+        ) : null}
+        {mountedPages.library() ? (
+          <View style={tabPanelStyle("library")}>
+            {isCompact() ? (
               <NavStack
                 testID="library-nav"
                 class="flex-1"
@@ -605,9 +612,9 @@ function App() {
                     title="库"
                     headerStyle={appHeaderStyle}
                     headerVisible={!librarySubpage()}
-                    headerRight={nativeIOSHeader() ? undefined : libraryHeaderRight}
+                    headerRight={usesNativeIOSHeader() ? undefined : libraryHeaderRight}
                     ios={
-                      nativeIOSHeader()
+                      usesNativeIOSHeader()
                         ? { headerRightItems: iosLibraryHeaderItems() }
                         : undefined
                     }
@@ -618,8 +625,11 @@ function App() {
               </NavStack>
             ) : (
               <LibraryPage />
-            )
-          ) : (
+            )}
+          </View>
+        ) : null}
+        {mountedPages.settings() ? (
+          <View style={tabPanelStyle("settings")}>
             <NavStack
               testID="settings-nav"
               class="flex-1"
@@ -636,7 +646,7 @@ function App() {
                   }
                   title={settingsTitle(route)}
                   header={
-                    compact() ? undefined : (
+                    isCompact() ? undefined : (
                       <DesktopNavHeader
                         title={settingsTitle(route)}
                         onBack={
@@ -653,14 +663,14 @@ function App() {
                     )
                   }
                   headerStyle={appHeaderStyle}
-                  hidesBottomBarWhenPushed={compact() && route !== "home"}
+                  hidesBottomBarWhenPushed={isCompact() && route !== "home"}
                   headerRight={
-                    compact() && !nativeIOSHeader()
+                    isCompact() && !usesNativeIOSHeader()
                       ? mobileHeaderRight
                       : undefined
                   }
                   ios={
-                    compact() && nativeIOSHeader()
+                    isCompact() && usesNativeIOSHeader()
                       ? { headerRightItems: iosMobileHeaderItems() }
                       : undefined
                   }
@@ -687,15 +697,15 @@ function App() {
                 </NavPage>
               )}
             </NavStack>
-          )}
-        </View>
+          </View>
+        ) : null}
 
-        {compact() &&
+        {isCompact() &&
         !keyboardOpen() &&
         !(page() === "library" && librarySubpage()) &&
         !(page() === "settings" && settingsSection() !== "home") &&
         !(page() === "chat" && chatMobilePane() === "chat") ? (
-          useNativeTabBar() ? (
+          usesNativeTabBar() ? (
             <TabBar
               testID="native-tabbar"
               class="bg-card"

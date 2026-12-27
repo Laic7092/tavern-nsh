@@ -46,3 +46,25 @@ test("saves model settings", async () => {
   await app.waitFor("text:设置已保存", { timeout: 15000 });
   expect(app.texts()).toContain("设置已保存");
 });
+
+test("main tabs keep local state when switching", async () => {
+  const app = await openTestApp({ width: 1200, height: 800 });
+  await app.waitFor("text:Seraphina", { timeout: 30000 });
+  await app.type("id:chat-search", "缓存");
+  expect(app.value("id:chat-search")).toBe("缓存");
+
+  await app.press("id:nav-library");
+  await app.waitFor("id:characters-search", { timeout: 15000 });
+  await app.type("id:characters-search", "Ser");
+  expect(app.value("id:characters-search")).toBe("Ser");
+
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-panel", { timeout: 15000 });
+  await app.press("id:nav-chat");
+  await app.waitFor("id:chat-search", { timeout: 15000 });
+  expect(app.value("id:chat-search")).toBe("缓存");
+
+  await app.press("id:nav-library");
+  await app.waitFor("id:characters-search", { timeout: 15000 });
+  expect(app.value("id:characters-search")).toBe("Ser");
+});

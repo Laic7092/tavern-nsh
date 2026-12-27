@@ -8,8 +8,8 @@ import {
   loadWorldBooks,
   messageOf,
   openChat,
-  page,
   selectCharacter,
+  showPage,
   showCharacterDetail,
 } from "./store";
 import { searchOpen } from "./uiState";
@@ -74,7 +74,7 @@ export async function openSearchResult(result: SearchResult) {
         return;
       }
       librarySection.set("characters");
-      page.set("library");
+      showPage("library");
       await showCharacterDetail(item);
       searchOpen.set(false);
       return;
@@ -90,7 +90,7 @@ export async function openSearchResult(result: SearchResult) {
         return;
       }
       await selectCharacter(item);
-      page.set("chat");
+      showPage("chat");
       await openChat({
         file_name: result.file,
         chat_items: 0,
@@ -106,14 +106,14 @@ export async function openSearchResult(result: SearchResult) {
         return;
       }
       librarySection.set("worldinfo");
-      page.set("library");
+      showPage("library");
       await loadWorldBooks(result.book);
       searchOpen.set(false);
       return;
     }
     if (result.set_name) selectedQuickReplySet.set(result.set_name);
     librarySection.set("quickreplies");
-    page.set("library");
+    showPage("library");
     searchOpen.set(false);
   } catch (error) {
     searchError.set(`打开结果失败：${messageOf(error)}`);

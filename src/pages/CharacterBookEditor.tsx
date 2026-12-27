@@ -13,18 +13,9 @@ import {
   type CharacterBookDraft,
   type CharacterBookEntry,
 } from "../characterBook";
-import {
-  ActionButton,
-  AppDialog,
-  Badge,
-  bindIOSHeaderAction,
-  ChoiceGroup,
-  compact,
-  EmptyState,
-  Field,
-  nativeIOSHeader,
-  SwitchControl,
-} from "../components/ui";
+import { ActionButton, AppDialog, Badge, bindIOSHeaderAction, ChoiceGroup, EmptyState, Field, SwitchControl, DialogScroll, FormRow, PageScaffold } from "../components/ui";
+import { isCompact, usesNativeIOSHeader } from "../adaptation";
+import { page } from "../store";
 import { toastSignal } from "../toast";
 
 function parseKeys(raw: string): string[] {
@@ -108,7 +99,7 @@ function EntryEditor(props: {
         minHeight={104}
         onChange={props.onContent}
       />
-      <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+      <FormRow gap="md">
         <View class="flex-1">
           <Field
             label="顺序"
@@ -133,8 +124,8 @@ function EntryEditor(props: {
             onChange={props.onProbability}
           />
         </View>
-      </View>
-      <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+      </FormRow>
+      <FormRow gap="md">
         <View class="flex-1 gap-1.5">
           <Text class="text-xs font-medium text-muted-foreground">注入位置</Text>
           <ChoiceGroup
@@ -174,7 +165,7 @@ function EntryEditor(props: {
             onChange={() => props.onToggleEnabled()}
           />
         </View>
-      </View>
+      </FormRow>
       <View class="flex-row justify-end gap-2 border-t border-border pt-4">
         <ActionButton
           testID="cancel-book-entry"
@@ -315,7 +306,7 @@ export function CharacterBookEditor() {
   toastSignal(() => bookError(), () => bookError.set(""), { tone: "error", testID: "book-error" });
 
   effect(() => {
-    if (!nativeIOSHeader() || !bookDraft()) return;
+    if (!usesNativeIOSHeader() || page() !== "library" || !bookDraft()) return;
     return bindIOSHeaderAction({
       key: "save-character-book",
       label: bookSaving() ? "保存中…" : "保存世界书",
@@ -326,17 +317,7 @@ export function CharacterBookEditor() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-        <View
-          testID="character-book-editor"
-          class="gap-4 pb-24"
-          style={{
-            maxWidth: 900,
-            paddingLeft: compact() ? 16 : 28,
-            paddingRight: compact() ? 16 : 28,
-            paddingTop: compact() ? 16 : 24,
-          }}
-        >
+      <PageScaffold testID="character-book-editor" maxWidth={900}>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             {bookWorld() ? (
               <Badge tone="secondary">
@@ -353,7 +334,7 @@ export function CharacterBookEditor() {
                 disabled={editingNew() || !bookDraft()}
                 onPress={beginCreateEntry}
               />
-              {nativeIOSHeader() ? null : (
+              {usesNativeIOSHeader() ? null : (
                 <ActionButton
                   testID="save-character-book"
                   label={bookSaving() ? "保存中…" : "保存世界书"}
@@ -374,7 +355,7 @@ export function CharacterBookEditor() {
             <View class="gap-4">
               <View
                 class={
-                  compact()
+                  isCompact()
                     ? "gap-3 rounded-xl border border-border bg-card p-3.5"
                     : "gap-4 rounded-2xl border border-border bg-card p-5"
                 }
@@ -383,7 +364,7 @@ export function CharacterBookEditor() {
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
                     <Text
                       class={
-                        compact()
+                        isCompact()
                           ? "text-sm font-semibold text-card-foreground"
                           : "text-base font-semibold text-card-foreground"
                       }
@@ -412,7 +393,7 @@ export function CharacterBookEditor() {
                   minHeight={64}
                   onChange={(value) => updateDraft({ description: value })}
                 />
-                <View class={compact() ? "gap-3" : "flex-row gap-3"}>
+                <FormRow gap="md">
                   <View class="flex-1">
                     <Field
                       label="扫描深度（留空不限制）"
@@ -464,7 +445,7 @@ export function CharacterBookEditor() {
                       }
                     />
                   </View>
-                </View>
+                </FormRow>
               </View>
 
               <View class="gap-3">
@@ -478,7 +459,7 @@ export function CharacterBookEditor() {
                       testID="book-entry-search"
                       value={query()}
                       placeholder="搜索备注、关键词或内容…"
-                      hideLabel={compact()}
+                      hideLabel={isCompact()}
                       onChange={(value) => query.set(value)}
                     />
                   </View>
@@ -573,25 +554,17 @@ export function CharacterBookEditor() {
               class="py-12"
             />
           )}
-        </View>
-      </Scroll>
+      </PageScaffold>
       {editingNew() || editingId() !== "" ? (
         <AppDialog
           open={editingNew() || editingId() !== ""}
-          animation="fade"
           testID="book-entry-dialog"
           accessibilityLabel={editingNew() ? "新增世界书条目" : "编辑世界书条目"}
-          width={compact() ? "100%" : 620}
-          top={40}
+          size="lg"
           panelClass="gap-2"
           onCancel={resetEntryEditor}
         >
-          <Scroll
-            class={compact() ? "flex-1" : ""}
-            style={compact() ? undefined : { maxHeight: 600 }}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-          >
+          <DialogScroll>
             <EntryEditor
               isNew={editingNew()}
               comment={editComment()}
@@ -619,7 +592,7 @@ export function CharacterBookEditor() {
               onSave={() => void saveEntry()}
               onCancel={resetEntryEditor}
             />
-          </Scroll>
+          </DialogScroll>
         </AppDialog>
       ) : null}
     </View>
