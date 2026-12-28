@@ -33,9 +33,9 @@ async function importChat(app: Awaited<ReturnType<typeof openTestApp>>, name: st
 }
 
 async function configureLocalModel(app: Awaited<ReturnType<typeof openTestApp>>) {
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");

@@ -1,22 +1,17 @@
 import {
   boot,
   closeOverlay,
-  contextAsset,
-  contextualSettings,
-  mountedOverlays,
-  openLibrarySection,
-  openManage,
+  openPanelSection,
   openSearch,
-  openSettings,
   page,
+  panelVisited,
   sending,
+  searchVisited,
   notice,
-  type LibrarySection,
 } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, token, View } from "nsh";
 import { ChatPage } from "./src/pages/ChatPage";
-import { LibraryPage } from "./src/pages/LibraryPage";
-import { SettingsPage } from "./src/pages/SettingsPage";
+import { PanelPage } from "./src/pages/PanelPage";
 import { SearchPage } from "./src/pages/SearchPage";
 import { ActionButton, ToastHost } from "./src/components/ui";
 import { isCompact } from "./src/adaptation";
@@ -27,35 +22,6 @@ import { playFeedbackSound } from "./src/sound";
 import { importPrompt } from "./src/filePicker";
 import { loadQuickReplySets } from "./src/quickReplies";
 import { t } from "./src/i18n";
-import { settingsTitle } from "./src/pages/settingsFrame";
-
-const ASSET_TITLE_KEYS: Record<LibrarySection, string> = {
-  characters: "library.characters",
-  groups: "library.groups",
-  persona: "library.persona",
-  worldinfo: "library.worldinfo",
-  prompts: "library.prompts",
-  quickreplies: "library.quickreplies",
-  regex: "library.regex",
-};
-
-function isContextualOverlay(): boolean {
-  return contextAsset() !== null || contextualSettings() !== null;
-}
-
-function overlayTitle(): string {
-  const asset = contextAsset();
-  if (asset) {
-    return `${t("shell.contextAsset")} · ${t(ASSET_TITLE_KEYS[asset])}`;
-  }
-  const settings = contextualSettings();
-  if (settings) {
-    return `${t("shell.contextAsset")} · ${settingsTitle(settings)}`;
-  }
-  if (page() === "library") return t("shell.manage");
-  if (page() === "settings") return t("shell.settings");
-  return t("shell.search");
-}
 
 function App() {
   void boot().then(() => loadQuickReplySets());
@@ -75,8 +41,8 @@ function App() {
     const bindings = resolveHotkeys(preferences());
     const actions: Record<string, () => void> = {
       search: () => openSearch(),
-      manage: () => openManage(),
-      settings: () => openSettings("home"),
+      manage: () => openPanelSection("characters"),
+      settings: () => openPanelSection("api-connections"),
       closeOverlay: () => closeOverlay(),
     };
     const unbinds: (() => void)[] = [];
@@ -144,73 +110,57 @@ function App() {
         }
         style={{ display: page() === "chat" ? "none" : "flex" }}
       >
-          <View
-            testID="overlay-panel"
-            class={
-              isCompact()
-                ? "flex-1 flex-col bg-background"
-                : "flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
-            }
-            style={
-              isCompact()
-                ? undefined
-                : {
-                    width: "100%",
-                    maxWidth: isContextualOverlay() ? 980 : 1180,
-                    maxHeight: "100%",
-                  }
-            }
-          >
-            {isCompact() ? null : (
-              <View
-                testID="overlay-header"
-                class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
+        <View
+          testID="overlay-panel"
+          class={
+            isCompact()
+              ? "flex-1 flex-col bg-background"
+              : "flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
+          }
+          style={
+            isCompact()
+              ? undefined
+              : {
+                  width: "100%",
+                  maxWidth: 1180,
+                  maxHeight: "100%",
+                }
+          }
+        >
+          {isCompact() ? null : (
+            <View
+              testID="overlay-header"
+              class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
+            >
+              <Text
+                class="flex-1 text-sm font-semibold text-card-foreground"
+                style={{ numberOfLines: 1 }}
               >
-                {isContextualOverlay() ? (
-                  <ActionButton
-                    testID="overlay-close"
-                    label={t("shell.backToContext")}
-                    tone="ghost"
-                    onPress={closeOverlay}
-                  />
-                ) : null}
-                <Text
-                  class="flex-1 text-sm font-semibold text-card-foreground"
-                  style={{ numberOfLines: 1 }}
-                >
-                  {overlayTitle()}
-                </Text>
-                {isContextualOverlay() ? null : (
-                  <ActionButton
-                    testID="overlay-close"
-                    label={t("shell.closeOverlay")}
-                    icon="close"
-                    tone="outline"
-                    onPress={closeOverlay}
-                  />
-                )}
-              </View>
-            )}
+                {page() === "panel" ? t("shell.panel") : t("shell.search")}
+              </Text>
+              <ActionButton
+                testID="overlay-close"
+                label={t("shell.closeOverlay")}
+                icon="close"
+                tone="outline"
+                onPress={closeOverlay}
+              />
+            </View>
+          )}
 
-            <View
-              class="flex-1 flex-col"
-              style={{ display: page() === "library" ? "flex" : "none" }}
-            >
-              {mountedOverlays.library() ? <LibraryPage /> : null}
-            </View>
-            <View
-              class="flex-1 flex-col"
-              style={{ display: page() === "settings" ? "flex" : "none" }}
-            >
-              {mountedOverlays.settings() ? <SettingsPage /> : null}
-            </View>
-            <View
-              class="flex-1 flex-col"
-              style={{ display: page() === "search" ? "flex" : "none" }}
-            >
-              {mountedOverlays.search() ? <SearchPage /> : null}
-            </View>
+          <View
+            class="flex-1 flex-col"
+            style={{ display: page() === "panel" ? "flex" : "none" }}
+          >
+            {panelVisited() ? <PanelPage /> : null}
           </View>
+          <View
+            class="flex-1 flex-col"
+            style={{ display: page() === "search" ? "flex" : "none" }}
+          >
+            {searchVisited() ? <SearchPage /> : null}
+          </View>
+        </View>
       </View>
       {importPrompt() !== null ? <FilePickerPage /> : null}
       <ToastHost />

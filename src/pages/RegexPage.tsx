@@ -1,7 +1,7 @@
 import { computed, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import { showLibraryHome } from "../store";
+import { panelBack } from "../store";
 import {
   deleteRegexScript,
   loadRegexScripts,
@@ -408,9 +408,9 @@ export function RegexPage() {
             hidesBottomBarWhenPushed={!isList}
             rootBack={isList}
             
-            onBack={isList ? showLibraryHome : () => stack.pop()}
+            onBack={isList ? panelBack : () => stack.pop()}
             backTestID={isList ? "library-back" : undefined}
-            onBackPress={isList ? showLibraryHome : undefined}
+            onBackPress={isList ? panelBack : undefined}
             actions={
               isList
                 ? () => regexListActions()

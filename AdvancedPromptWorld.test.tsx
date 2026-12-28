@@ -42,8 +42,8 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
       data: new TextEncoder().encode(ADVANCED_WORLD),
     },
   ]);
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
   await pickDeviceFile(app);
@@ -135,8 +135,8 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
 test("prompt preset manages layers, tail content and stable prefix hash", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
@@ -226,26 +226,29 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
 test("prompt presets stay focused while persona and generation live elsewhere", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   expect(app.shows("id:prompt-layer-0")).toBe(false);
   expect(app.shows("id:prompt-temperature")).toBe(false);
   expect(app.shows("id:prompt-world-mode-static")).toBe(false);
   expect(app.shows("id:prompt-persona")).toBe(false);
 
-  await app.press("id:library-tab-persona");
+  await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   expect(app.shows("id:settings-base-url")).toBe(false);
 
   await app.press("id:overlay-close");
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   expect(app.shows("id:settings-base-url")).toBe(true);
-  expect(app.shows("id:generation-temperature")).toBe(true);
+  expect(app.shows("id:generation-temperature")).toBe(false);
   expect(app.shows("id:settings-user-name")).toBe(false);
+  await app.press("id:panel-entry-ai-config");
+  await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
+  expect(app.shows("id:generation-temperature")).toBe(true);
 });
 
 const ST_JAILBREAK_PRESET = JSON.stringify({
@@ -310,8 +313,8 @@ const ST_JAILBREAK_PRESET = JSON.stringify({
 test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
@@ -359,8 +362,8 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
 test("builtin jailbreak preset can be enabled with one click", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
 

@@ -1,10 +1,9 @@
-import { computed, effect, token, Scroll, signal, Text, untracked, View } from "nsh";
-import { Button, Input, NavStack } from "nsh/base";
+import { computed, signal, Text, untracked, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import {
   activateConnectionProfile,
   config,
-  contextualSettings,
   deleteConnectionProfile,
   listProviderModels,
   loadProviderCatalog,
@@ -12,14 +11,10 @@ import {
   notice,
   renameConnectionProfile,
   saveConnectionProfile,
-  openSettings,
   page,
   saveModelSettings,
   settingsError,
-  settingsSection,
-  settingsStack,
   testProviderConnection,
-  type SettingsSection,
 } from "../store";
 import { t } from "../i18n";
 import type {
@@ -28,14 +23,12 @@ import type {
   ProviderCatalogEntry,
   ProviderProbeRequest,
   ProviderSettingsCatalog,
+  ModelSettingsPatch,
 } from "../types";
-import { AppIcon, type IconName } from "../icons";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
-import { SettingsFrame } from "./settingsFrame";
+import { ActionButton, AppSelect, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
 import type { HeaderAction } from "../headerActions";
-import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./EcosystemPages";
-import { BackupPage } from "./BackupPage";
 import { isCompact } from "../adaptation";
+import { SettingsFrame } from "./settingsFrame";
 import { dismissToastByTestID, toastSignal } from "../toast";
 
 const PROVIDER_SETTINGS = JSON.parse(
@@ -97,224 +90,8 @@ function syncIfChanged<T>(
   if (!Object.is(target(), next)) target.set(next);
 }
 
-function SettingsEntry(props: {
-  testID: string;
-  icon: IconName;
-  title: string;
-  detail: string;
-  badge?: string;
-  disabled?: boolean;
-  selected?: boolean;
-  hideDetail?: boolean;
-  chevron?: boolean;
-  onPress?: () => void;
-}) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel={props.title}
-      accessibilityState={{ selected: props.selected === true }}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class={`w-full flex-row items-center gap-3 px-4 py-3.5 active:opacity-80 disabled:opacity-45 ${
-        props.selected ? "bg-muted" : "bg-card"
-      }`}
-    >
-      <View
-        class={`h-9 w-9 items-center justify-center rounded-xl ${
-          props.selected ? "bg-primary" : "bg-muted"
-        }`}
-      >
-        <AppIcon
-          name={props.icon}
-          size={18}
-          color={token(props.selected ? "primary-foreground" : "foreground")}
-        />
-      </View>
-      <View class="flex-1 gap-0.5">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-sm font-medium text-card-foreground">
-            {props.title}
-          </Text>
-          {props.badge ? (
-            <Badge tone="muted">
-              <Text class="text-[11px] text-muted-foreground">
-                {props.badge}
-              </Text>
-            </Badge>
-          ) : null}
-        </View>
-        {props.hideDetail ? null : (
-          <Text
-            class="text-xs text-muted-foreground"
-            style={{ numberOfLines: 2 }}
-          >
-            {props.detail}
-          </Text>
-        )}
-      </View>
-      {props.disabled || props.chevron === false ? null : (
-        <Text class="text-base text-muted-foreground">›</Text>
-      )}
-    </Button>
-  );
-}
-
-const SETTINGS_CATEGORIES: {
-  section: Exclude<SettingsSection, "home"> | null;
-  testID: string;
-  icon: IconName;
-  titleKey: string;
-  detailKey: string;
-  badgeKey?: string;
-  disabled?: boolean;
-}[] = [
-  {
-    section: "model",
-    testID: "settings-entry-model",
-    icon: "settings",
-    titleKey: "my.entry.model",
-    detailKey: "my.entry.modelDetail",
-  },
-  {
-    section: "appearance",
-    testID: "settings-entry-appearance",
-    icon: "palette",
-    titleKey: "my.entry.appearance",
-    detailKey: "my.entry.appearanceDetail",
-  },
-  {
-    section: "media",
-    testID: "settings-entry-media",
-    icon: "image",
-    titleKey: "my.entry.media",
-    detailKey: "my.entry.mediaDetail",
-  },
-  {
-    section: "extensions",
-    testID: "settings-entry-extensions",
-    icon: "puzzle",
-    titleKey: "my.entry.extensions",
-    detailKey: "my.entry.extensionsDetail",
-  },
-  {
-    section: "data",
-    testID: "settings-entry-data",
-    icon: "drive",
-    titleKey: "my.entry.data",
-    detailKey: "my.entry.dataDetail",
-  },
-];
-
-function SettingsProfileCard() {
-  const userName = computed(() => config().user_name?.trim() || "User");
-  return (
-    <View
-      testID="settings-profile-card"
-      class="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4"
-    >
-      <View class="h-11 w-11 items-center justify-center rounded-full bg-primary/10">
-        <Text class="text-base font-semibold text-primary">
-          {userName().slice(0, 1).toUpperCase()}
-        </Text>
-      </View>
-      <View class="flex-1 gap-0.5">
-        <Text
-          testID="settings-profile-name"
-          class="text-sm font-semibold text-card-foreground"
-          style={{ numberOfLines: 1 }}
-        >
-          {userName()}
-        </Text>
-        <Text class="text-xs text-muted-foreground">
-          {t("my.profileDetail")}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-function SettingsCategoryList(props: {
-  selected?: SettingsSection;
-  hideDetail?: boolean;
-  chevron?: boolean;
-}) {
-  return (
-    <View class="overflow-hidden rounded-2xl border border-border bg-card">
-      <Each of={SETTINGS_CATEGORIES} key={(item) => item.testID}>
-        {(item, index) => (
-          <>
-            {index() > 0 ? <View class="mx-4 h-px bg-border" /> : null}
-            <SettingsEntry
-              testID={item().testID}
-              icon={item().icon}
-              title={t(item().titleKey)}
-              detail={t(item().detailKey)}
-              badge={item().badgeKey ? t(item().badgeKey!) : undefined}
-              disabled={item().disabled}
-              selected={
-                props.selected !== undefined &&
-                item().section !== null &&
-                props.selected === item().section
-              }
-              hideDetail={props.hideDetail}
-              chevron={props.chevron}
-              onPress={
-                item().disabled || item().section === null
-                  ? undefined
-                  : () => openSettings(item().section!)
-              }
-            />
-          </>
-        )}
-      </Each>
-    </View>
-  );
-}
-
-function SettingsModelStatus() {
-  const ready = computed(
-    () => config().base_url !== "" && config().model !== "",
-  );
-  return (
-    <Button
-      testID="settings-model-status"
-      accessibilityLabel="模型配置"
-      onPress={() => openSettings("model")}
-      class="w-full flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 active:opacity-80"
-    >
-      <View class="h-9 w-9 items-center justify-center rounded-xl bg-muted">
-        <AppIcon name="settings" size={18} color={token("foreground")} />
-      </View>
-      <View class="flex-1 gap-0.5">
-        <Text class="text-sm font-medium text-card-foreground">
-          {ready() ? config().model : t("settings.model.noModel")}
-        </Text>
-        <Text class="text-xs text-muted-foreground">
-          {ready() ? t("settings.model.switchHint") : t("settings.model.configureHint")}
-        </Text>
-      </View>
-      <Text class="text-base text-muted-foreground">›</Text>
-    </Button>
-  );
-}
-
-export function MyPage() {
-  return (
-    <SettingsFrame route="home">
-    <PageScaffold testID="settings-panel" maxWidth={720}>
-      <Text class="px-1 text-xs text-muted-foreground">
-        {t("settings.home.subtitle")}
-      </Text>
-      <SettingsProfileCard />
-      <SettingsModelStatus />
-      <SettingsCategoryList />
-    </PageScaffold>
-    </SettingsFrame>
-  );
-}
-
-export function ModelSettingsPage() {
+export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {}) {
+  const view = () => props.view ?? "all";
   const initial = untracked(() => config());
   const provider = signal(initial.provider);
   const apiFormat = signal(initial.api_format);
@@ -377,7 +154,7 @@ export function ModelSettingsPage() {
 
   toastSignal(() => notice(), () => notice.set(""), {
     testID: "settings-notice",
-    when: () => page() === "settings",
+    when: () => page() === "panel",
   });
 
   toastSignal(() => probeNotice(), () => probeNotice.set(""), { testID: "settings-connection-notice" });
@@ -624,36 +401,48 @@ export function ModelSettingsPage() {
     try {
       saving.set(true);
       settingsError.set("");
-      const updated = await saveModelSettings({
-        provider: provider(),
-        api_format: apiFormat(),
-        base_url: baseUrl(),
-        model: model(),
-        api_key: submittedKey,
-        top_k: topK().trim() === "" ? null : topK().trim(),
-        min_p: minP().trim() === "" ? null : minP().trim(),
-        top_a: topA().trim() === "" ? null : topA().trim(),
-        typical_p: typicalP().trim() === "" ? null : typicalP().trim(),
-        repetition_penalty:
-          repetitionPenalty().trim() === "" ? null : repetitionPenalty().trim(),
-        seed: seed().trim() === "" ? null : seed().trim(),
-        cfg_scale: cfgScale().trim() === "" ? null : cfgScale().trim(),
-        logprobs: logprobs(),
-        reasoning_effort:
-          reasoningEffort().trim() === "" ? null : reasoningEffort().trim(),
-        include_reasoning:
-          includeReasoning() === "default" ? null : includeReasoning() === "on",
-        custom_headers: customHeaders(),
-        extra_body: extraBody().trim() === "" ? null : extraBody(),
-        prompt_cache_ttl: cacheTtl(),
-        context_window:
-          contextWindow().trim() === "" ? null : contextWindow().trim(),
-        temperature: temperature(),
-        max_tokens: maxTokens(),
-        top_p: topP(),
-        frequency_penalty: frequencyPenalty(),
-        presence_penalty: presencePenalty(),
-      });
+      const patch: ModelSettingsPatch = {};
+      if (view() !== "config") {
+        Object.assign(patch, {
+          provider: provider(),
+          api_format: apiFormat(),
+          base_url: baseUrl(),
+          model: model(),
+          api_key: submittedKey,
+          custom_headers: customHeaders(),
+          extra_body: extraBody().trim() === "" ? null : extraBody(),
+        });
+      }
+      if (view() !== "api") {
+        Object.assign(patch, {
+          top_k: topK().trim() === "" ? null : topK().trim(),
+          min_p: minP().trim() === "" ? null : minP().trim(),
+          top_a: topA().trim() === "" ? null : topA().trim(),
+          typical_p: typicalP().trim() === "" ? null : typicalP().trim(),
+          repetition_penalty:
+            repetitionPenalty().trim() === ""
+              ? null
+              : repetitionPenalty().trim(),
+          seed: seed().trim() === "" ? null : seed().trim(),
+          cfg_scale: cfgScale().trim() === "" ? null : cfgScale().trim(),
+          logprobs: logprobs(),
+          reasoning_effort:
+            reasoningEffort().trim() === "" ? null : reasoningEffort().trim(),
+          include_reasoning:
+            includeReasoning() === "default"
+              ? null
+              : includeReasoning() === "on",
+          prompt_cache_ttl: cacheTtl(),
+          context_window:
+            contextWindow().trim() === "" ? null : contextWindow().trim(),
+          temperature: temperature(),
+          max_tokens: maxTokens(),
+          top_p: topP(),
+          frequency_penalty: frequencyPenalty(),
+          presence_penalty: presencePenalty(),
+        });
+      }
+      const updated = await saveModelSettings(patch);
       // Clear the key only if the user did not type a new one while saving.
       if (apiKey() === submittedKey) apiKey.set("");
       // Apply only canonical values that actually differ. Rebuilding the whole
@@ -702,7 +491,7 @@ export function ModelSettingsPage() {
   function modelSaveAction(): HeaderAction {
     return {
       key: "save-settings",
-      testID: "save-settings",
+      testID: view() === "api" ? "save-settings" : "save-generation-settings",
       label: saving() ? t("settings.model.saving") : t("settings.model.saveSettings"),
       icon: "save",
       disabled: saving(),
@@ -711,12 +500,19 @@ export function ModelSettingsPage() {
   }
 
   return (
-    <SettingsFrame route="model" primaryAction={modelSaveAction}>
+    <SettingsFrame
+      route={view() === "api" ? "api-connections" : "ai-config"}
+      primaryAction={modelSaveAction}
+    >
     <View class="flex-1">
     <PageScaffold
-      testID="settings-model-panel"
+      testID={
+        view() === "api" ? "settings-model-panel" : "settings-generation-panel"
+      }
       maxWidth={860}
     >
+          {view() !== "config" ? (
+            <>
           <SectionCard title={t("settings.model.connectionProfiles")}>
             <View class="gap-2">
               <AppSelect
@@ -968,6 +764,88 @@ export function ModelSettingsPage() {
 
           </SectionCard>
 
+
+          <CollapsibleCard
+            title={t("settings.model.requestAdvanced")}
+            toggleTestID="toggle-settings-request"
+          >
+              <View
+                testID="settings-custom-headers"
+                class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
+              >
+                <View class="flex-row items-center justify-between gap-2">
+                  <Text class="text-xs font-medium text-muted-foreground">
+                    {t("settings.model.customHeaders")}
+                  </Text>
+                  <ActionButton
+                    testID="settings-header-add"
+                    label={t("settings.model.add")}
+                    tone="outline"
+                    onPress={addHeader}
+                  />
+                </View>
+                <Each of={customHeaders()} key="index">
+                  {(entry, index) => (
+                    <View
+                      class={
+                        isCompact()
+                          ? "gap-2"
+                          : "flex-row items-center gap-2"
+                      }
+                    >
+                      <Input
+                        testID={`settings-header-name-${index()}`}
+                        accessibilityLabel={t("settings.model.headerName")}
+                        value={entry().name}
+                        placeholder={t("settings.model.headerName")}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        onChange={(event: { value: string }) =>
+                          updateHeader(index(), { name: event.value })
+                        }
+                        class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
+                          isCompact() ? "w-full" : "flex-1"
+                        }`}
+                      />
+                      <Input
+                        testID={`settings-header-value-${index()}`}
+                        accessibilityLabel={t("settings.model.headerValue")}
+                        value={entry().value}
+                        placeholder={t("settings.model.headerValue")}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        onChange={(event: { value: string }) =>
+                          updateHeader(index(), { value: event.value })
+                        }
+                        class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
+                          isCompact() ? "w-full" : "flex-1"
+                        }`}
+                      />
+                      <ActionButton
+                        testID={`settings-header-remove-${index()}`}
+                        label={t("settings.model.remove")}
+                        tone="ghost"
+                        onPress={() => removeHeader(index())}
+                      />
+                    </View>
+                  )}
+                </Each>
+              </View>
+
+              <Field
+                label={t("settings.model.extraBody")}
+                testID="settings-extra-body"
+                value={extraBody()}
+                placeholder='{"thinking": {"type": "enabled"}}'
+                multiline
+                minHeight={80}
+                onChange={(value) => extraBody.set(value)}
+              />
+          </CollapsibleCard>
+            </>
+          ) : null}
+          {view() !== "api" ? (
+            <>
           <CollapsibleCard
             title={t("settings.model.advanced")}
             toggleTestID="toggle-settings-provider"
@@ -1116,78 +994,6 @@ export function ModelSettingsPage() {
 
             </View>
 
-            <View
-              testID="settings-custom-headers"
-              class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
-            >
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">
-                  {t("settings.model.customHeaders")}
-                </Text>
-                <ActionButton
-                  testID="settings-header-add"
-                  label={t("settings.model.add")}
-                  tone="outline"
-                  onPress={addHeader}
-                />
-              </View>
-              <Each of={customHeaders()} key="index">
-                {(entry, index) => (
-                  <View
-                    class={
-                      isCompact()
-                        ? "gap-2"
-                        : "flex-row items-center gap-2"
-                    }
-                  >
-                    <Input
-                      testID={`settings-header-name-${index()}`}
-                      accessibilityLabel={t("settings.model.headerName")}
-                      value={entry().name}
-                      placeholder={t("settings.model.headerName")}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      onChange={(event: { value: string }) =>
-                        updateHeader(index(), { name: event.value })
-                      }
-                      class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
-                        isCompact() ? "w-full" : "flex-1"
-                      }`}
-                    />
-                    <Input
-                      testID={`settings-header-value-${index()}`}
-                      accessibilityLabel={t("settings.model.headerValue")}
-                      value={entry().value}
-                      placeholder={t("settings.model.headerValue")}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      onChange={(event: { value: string }) =>
-                        updateHeader(index(), { value: event.value })
-                      }
-                      class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
-                        isCompact() ? "w-full" : "flex-1"
-                      }`}
-                    />
-                    <ActionButton
-                      testID={`settings-header-remove-${index()}`}
-                      label={t("settings.model.remove")}
-                      tone="ghost"
-                      onPress={() => removeHeader(index())}
-                    />
-                  </View>
-                )}
-              </Each>
-            </View>
-
-            <Field
-              label={t("settings.model.extraBody")}
-              testID="settings-extra-body"
-              value={extraBody()}
-              placeholder='{"thinking": {"type": "enabled"}}'
-              multiline
-              minHeight={80}
-              onChange={(value) => extraBody.set(value)}
-            />
           </CollapsibleCard>
 
           <SectionCard
@@ -1246,104 +1052,10 @@ export function ModelSettingsPage() {
             </FormRow>
 
           </SectionCard>
+            </>
+          ) : null}
     </PageScaffold>
     </View>
     </SettingsFrame>
   );
-}
-
-function renderSettingsSection(route: SettingsSection) {
-  if (route === "home") return <MyPage />;
-  if (route === "model") return <ModelSettingsPage />;
-  if (route === "appearance") return <AppearanceSettingsPage />;
-  if (route === "media") return <MediaSettingsPage />;
-  if (route === "extensions") return <ExtensionsSettingsPage />;
-  return <BackupPage />;
-}
-
-export function SettingsPage() {
-  let previousCompact = isCompact();
-  let initialized = false;
-  effect(() => {
-    const compact = isCompact();
-    const contextual = contextualSettings() !== null;
-    const routes = settingsStack.routes();
-    const top = routes[routes.length - 1] ?? "home";
-    if (contextual) {
-      initialized = true;
-      previousCompact = compact;
-      return;
-    }
-    if (compact && (!initialized || !previousCompact)) {
-      if (routes[0] !== "home") {
-        settingsStack.setRoutes(
-          top === "home" ? ["home"] : ["home", top],
-        );
-      }
-    } else if (!compact && (!initialized || previousCompact)) {
-      if (routes[0] === "home") {
-        settingsStack.setRoutes([top === "home" ? "model" : top]);
-      }
-    }
-    initialized = true;
-    previousCompact = compact;
-  });
-
-  function desktopLayout() {
-    return (
-      <View testID="settings-desktop" class="flex-1 flex-row bg-background">
-        {contextualSettings() === null ? (
-          <View
-            class="flex-col border-r border-border bg-card"
-            style={{ width: 264 }}
-          >
-            <Scroll class="flex-1">
-              <View testID="settings-panel" class="gap-3 p-3">
-                <View class="gap-0.5 px-1">
-                  <Text class="text-sm font-semibold text-card-foreground">
-                    {t("settings.home.title")}
-                  </Text>
-                  <Text class="text-[11px] text-muted-foreground">
-                    模型、外观、媒体、扩展与数据备份
-                  </Text>
-                </View>
-                <SettingsProfileCard />
-                <SettingsModelStatus />
-                <SettingsCategoryList
-                  selected={settingsSection()}
-                  hideDetail
-                  chevron={false}
-                />
-              </View>
-            </Scroll>
-          </View>
-        ) : null}
-        <View class="flex-1 bg-background">
-          <NavStack
-            testID="settings-nav"
-            class="flex-1"
-            state={settingsStack}
-          >
-            {(route) =>
-              renderSettingsSection(route === "home" ? "model" : route)
-            }
-          </NavStack>
-        </View>
-      </View>
-    );
-  }
-
-  function compactLayout() {
-    return (
-      <NavStack
-        testID="settings-nav"
-        class="flex-1"
-        state={settingsStack}
-      >
-        {(route) => renderSettingsSection(route)}
-      </NavStack>
-    );
-  }
-
-  return <>{isCompact() ? compactLayout() : desktopLayout()}</>;
 }

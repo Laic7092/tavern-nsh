@@ -18,9 +18,9 @@ import {
   messageOf,
   notice,
   page,
+  panelBack,
   ready,
   showCharacterDetail,
-  showLibraryHome,
   startChatWith,
   startChatWithGreeting,
   toggleCharacterFavorite,
@@ -456,13 +456,13 @@ export function CharactersPage() {
 
   toastSignal(() => notice(), () => notice.set(""), {
     testID: "characters-notice",
-    when: () => page() === "library",
+    when: () => page() === "panel",
   });
 
   toastSignal(() => charactersError(), () => charactersError.set(""), {
     tone: "error",
     testID: "characters-page-error",
-    when: () => page() === "library",
+    when: () => page() === "panel",
   });
 
   function showRoute(route: Route) {
@@ -472,11 +472,20 @@ export function CharactersPage() {
   let handledDeepLink = -1;
   effect(() => {
     const request = characterDeepLink();
-    if (!request || page() !== "library") return;
+    if (!request || page() !== "panel") return;
     if (request.id === handledDeepLink) return;
+    if (request.target === "list") {
+      handledDeepLink = request.id;
+      stack.setRoutes([{ kind: "list" }]);
+      return;
+    }
     if (characterDetail()?.avatar !== request.avatar) return;
     handledDeepLink = request.id;
-    showRoute({ kind: request.target });
+    if (isCompact()) {
+      stack.setRoutes([{ kind: "detail" }]);
+    } else {
+      showRoute({ kind: request.target });
+    }
   });
 
   const name = signal("");
@@ -1451,7 +1460,8 @@ export function CharactersPage() {
     </PageScaffold>
   );
 
-  const detailView = characterDetail() ? (
+  function detailView() {
+    return characterDetail() ? (
 <Detail
                 character={characterDetail()!}
                 tokenStats={tokenStats()}
@@ -1489,12 +1499,13 @@ export function CharactersPage() {
                 class="flex-1"
               />
   );
+  }
 
   function renderContent(route: Route) {
     if (route.kind === "list") return listView;
     if (route.kind === "edit") return editView;
     if (route.kind === "book") return <CharacterBookEditor />;
-    return detailView;
+    return detailView();
   }
 
   function routeTitle(route: Route): string {
@@ -1553,29 +1564,34 @@ export function CharactersPage() {
             {content}
           </PageFrame>
         )}
-        compactPage={(route, content, isList) => (
+        compactPage={(route, content, isList) => {
+          const isRoot = stack.routes().length <= 1;
+          const back =
+            isList
+              ? panelBack
+              : route.kind === "edit"
+                ? cancelEdit
+                : route.kind === "book"
+                  ? () => {
+                      closeCharacterBook();
+                      stack.pop();
+                    }
+                  : isRoot
+                    ? panelBack
+                    : () => stack.pop();
+          return (
           <PageFrame
             testID={`characters-page-${route.kind}`}
             title={routeTitle(route)}
             hidesBottomBarWhenPushed={!isList}
-            rootBack={isList}
+            rootBack={isList || isRoot}
             popOnBack={!(route.kind === "edit" && !editingIsNew())}
             onBackPress={() => {
-              if (isList) showLibraryHome();
+              if (isList) panelBack();
               else if (route.kind === "edit" && !editingIsNew()) cancelEdit();
+              else if (route.kind === "detail" && isRoot) panelBack();
             }}
-            onBack={
-              isList
-                ? showLibraryHome
-                : route.kind === "edit"
-                  ? cancelEdit
-                  : route.kind === "book"
-                    ? () => {
-                        closeCharacterBook();
-                        stack.pop();
-                      }
-                    : () => stack.pop()
-            }
+            onBack={back}
             backTestID={
               isList
                 ? "library-back"
@@ -1583,7 +1599,9 @@ export function CharactersPage() {
                   ? "edit-character-back"
                   : route.kind === "book"
                     ? "book-back"
-                    : undefined
+                    : isRoot
+                      ? "character-detail-back"
+                      : undefined
             }
             actions={
               isList
@@ -1603,7 +1621,8 @@ export function CharactersPage() {
           >
             {content}
           </PageFrame>
-        )}
+          );
+        }}
       />
     </View>
   );

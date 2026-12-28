@@ -3,6 +3,7 @@ import { Tavern } from "tavern-nsh-native";
 import { pickImport } from "./filePicker";
 import { fileFilter } from "./fileFormats";
 import { boot, messageOf, resetMountedOverlays } from "./store";
+import { loadQuickReplySets } from "./quickReplies";
 
 export interface BackupSummary {
   files: number;
@@ -53,6 +54,7 @@ export async function importBackup() {
       await Tavern.importBackupBytes(picked.bytes),
     ) as { files: number; bytes: number };
     await boot();
+    await loadQuickReplySets();
     // Restored data replaces everything on disk: drop cached overlays so they
     // remount and reload fresh data on the next visit.
     resetMountedOverlays();

@@ -25,9 +25,9 @@ const TIMESTAMP_CHAT = JSON.stringify({
 test("appearance preferences persist, apply and switch locale to English", async () => {
   const app = await openTestApp({ width: 1600, height: 900 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-appearance");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-user-settings");
   await app.waitFor("id:appearance-panel", { timeout: 15000 });
 
   await app.press("id:appearance-locale-en");
@@ -35,7 +35,7 @@ test("appearance preferences persist, apply and switch locale to English", async
     () =>
       app.texts().some((text) => text.includes("Interface language")) &&
       app.texts().includes("English") &&
-      app.texts().includes("Settings"),
+      app.texts().includes("User Settings"),
     { timeout: 15000 },
   );
   expect(app.texts().some((text) => text.includes("Accent theme"))).toBe(true);
@@ -44,6 +44,8 @@ test("appearance preferences persist, apply and switch locale to English", async
     { timeout: 15000 },
   );
   await app.wait(100);
+  await app.press("id:panel-entry-backgrounds");
+  await app.waitFor("id:background-panel", { timeout: 15000 });
 
   await app.press("id:appearance-accent-ocean");
   await app.wait(120);
@@ -57,15 +59,15 @@ test("appearance preferences persist, apply and switch locale to English", async
   await app.wait(150);
 
   // The settings sidebar keeps translated headings/entries and persisted controls.
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("Model & generation"))).toBe(
-    true,
-  );
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
   expect(
-    app.texts().some((text) => text.includes("Extension packages")),
+    app.texts().some((text) => text.includes("API Connections")),
   ).toBe(true);
-  await app.press("id:settings-entry-appearance");
-  await app.waitFor("id:appearance-panel", { timeout: 15000 });
+  expect(
+    app.texts().some((text) => text.includes("Extensions")),
+  ).toBe(true);
+  await app.press("id:panel-entry-backgrounds");
+  await app.waitFor("id:background-panel", { timeout: 15000 });
   expect(app.accessibility("id:appearance-chat-width-wide")?.selected).toBe(
     true,
   );
@@ -76,8 +78,7 @@ test("appearance preferences persist, apply and switch locale to English", async
   await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
   expect(app.texts()).toContain("Search");
-  expect(app.texts()).toContain("Manage & assets");
-  expect(app.texts()).toContain("Settings");
+  expect(app.texts()).toContain("Manage & settings");
   expect(app.texts()).toContain("Send");
   const sendStyle = app.viewStyle("id:send-button");
   expect(sendStyle?.backgroundColor).toBe("#0369a1ff");

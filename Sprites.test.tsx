@@ -28,8 +28,8 @@ const SPRITE_CHAT = JSON.stringify({
 test("character expression sprite maps, persists, renders in chat and falls back to avatar", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.waitFor("id:sprite-empty", { timeout: 15000 });
 
@@ -49,8 +49,8 @@ test("character expression sprite maps, persists, renders in chat and falls back
   // Mapping metadata persists when the detail view is remounted.
   await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.waitFor("id:sprite-row-happy", { timeout: 15000 });
 
@@ -71,8 +71,8 @@ test("character expression sprite maps, persists, renders in chat and falls back
   expect(app.texts().some((text) => text.includes("开心地回应"))).toBe(true);
   expect(app.texts()).toContain("普通回复");
 
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.waitFor("id:sprite-row-happy", { timeout: 15000 });
   await app.press("id:sprite-remove-happy");

@@ -20,9 +20,9 @@ test("chat composer attaches files, removes pending chips, sends and renders per
 
   // Configure a local dummy endpoint so sending persists the user message
   // before the background generation request fails.
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://");
@@ -40,7 +40,8 @@ test("chat composer attaches files, removes pending chips, sends and renders per
       data: new TextEncoder().encode("attachment notes"),
     },
   ]);
-  await app.press("id:attach-button");
+  await app.press("id:chat-input-actions");
+  await app.press("id:input-action-attach");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
   expect(app.shows("id:file-picker-device")).toBe(true);
   expect(app.shows("id:pending-attachment-0")).toBe(false);
@@ -60,7 +61,8 @@ test("chat composer attaches files, removes pending chips, sends and renders per
       data: PNG_BYTES,
     },
   ]);
-  await app.press("id:attach-button");
+  await app.press("id:chat-input-actions");
+  await app.press("id:input-action-attach");
   await pickDeviceFile(app);
   await app.waitFor("id:pending-attachment-0", { timeout: 15000 });
   expect(app.shows("id:file-picker-dialog")).toBe(false);

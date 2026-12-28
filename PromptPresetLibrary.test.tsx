@@ -5,8 +5,8 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("还没有自定义预设"))).toBe(
@@ -100,8 +100,8 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   expect(app.shows("id:prompt-preset-row-预设 A")).toBe(true);
 
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-preset-row-预设 A", { timeout: 15000 });
   expect(
     app.texts().some((text) => text.includes("当前使用内置默认分层")),

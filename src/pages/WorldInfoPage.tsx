@@ -17,7 +17,7 @@ import {
   saveWorldEntry,
   saveWorldInfoSettings,
   selectedBookName,
-  showLibraryHome,
+  panelBack,
   toggleActiveWorldBook,
   worldBooks,
   worldEntries,
@@ -1376,9 +1376,9 @@ export function WorldInfoPage() {
             hidesBottomBarWhenPushed={!isList}
             rootBack={isList}
             
-            onBack={isList ? showLibraryHome : () => stack.pop()}
+            onBack={isList ? panelBack : () => stack.pop()}
             backTestID={isList ? "library-back" : undefined}
-            onBackPress={isList ? showLibraryHome : undefined}
+            onBackPress={isList ? panelBack : undefined}
             actions={isList ? () => worldListActions() : undefined}
             primaryAction={
               () =>

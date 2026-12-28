@@ -5,8 +5,9 @@ test("quick replies can be created, edited, used and deleted", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
   await app.waitFor("id:quick-reply-editor");
@@ -28,8 +29,9 @@ test("quick replies can be created, edited, used and deleted", async () => {
   await app.press("id:quick-reply-use-0");
   await app.waitFor("id:message-input", { timeout: 15000 });
   expect(app.value("id:message-input")).toBe("你好，旅人");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-set-测试快捷集", { timeout: 15000 });
   await app.press("id:quick-reply-set-测试快捷集");
   await app.waitFor("id:quick-reply-delete-set");
@@ -43,8 +45,9 @@ test("global search finds quick replies and opens them", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
   await app.waitFor("id:quick-reply-editor");
@@ -78,8 +81,9 @@ test("backup export and import restores quick reply data", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
   await app.waitFor("id:quick-reply-editor");
@@ -89,9 +93,10 @@ test("backup export and import restores quick reply data", async () => {
   await app.type("id:quick-reply-message-0", "这份内容需要通过备份恢复");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
   await app.press("id:overlay-close");
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-data");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-user-settings");
+  await app.press("id:panel-tab-user-settings-data");
   await app.waitFor("id:backup-panel", { timeout: 15000 });
   await app.waitFor("id:backup-export", { timeout: 15000 });
   await app.press("id:backup-export");
@@ -106,8 +111,9 @@ test("backup export and import restores quick reply data", async () => {
   ).toBe(true);
   expect(parsed.files.some((file) => file.path.endsWith("secrets.json"))).toBe(false);
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
   await app.press("id:quick-reply-set-备份保真集");
   await app.waitFor("id:quick-reply-delete-set");
@@ -116,9 +122,10 @@ test("backup export and import restores quick reply data", async () => {
     timeout: 15000,
   });
   await app.press("id:overlay-close");
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-data");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-user-settings");
+  await app.press("id:panel-tab-user-settings-data");
   await app.waitFor("id:backup-panel", { timeout: 15000 });
   await app.waitFor("id:backup-import", { timeout: 15000 });
   app.onPick(() => [
@@ -133,8 +140,9 @@ test("backup export and import restores quick reply data", async () => {
   await app.waitFor("id:backup-import-summary", { timeout: 30000 });
   expect(app.texts().some((text) => text.includes("已导入备份"))).toBe(true);
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-set-备份保真集", { timeout: 15000 });
   await app.press("id:quick-reply-set-备份保真集");
   await app.waitFor("id:quick-reply-message-0", { timeout: 15000 });

@@ -2,10 +2,8 @@ import type { IconName } from "./icons";
 import {
   closeOverlay,
   openCharacterDetail,
-  openLibrarySection,
-  openManage,
+  openPanelSection,
   openSearch,
-  openSettings,
 } from "./store";
 
 /**
@@ -57,7 +55,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.charactersDetail",
     group: "页面",
     keywords: ["character", "角色"],
-    run: () => openManage(),
+    run: () => openPanelSection("characters"),
   },
   {
     id: "page-library-groups",
@@ -66,7 +64,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.groupsDetail",
     group: "页面",
     keywords: ["group", "群聊", "多人"],
-    run: () => openLibrarySection("groups"),
+    run: () => openPanelSection("characters"),
   },
   {
     id: "page-library-persona",
@@ -75,7 +73,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.personaDetail",
     group: "页面",
     keywords: ["persona", "人设"],
-    run: () => openLibrarySection("persona"),
+    run: () => openPanelSection("persona"),
   },
   {
     id: "page-library-worldinfo",
@@ -84,7 +82,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.worldinfoDetail",
     group: "页面",
     keywords: ["world", "lorebook", "世界书"],
-    run: () => openLibrarySection("worldinfo"),
+    run: () => openPanelSection("worldinfo"),
   },
   {
     id: "page-library-prompts",
@@ -93,7 +91,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.promptsDetail",
     group: "页面",
     keywords: ["prompt", "提示词"],
-    run: () => openLibrarySection("prompts"),
+    run: () => openPanelSection("ai-format"),
   },
   {
     id: "page-library-quickreplies",
@@ -102,7 +100,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.quickrepliesDetail",
     group: "页面",
     keywords: ["quick reply", "快捷回复"],
-    run: () => openLibrarySection("quickreplies"),
+    run: () => openPanelSection("extensions"),
   },
   {
     id: "page-library-regex",
@@ -111,7 +109,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.regexDetail",
     group: "页面",
     keywords: ["regex", "正则"],
-    run: () => openLibrarySection("regex"),
+    run: () => openPanelSection("extensions"),
   },
   {
     id: "page-settings-model",
@@ -120,7 +118,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.modelDetail",
     group: "页面",
     keywords: ["settings", "model", "模型", "我的"],
-    run: () => openSettings("model"),
+    run: () => openPanelSection("api-connections"),
   },
   {
     id: "page-settings-appearance",
@@ -129,7 +127,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.appearanceDetail",
     group: "页面",
     keywords: ["appearance", "theme", "locale", "个性化", "语言", "主题"],
-    run: () => openSettings("appearance"),
+    run: () => openPanelSection("backgrounds"),
   },
   {
     id: "page-settings-media",
@@ -138,7 +136,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.mediaDetail",
     group: "页面",
     keywords: ["media", "translation", "image", "tts", "翻译", "生图", "语音"],
-    run: () => openSettings("media"),
+    run: () => openPanelSection("extensions"),
   },
   {
     id: "page-settings-extensions",
@@ -147,7 +145,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.extensionsDetail",
     group: "页面",
     keywords: ["extensions", "package", "扩展", "主题包"],
-    run: () => openSettings("extensions"),
+    run: () => openPanelSection("extensions"),
   },
   {
     id: "page-settings-data",
@@ -156,7 +154,7 @@ export const COMMAND_ENTRIES: CommandEntry[] = [
     detailKey: "command.dataDetail",
     group: "页面",
     keywords: ["backup", "备份", "数据", "我的"],
-    run: () => openSettings("data"),
+    run: () => openPanelSection("user-settings"),
   },
 ];
 

@@ -163,8 +163,8 @@ test("prompt modules configure author note, context template, instruct mode and 
   await importChat(app, "模块预览.json", FOUR_MESSAGE_CHAT);
   await app.waitFor("text:最近消息丁", { timeout: 15000 });
 
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   await app.press("id:toggle-prompt-modules");
   await app.waitFor("id:prompt-modules-panel", { timeout: 15000 });
@@ -208,8 +208,8 @@ test("prompt modules configure author note, context template, instruct mode and 
   expect(app.texts().some((text) => text.includes("旧消息乙"))).toBe(false);
 
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   if (!app.shows("id:prompt-modules-panel")) {
     await app.press("id:toggle-prompt-modules");
@@ -319,8 +319,9 @@ test("slash commands, variables and quick-reply scripts execute", async () => {
     timeout: 15000,
   });
 
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-new", { timeout: 15000 });
   await app.press("id:quick-reply-new");
   await app.waitFor("id:quick-reply-editor");
@@ -333,7 +334,8 @@ test("slash commands, variables and quick-reply scripts execute", async () => {
   );
   await app.waitFor("id:quick-reply-set-脚本集", { timeout: 15000 });
   await app.press("id:overlay-close");
-  await app.press("id:composer-quick-toggle");
+  await app.press("id:chat-input-actions");
+  await app.press("id:input-action-quickreplies");
   await app.waitFor("id:composer-quick-reply-脚本集-1", { timeout: 15000 });
   await app.press("id:composer-quick-reply-脚本集-1");
   await app.waitUntil(() => app.value("id:message-input") === "脚本变量=旅人", {
@@ -352,8 +354,8 @@ test("world book export, alternate greetings editing and character favorites/fil
       data: new TextEncoder().encode(WORLD_JSON),
     },
   ]);
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
   await pickDeviceFile(app);
@@ -369,7 +371,7 @@ test("world book export, alternate greetings editing and character favorites/fil
   const exportedWorld = app.clipboard() ?? "";
   expect(exportedWorld.includes("世界书导出测试内容")).toBe(true);
 
-  await app.press("id:library-tab-characters");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   const greetingCard = CHARACTER_WITH_GREETING;
   const alphaCard = characterCard("Alpha", ["奇幻"]);

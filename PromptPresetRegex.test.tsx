@@ -92,8 +92,8 @@ test("preset regex scripts render display text without mutating chat and apply p
     { timeout: 15000 },
   );
 
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await importPreset(app);
 
@@ -127,8 +127,8 @@ test("preset regex scripts render display text without mutating chat and apply p
   expect(app.texts().some((text) => text.includes("DOG says hi"))).toBe(true);
 
   // Disabling the preset restores the raw stored chat text.
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-preset-use-default", { timeout: 15000 });
   await app.press("id:prompt-preset-use-default");
   await app.waitFor("text:已切换到内置默认分层", { timeout: 15000 });
@@ -143,8 +143,8 @@ test("preset regex scripts render display text without mutating chat and apply p
 test("duplicating a preset preserves embedded regex scripts", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-more", { timeout: 15000 });
   await importPreset(app);
 

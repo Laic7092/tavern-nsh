@@ -633,7 +633,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       <SectionCard
         title="预设库"
         action={
-          props.embedded && isCompact() ? undefined : (
+          props.embedded ? undefined : (
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="prompt-new-preset"

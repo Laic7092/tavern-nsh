@@ -13,8 +13,8 @@ async function openPathPickerApp() {
 test("terminal path picker imports a character from a typed path", async () => {
   const app = await openPathPickerApp();
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
@@ -36,8 +36,8 @@ test("terminal path picker imports a character from a typed path", async () => {
 test("terminal file browser navigates directories and imports by clicking a file", async () => {
   const app = await openPathPickerApp();
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
@@ -68,8 +68,8 @@ test("terminal file browser navigates directories and imports by clicking a file
 test("terminal file picker reports unreadable paths and cancels cleanly", async () => {
   const app = await openPathPickerApp();
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
@@ -89,8 +89,8 @@ test("terminal file picker reports unreadable paths and cancels cleanly", async 
 test("link import validates the URL and reports the error in the dialog", async () => {
   const app = await openPathPickerApp();
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });
@@ -112,8 +112,8 @@ test("link import validates the URL and reports the error in the dialog", async 
 test("import always opens the in-app sheet with local file and network link choices", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-import", { timeout: 15000 });
   await app.press("id:characters-import");
   await app.waitFor("id:file-picker-dialog", { timeout: 15000 });

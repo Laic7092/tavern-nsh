@@ -33,7 +33,8 @@ import type { HeaderAction } from "../headerActions";
 import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
 
-export function AppearanceSettingsPage() {
+export function AppearanceSettingsPage(props: { view?: "all" | "user" | "background" } = {}) {
+  const view = () => props.view ?? "all";
   toastSignal(() => preferencesNotice(), () => preferencesNotice.set(""), {
     testID: "appearance-notice",
   });
@@ -99,8 +100,8 @@ export function AppearanceSettingsPage() {
   };
 
   return (
-    <SettingsFrame route="appearance">
-    <PageScaffold testID="appearance-panel" maxWidth={720}>
+    <SettingsFrame route={view() === "background" ? "backgrounds" : "user-settings"}>
+    <PageScaffold testID={view() === "background" ? "background-panel" : "appearance-panel"} maxWidth={720}>
       <SectionCard title={t("settings.appearance.language")}>
         <ChoiceGroup
           accessibilityLabel={t("settings.appearance.language")}
@@ -134,6 +135,8 @@ export function AppearanceSettingsPage() {
         </View>
       </SectionCard>
 
+      {view() !== "user" ? (
+        <>
       <SectionCard title={t("settings.appearance.width")}>
         <ChoiceGroup
           accessibilityLabel={t("settings.appearance.width")}
@@ -187,6 +190,10 @@ export function AppearanceSettingsPage() {
         </View>
       </SectionCard>
 
+        </>
+      ) : null}
+      {view() !== "background" ? (
+        <>
       <SectionCard title={t("settings.appearance.tagFolders")}>
         <Text class="text-xs text-muted-foreground">
           {t("settings.appearance.tagFoldersHint")}
@@ -315,6 +322,8 @@ export function AppearanceSettingsPage() {
           {t("settings.appearance.hotkeysHint")}
         </Text>
       </SectionCard>
+        </>
+      ) : null}
     </PageScaffold>
     </SettingsFrame>
   );

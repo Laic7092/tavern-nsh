@@ -1,7 +1,7 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import { showLibraryHome } from "../store";
+import { panelBack } from "../store";
 import {
   deleteQuickReplySet,
   loadQuickReplySets,
@@ -435,14 +435,14 @@ export function QuickRepliesPage() {
             
             onBack={
               isList
-                ? showLibraryHome
+                ? panelBack
                 : () => {
                     void flushPendingSave();
                     stack.pop();
                   }
             }
             backTestID={isList ? "library-back" : undefined}
-            onBackPress={isList ? showLibraryHome : undefined}
+            onBackPress={isList ? panelBack : undefined}
             onDismiss={() => {
               if (!isList) void flushPendingSave();
             }}

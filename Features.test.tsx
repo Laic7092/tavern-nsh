@@ -73,8 +73,8 @@ test("world book entries can be edited, added, deleted and enabled", async () =>
   app.onPick(() => [
     { name: "FeatureLore.json", type: "application/json", data: new TextEncoder().encode(WORLD_JSON) },
   ]);
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
   await pickDeviceFile(app);
@@ -107,8 +107,8 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   app.onPick(() => [
     { name: "PreviewLore.json", type: "application/json", data: new TextEncoder().encode(WORLD_JSON) },
   ]);
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   await app.press("id:world-import");
   await pickDeviceFile(app);
@@ -116,7 +116,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.press("id:toggle-world-active");
   await app.waitFor("text:已启用注入", { timeout: 15000 });
 
-  await app.press("id:library-tab-persona");
+  await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   expect(app.shows("id:settings-base-url")).toBe(false);
   expect(app.shows("id:prompt-temperature")).toBe(false);
@@ -124,16 +124,16 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.type("id:persona-user-name", "旅人");
   await app.type("id:persona-content", "旅者人设");
   await app.waitFor("text:用户人设已保存", { timeout: 15000 });
-  await app.press("id:library-tab-worldinfo");
-  await app.press("id:library-tab-persona");
+  await app.press("id:panel-entry-worldinfo");
+  await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   expect(app.value("id:persona-user-name")).toBe("旅人");
   expect(app.value("id:persona-content")).toBe("旅者人设");
 
   await app.press("id:overlay-close");
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   expect(app.shows("id:settings-user-name")).toBe(false);
   expect(app.shows("id:persona-content")).toBe(false);
@@ -144,16 +144,20 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "demo-model");
+  await app.press("id:save-settings");
+  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.press("id:panel-entry-ai-config");
+  await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
   await app.clear("id:generation-temperature");
   await app.type("id:generation-temperature", "0.7");
   await app.clear("id:generation-max-tokens");
   await app.type("id:generation-max-tokens", "512");
-  await app.press("id:save-settings");
+  await app.press("id:save-generation-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
 
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-prompts");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   expect(app.shows("id:prompt-persona")).toBe(false);
   expect(app.shows("id:prompt-temperature")).toBe(false);
@@ -169,7 +173,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   );
   expect(app.texts().some((text) => text.includes("0.7"))).toBe(false);
 
-  await app.press("id:library-tab-persona");
+  await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   expect(app.value("id:persona-user-name")).toBe("旅人");
   expect(app.value("id:persona-content")).toBe("旅者人设");
@@ -181,8 +185,8 @@ test("character import, edit, alternate greeting and create", async () => {
   app.onPick(() => [
     { name: "Imported.json", type: "application/json", data: new TextEncoder().encode(CHARACTER_JSON) },
   ]);
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:character-detail", { timeout: 15000 });
   await app.press("id:characters-import");
   await pickDeviceFile(app);
@@ -197,8 +201,8 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.waitFor("text:修改后的简介", { timeout: 15000 });
   await app.press("id:use-alternate-greeting-0");
   await app.waitFor("text:另一句开场白", { timeout: 15000 });
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-characters");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-new", { timeout: 15000 });
   await app.press("id:characters-new");
   await app.waitFor("id:character-edit-form");

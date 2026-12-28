@@ -72,9 +72,9 @@ function manifestFile(name: string, value: unknown) {
 test("extension packages validate, import applied content, disable, enable and remove", async () => {
   const app = await openTestApp({ width: 1400, height: 850 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-extensions");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-extensions");
   await app.waitFor("id:extensions-panel", { timeout: 15000 });
   await app.waitFor("id:extensions-empty", { timeout: 15000 });
 
@@ -114,14 +114,16 @@ test("extension packages validate, import applied content, disable, enable and r
 
   // Bundled content is applied into the existing stores.
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-set-扩展快捷", { timeout: 15000 });
-  await app.press("id:library-tab-regex");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-regex");
   await app.waitFor("id:regex-script-ext-regex", { timeout: 15000 });
-  await app.press("id:library-tab-prompts");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-preset-row-扩展预设", { timeout: 15000 });
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-book-扩展世界", { timeout: 15000 });
 
   // Imported theme applies through the accent token.
@@ -130,9 +132,9 @@ test("extension packages validate, import applied content, disable, enable and r
   expect(app.viewStyle("id:send-button")?.backgroundColor).toBe("#0ea5e9ff");
 
   // Disable rolls bundled content back.
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-extensions");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-extensions");
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
   await app.press("id:extension-toggle-demo-pack");
   await app.waitUntil(
@@ -140,20 +142,22 @@ test("extension packages validate, import applied content, disable, enable and r
     { timeout: 15000 },
   );
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitUntil(() => !app.shows("id:quick-reply-set-扩展快捷"), {
     timeout: 15000,
   });
-  await app.press("id:library-tab-regex");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-regex");
   await app.waitUntil(() => !app.shows("id:regex-script-ext-regex"), {
     timeout: 15000,
   });
 
   // Enable reapplies bundled content.
   await app.press("id:overlay-close");
-  await app.press("id:open-settings");
-  await app.press("id:settings-entry-extensions");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
   await app.press("id:extension-toggle-demo-pack");
   await app.waitUntil(
@@ -161,14 +165,15 @@ test("extension packages validate, import applied content, disable, enable and r
     { timeout: 15000 },
   );
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitFor("id:quick-reply-set-扩展快捷", { timeout: 15000 });
 
   // Remove rolls back and deletes the package record.
   await app.press("id:overlay-close");
-  await app.press("id:open-settings");
-  await app.press("id:settings-entry-extensions");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
   await app.press("id:extension-remove-demo-pack");
   await app.waitUntil(() => !app.shows("id:extension-package-demo-pack"), {
@@ -176,8 +181,9 @@ test("extension packages validate, import applied content, disable, enable and r
   });
   expect(app.texts().some((text) => text.includes("扩展包已移除"))).toBe(true);
   await app.press("id:overlay-close");
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-quickreplies");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-quickreplies");
   await app.waitUntil(() => !app.shows("id:quick-reply-set-扩展快捷"), {
     timeout: 15000,
   });

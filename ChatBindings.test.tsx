@@ -40,8 +40,8 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   await app.waitFor("text:Seraphina", { timeout: 30000 });
 
   // Import two world books used as chat lore / extra world.
-  await app.press("id:open-manage");
-  await app.press("id:library-tab-worldinfo");
+  await app.press("id:open-panel");
+  await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   for (const [name, content] of [
     ["ChatLore.json", "聊天专属世界书内容"],
@@ -62,7 +62,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   }
 
   // Create a prompt preset available for per-chat selection.
-  await app.press("id:library-tab-prompts");
+  await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-panel", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
   await app.waitFor("id:prompt-layer-0", { timeout: 15000 });
@@ -74,7 +74,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   await app.waitFor("id:prompt-preset-row-聊天预设", { timeout: 15000 });
 
   // Create a second persona for per-chat selection.
-  await app.press("id:library-tab-persona");
+  await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   await app.press("id:persona-new");
   await app.waitUntil(

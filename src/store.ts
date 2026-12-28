@@ -46,27 +46,25 @@ import type {
   WorldInfoSettings,
 } from "./types";
 
-export type OverlayPage = "library" | "settings" | "search";
-export type Page = "chat" | OverlayPage;
-export type LibrarySection =
-  | "characters"
-  | "groups"
-  | "persona"
+export type PanelSection =
+  | "ai-config"
+  | "api-connections"
+  | "ai-format"
   | "worldinfo"
-  | "prompts"
-  | "quickreplies"
-  | "regex";
-export type SettingsSection = "home" | "model" | "data" | "appearance" | "media" | "extensions";
+  | "user-settings"
+  | "backgrounds"
+  | "extensions"
+  | "persona"
+  | "characters";
+export type Page = "chat" | "panel" | "search";
+export type PanelRoute = "home" | PanelSection;
 export type ChatRoute = "list" | "chat" | "context" | "checkpoints";
-export type LibraryRoute = "home" | LibrarySection;
 
 export const page = signal<Page>("chat");
-/** Focused asset editor opened from the current chat instead of the management directory. */
-export const contextAsset = signal<LibrarySection | null>(null);
-/** Focused settings page opened from the current chat (e.g. model setup) without the settings directory. */
-export const contextualSettings = signal<SettingsSection | null>(null);
-/** Requests the characters section to open directly on a character detail. */
-export const characterDeepLink = signal<{ id: number; avatar: string; target: "detail" } | null>(null);
+/** Requests the characters section to open on its list or a character detail. */
+export const characterDeepLink = signal<
+  { id: number; avatar: string; target: "list" | "detail" } | null
+>(null);
 let characterDeepLinkSeq = 0;
 export const chatStack = createNavStack<ChatRoute>(
   isCompact() ? ["list"] : ["chat"],
@@ -89,105 +87,93 @@ export function openChatPane() {
   }
   chatStack.push("chat");
 }
+
 /**
- * Overlay surfaces stay mounted after their first visit so their stacks and
- * local filters survive closing and reopening. Chat itself is always mounted.
+ * The panel is the single destination for assets and settings. It stays
+ * mounted after the first visit so section filters and edit drafts survive
+ * closing and reopening. Chat itself is always mounted.
  */
-export const mountedOverlays = {
-  library: signal(page() === "library"),
-  settings: signal(page() === "settings"),
-  search: signal(page() === "search"),
-};
+export const panelVisited = signal(false);
+export const searchVisited = signal(false);
 export function showPage(next: Page) {
   batch(() => {
-    if (next !== "chat") mountedOverlays[next].set(true);
+    if (next === "panel") panelVisited.set(true);
+    if (next === "search") searchVisited.set(true);
     page.set(next);
   });
 }
-function clearContextModes() {
-  contextAsset.set(null);
-  contextualSettings.set(null);
-}
 export function closeOverlay() {
-  clearContextModes();
   showPage("chat");
 }
 export function openSearch() {
-  clearContextModes();
   showPage("search");
 }
 /** Unmount cached overlay subtrees except the current one (after full data reset). */
 export function resetMountedOverlays() {
   const current = page();
   batch(() => {
-    mountedOverlays.library.set(current === "library");
-    mountedOverlays.settings.set(current === "settings");
-    mountedOverlays.search.set(current === "search");
+    panelVisited.set(current === "panel");
+    searchVisited.set(current === "search");
   });
 }
-export const libraryStack = createNavStack<LibraryRoute>(
-  isCompact() ? ["home"] : ["characters"],
-);
-export const librarySection = computed<LibrarySection>(() => {
-  const routes = libraryStack.routes();
+
+export const panelStack = createNavStack<PanelRoute>(["home"]);
+/** Optional sub-tab requested when opening a panel section (e.g. from search). */
+export const panelSubTab = signal("");
+/** Surface to return to when a direct panel entry is dismissed with back. */
+export const panelOrigin = signal<"chat" | "search">("chat");
+export const panelSection = computed<PanelSection>(() => {
+  const routes = panelStack.routes();
   const top = routes[routes.length - 1];
   return top && top !== "home" ? top : "characters";
 });
-export function selectLibrarySection(section: LibrarySection) {
-  libraryStack.setRoutes(isCompact() ? ["home", section] : [section]);
-  if (section === "characters" && !characterDetail() && characters()[0]) {
-    void showCharacterDetail(characters()[0]);
+function setPanelSection(
+  section: PanelSection,
+  subTab: string,
+  preserveCharacterDetail = false,
+) {
+  panelSubTab.set(subTab);
+  panelStack.setRoutes([section]);
+  if (section === "characters" && !preserveCharacterDetail) {
+    characterDeepLinkSeq += 1;
+    characterDeepLink.set({
+      id: characterDeepLinkSeq,
+      avatar: "",
+      target: "list",
+    });
   }
 }
-export function openLibrarySection(section: LibrarySection) {
-  clearContextModes();
-  selectLibrarySection(section);
-  showPage("library");
+/** Switch the panel section without inventing a directory page above it. */
+export function selectPanelSection(section: PanelSection, subTab = "") {
+  setPanelSection(section, subTab);
 }
-/** Open a single asset editor from the current chat, returning to chat/context on close. */
-export function openContextAsset(section: LibrarySection) {
-  clearContextModes();
-  contextAsset.set(section);
-  selectLibrarySection(section);
-  showPage("library");
+export function openPanelSection(section: PanelSection, subTab = "") {
+  panelOrigin.set(page() === "search" ? "search" : "chat");
+  setPanelSection(section, subTab);
+  showPage("panel");
 }
-/** Open the management sheet: category list on compact, last section on desktop. */
-export function openManage() {
-  clearContextModes();
-  if (isCompact()) {
-    libraryStack.setRoutes(["home"]);
-  } else {
-    const routes = libraryStack.routes();
-    if (routes[0] === "home" || routes.length === 0) {
-      libraryStack.setRoutes(["characters"]);
-    }
-    if (librarySection() === "characters" && !characterDetail() && characters()[0]) {
-      void showCharacterDetail(characters()[0]);
-    }
-  }
-  showPage("library");
-}
-export function showLibraryHome() {
-  if (contextAsset()) {
-    closeOverlay();
+/** Open the panel on its current/default section. */
+export function openPanel(section?: PanelSection) {
+  if (section) {
+    openPanelSection(section);
     return;
   }
-  libraryStack.setRoutes(["home"]);
+  panelOrigin.set(page() === "search" ? "search" : "chat");
+  setPanelSection(panelSection(), "", false);
+  showPage("panel");
+}
+/** Panel back always returns to the surface that opened it. */
+export function panelBack() {
+  showPage(panelOrigin());
 }
 
-/** Open management on the character section, optionally deep-linked to a detail. */
-export function openCharacterDetail(
-  character?: CharacterItem | null,
-  options?: { contextual?: boolean },
-) {
+/** Open the characters section on a character detail. */
+export function openCharacterDetail(character?: CharacterItem | null) {
   const target = character ?? selected() ?? characters()[0] ?? null;
   if (!target) {
-    if (options?.contextual) openContextAsset("characters");
-    else openLibrarySection("characters");
+    openPanelSection("characters");
     return;
   }
-  clearContextModes();
-  contextAsset.set(options?.contextual ? "characters" : null);
   characterDetail.set(target);
   characterDeepLinkSeq += 1;
   characterDeepLink.set({
@@ -195,36 +181,12 @@ export function openCharacterDetail(
     avatar: target.avatar,
     target: "detail",
   });
-  selectLibrarySection("characters");
-  showPage("library");
+  panelOrigin.set(page() === "search" ? "search" : "chat");
+  setPanelSection("characters", "", true);
+  showPage("panel");
   void showCharacterDetail(target);
 }
 
-export const settingsStack = createNavStack<SettingsSection>(["home"]);
-export const settingsSection = computed<SettingsSection>(() => {
-  const routes = settingsStack.routes();
-  const top = routes[routes.length - 1] ?? "home";
-  return isCompact() ? top : top === "home" ? "model" : top;
-});
-
-export function openSettings(section: SettingsSection) {
-  clearContextModes();
-  const target = !isCompact() && section === "home" ? "model" : section;
-  settingsStack.setRoutes(
-    isCompact()
-      ? target === "home"
-        ? ["home"]
-        : ["home", target]
-      : [target],
-  );
-  showPage("settings");
-}
-/** Open one settings editor from the current chat, with back returning to the conversation. */
-export function openContextSettings(section: SettingsSection) {
-  openSettings(section);
-  contextualSettings.set(section);
-  if (isCompact()) settingsStack.setRoutes([section]);
-}
 export const ready = signal(false);
 export const dataRoot = signal("");
 export const characters = signal<CharacterItem[]>([]);
@@ -1104,7 +1066,7 @@ export async function boot() {
     promptDefaults.set(defaults);
     const list = await refreshCharactersInternal();
     ready.set(true);
-    if (list[0] && page() === "library" && librarySection() === "characters") {
+    if (list[0] && page() === "panel" && panelSection() === "characters") {
       await showCharacterDetail(list[0]);
     }
   } catch (error) {
@@ -1660,7 +1622,7 @@ export async function sendMessage() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    openSettings("model");
+    openPanelSection("api-connections");
     return;
   }
   draft.set("");
@@ -1693,7 +1655,7 @@ export async function regenerateReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    openSettings("model");
+    openPanelSection("api-connections");
     return;
   }
   const file = chat.file_name;
@@ -1719,7 +1681,7 @@ export async function continueReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    openSettings("model");
+    openPanelSection("api-connections");
     return;
   }
   const file = chat.file_name;
@@ -1745,7 +1707,7 @@ export async function impersonateReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    openSettings("model");
+    openPanelSection("api-connections");
     return;
   }
   const file = chat.file_name;
@@ -1765,7 +1727,7 @@ export async function nudgeReply() {
   const cfg = config();
   if (!cfg.base_url || !cfg.model) {
     chatError.set("请先在设置中配置模型接口");
-    openSettings("model");
+    openPanelSection("api-connections");
     return;
   }
   const file = chat.file_name;

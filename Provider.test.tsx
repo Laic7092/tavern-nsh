@@ -4,11 +4,10 @@ import { openTestApp } from "./testUtils";
 test("provider templates and provider parameters save through settings", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.press("id:toggle-settings-provider");
   await app.press("id:settings-provider-select");
   await app.waitFor("role:option[Claude]", { timeout: 15000 });
   await app.press("role:option[Claude]");
@@ -16,12 +15,19 @@ test("provider templates and provider parameters save through settings", async (
   expect(app.value("id:settings-base-url")).toBe("https://api.anthropic.com/v1");
   await app.type("id:settings-model", "claude-sonnet-4-5");
   await app.type("id:settings-key", "sk-ant-demo");
+  await app.press("id:save-settings");
+  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.press("id:panel-entry-ai-config");
+  await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
+  await app.press("id:toggle-settings-provider");
   await app.type("id:settings-top-k", "40");
   await app.press("id:settings-reasoning-high");
   await app.press("id:settings-include-reasoning-off");
   await app.press("id:settings-cache-1h");
-  await app.press("id:save-settings");
+  await app.press("id:save-generation-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:settings-provider-select");
   await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
   await app.press("role:option[自定义接口]");
@@ -30,21 +36,24 @@ test("provider templates and provider parameters save through settings", async (
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "demo-model");
   await app.press("id:settings-format-openai_compat");
+  await app.press("id:save-settings");
+  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.press("id:panel-entry-ai-config");
+  await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
   await app.press("id:settings-reasoning-auto");
   await app.press("id:settings-include-reasoning-default");
   await app.press("id:settings-cache-5m");
-  await app.press("id:save-settings");
+  await app.press("id:save-generation-settings");
   await app.waitFor("text:设置已保存", { timeout: 15000 });
 });
 
 test("provider settings validate errors and connection failures", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.press("id:toggle-settings-provider");
   await app.press("id:settings-provider-select");
   await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
   await app.press("role:option[自定义接口]");
@@ -67,14 +76,21 @@ test("provider settings validate errors and connection failures", async () => {
     () => app.texts().some((text) => text.includes("拉取模型失败")),
     { timeout: 15000 },
   );
+  await app.press("id:save-settings");
+  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.press("id:panel-entry-ai-config");
+  await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
+  await app.press("id:toggle-settings-provider");
   await app.clear("id:settings-top-k");
   await app.type("id:settings-top-k", "999");
-  await app.press("id:save-settings");
+  await app.press("id:save-generation-settings");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("top_k")),
     { timeout: 15000 },
   );
   await app.clear("id:settings-top-k");
+  await app.press("id:panel-entry-api-connections");
+  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.clear("id:settings-base-url");
   await app.press("id:save-settings");
   await app.waitUntil(
@@ -89,9 +105,9 @@ test("provider settings validate errors and connection failures", async () => {
 test("provider catalog includes OpenCode Go and saves it", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:settings-provider-select");
   await app.waitFor("id:provider-picker-search", { timeout: 15000 });
@@ -118,11 +134,11 @@ test("provider catalog includes OpenCode Go and saves it", async () => {
 test("custom request headers and extra body save through settings", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-model");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.press("id:toggle-settings-provider");
+  await app.press("id:toggle-settings-request");
   await app.clear("id:settings-base-url");
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
   await app.clear("id:settings-model");

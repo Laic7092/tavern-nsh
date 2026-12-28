@@ -56,9 +56,10 @@ test("message translation renders, persists, clears and fails gracefully", async
 test("media settings persist and image/TTS/STT actions fail gracefully without network", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-settings");
-  await app.waitFor("id:settings-panel", { timeout: 15000 });
-  await app.press("id:settings-entry-media");
+  await app.press("id:open-panel");
+  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
+  await app.press("id:panel-entry-extensions");
+  await app.press("id:panel-tab-extensions-media");
   await app.waitFor("id:media-panel", { timeout: 15000 });
 
   await app.clear("id:media-translation-language");

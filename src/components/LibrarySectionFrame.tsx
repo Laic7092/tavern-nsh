@@ -3,7 +3,7 @@ import { View } from "nsh";
 import { createNavStack, NavStack } from "nsh/base";
 import { isCompact } from "../adaptation";
 import { type HeaderAction } from "../headerActions";
-import { showLibraryHome } from "../store";
+import { panelBack } from "../store";
 import { PageFrame } from "./PageFrame";
 
 /**
@@ -29,8 +29,8 @@ export function LibrarySectionFrame(props: {
           title={props.title}
           actions={props.actions}
           primaryAction={props.primaryAction}
-          onBack={isCompact() ? showLibraryHome : undefined}
-          onBackPress={isCompact() ? showLibraryHome : undefined}
+          onBack={isCompact() ? panelBack : undefined}
+          onBackPress={isCompact() ? panelBack : undefined}
           rootBack={isCompact()}
           backTestID={isCompact() ? "library-back" : undefined}
         >

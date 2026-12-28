@@ -52,12 +52,12 @@ export function GroupPage() {
   toastSignal(() => groupError(), () => groupError.set(""), {
     tone: "error",
     testID: "group-error",
-    when: () => page() === "library",
+    when: () => page() === "panel",
   });
 
   toastSignal(() => notice(), () => notice.set(""), {
     testID: "notice-text",
-    when: () => page() === "library",
+    when: () => page() === "panel",
   });
 
   function beginCreate() {

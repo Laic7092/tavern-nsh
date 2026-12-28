@@ -6,7 +6,7 @@ import {
   characters,
   openChat,
   openChatPane,
-  openLibrarySection,
+  openPanelSection,
   loadWorldBooks,
   messageOf,
   selectCharacter,
@@ -73,7 +73,7 @@ export async function openSearchResult(result: SearchResult) {
         searchError.set("找不到对应角色");
         return;
       }
-      openLibrarySection("characters");
+      openPanelSection("characters");
       await showCharacterDetail(item);
       return;
     }
@@ -103,12 +103,12 @@ export async function openSearchResult(result: SearchResult) {
         searchError.set("找不到对应世界书");
         return;
       }
-      openLibrarySection("worldinfo");
+      openPanelSection("worldinfo");
       await loadWorldBooks(result.book);
       return;
     }
     if (result.set_name) selectedQuickReplySet.set(result.set_name);
-    openLibrarySection("quickreplies");
+    openPanelSection("extensions", "quickreplies");
   } catch (error) {
     searchError.set(`打开结果失败：${messageOf(error)}`);
   }
