@@ -7,6 +7,7 @@ import {
   Image,
   keymap,
   List,
+  safeArea,
   Scroll,
   signal,
   Text,
@@ -167,6 +168,39 @@ import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import { speakerModeLabel } from "../groupPresentation";
 
+interface ChatRow {
+  character: CharacterItem;
+  chat: ChatItem;
+  depth: number;
+  childCount: number;
+  expanded: boolean;
+  current: boolean;
+}
+
+interface MessageRowData {
+  message: ChatMessage;
+  index: number;
+  isLast: boolean;
+}
+
+type SidebarListRow =
+  | {
+      kind: "character";
+      key: string;
+      character: CharacterItem;
+      active: boolean;
+      expanded: boolean;
+      count: number;
+    }
+  | {
+      kind: "session";
+      key: string;
+      row: ChatRow;
+      first: boolean;
+      groupName: string;
+    }
+  | { kind: "empty"; key: string; character: CharacterItem };
+
 const ROLE_LABELS: Record<string, string> = {
   system: "系统",
   user: "用户",
@@ -216,16 +250,29 @@ function chatDisplayName(fileName: string): string {
   return stem;
 }
 
-function chatPathLabel(fileName: string, list: ChatItem[]): string {
+interface ChatLookup {
+  byFile: Map<string, ChatItem>;
+  byId: Map<string, ChatItem>;
+}
+
+function buildChatLookup(list: ChatItem[]): ChatLookup {
+  const byFile = new Map<string, ChatItem>();
+  const byId = new Map<string, ChatItem>();
+  for (const chat of list) {
+    byFile.set(chat.file_name, chat);
+    if (chat.chat_id) byId.set(chat.chat_id, chat);
+  }
+  return { byFile, byId };
+}
+
+function chatPathLabel(fileName: string, lookup: ChatLookup): string {
   const chain: string[] = [];
   const seen = new Set<string>();
-  let cursor = list.find((chat) => chat.file_name === fileName);
+  let cursor = lookup.byFile.get(fileName);
   while (cursor && !seen.has(cursor.file_name)) {
     seen.add(cursor.file_name);
     chain.push(chatDisplayName(cursor.file_name));
-    cursor = cursor.parent_id
-      ? list.find((chat) => chat.chat_id === cursor!.parent_id)
-      : undefined;
+    cursor = cursor.parent_id ? lookup.byId.get(cursor.parent_id) : undefined;
   }
   chain.reverse();
   return chain.join(" / ");
@@ -236,14 +283,11 @@ function chatRowKey(character: CharacterItem, fileName: string): string {
 }
 
 function buildChatTree(list: ChatItem[]) {
-  const byFile = new Map<string, ChatItem>();
+  const { byFile, byId } = buildChatLookup(list);
   const children = new Map<string, ChatItem[]>();
   const roots: ChatItem[] = [];
-  for (const chat of list) byFile.set(chat.file_name, chat);
   for (const chat of list) {
-    const parent = chat.parent_id
-      ? list.find((candidate) => candidate.chat_id === chat.parent_id)
-      : undefined;
+    const parent = chat.parent_id ? byId.get(chat.parent_id) : undefined;
     if (parent && parent.file_name !== chat.file_name) {
       const bucket = children.get(parent.file_name) ?? [];
       bucket.push(chat);
@@ -262,7 +306,7 @@ function buildChatTree(list: ChatItem[]) {
       ),
     );
   }
-  return { byFile, children, roots };
+  return { byFile, byId, children, roots };
 }
 
 function promptPreviewText(detail: PromptPreviewDetail | null): string {
@@ -1028,6 +1072,7 @@ export function ChatPage() {
   const quickTrayOpen = signal(false);
   const messageMenu = signal(-1);
   const followOutput = signal(true);
+  const showScrollToBottom = signal(false);
   const expandedChats = signal<string[]>([]);
   const collapsedChats = signal<{ file: string; nodes: string[] }>({
     file: "",
@@ -1041,9 +1086,9 @@ export function ChatPage() {
   const checkpointSaving = signal(false);
   const confirmRestoreCheckpoint = signal("");
   let messageScroll: ScrollRef | null = null;
-  let lastScrollContentHeight = 0;
   let lastScrollOffset = 0;
   let scrollFrame: number | null = null;
+  const insets = safeArea;
   const modelReady = () => config().base_url !== "" && config().model !== "";
   const tokenDialogIndex = signal(-1);
   const imageDialogOpen = signal(false);
@@ -1119,6 +1164,20 @@ export function ChatPage() {
     return member?.name || member?.character || "";
   }
 
+  const selectedCharacterName = computed(() => selected()?.name ?? "");
+  const configuredUserName = computed(() => config().user_name ?? "");
+  const displayRegexJson = computed(() => {
+    const scripts = config().prompt_preset?.regex_scripts ?? [];
+    return scripts.length > 0 ? JSON.stringify(scripts) : "";
+  });
+  const displayContextKey = computed(
+    () =>
+      `${selectedCharacterName()}\u0000${configuredUserName()}\u0000${displayRegexJson()}`,
+  );
+  const displayTextCache = new Map<string, Map<string, string>>();
+  let displayTextCacheContext = "";
+  let displayTextCacheCount = 0;
+
   const filteredChats = computed(() => {
     const query = chatQuery().trim();
     if (!query) {
@@ -1132,16 +1191,26 @@ export function ChatPage() {
     const selectedCharacter = selected();
     const currentFile = currentChat()?.file_name ?? "";
     const entries = allChats();
+    const listsByAvatar = new Map<string, ChatItem[]>();
+    for (const entry of entries) {
+      const bucket = listsByAvatar.get(entry.character.avatar);
+      if (bucket) bucket.push(entry.chat);
+      else listsByAvatar.set(entry.character.avatar, [entry.chat]);
+    }
+    const lookups = new Map<string, ChatLookup>();
     return chatSearchResults().map((entry) => {
-      const list = entries
-        .filter((item) => item.character.avatar === entry.character.avatar)
-        .map((item) => item.chat);
+      const avatar = entry.character.avatar;
+      let lookup = lookups.get(avatar);
+      if (!lookup) {
+        lookup = buildChatLookup(listsByAvatar.get(avatar) ?? []);
+        lookups.set(avatar, lookup);
+      }
       return {
         character: entry.character,
         chat: entry.chat,
-        path: chatPathLabel(entry.chat.file_name, list),
+        path: chatPathLabel(entry.chat.file_name, lookup),
         current:
-          selectedCharacter?.avatar === entry.character.avatar &&
+          selectedCharacter?.avatar === avatar &&
           currentFile === entry.chat.file_name,
       };
     });
@@ -1152,16 +1221,14 @@ export function ChatPage() {
   const currentChatPath = computed(() => {
     const current = currentChat();
     if (!current) return [] as ChatItem[];
-    const { byFile } = chatTree();
+    const { byFile, byId } = chatTree();
     const chain: ChatItem[] = [];
     const seen = new Set<string>();
     let cursor = byFile.get(current.file_name);
     while (cursor && !seen.has(cursor.file_name)) {
       seen.add(cursor.file_name);
       chain.push(cursor);
-      cursor = cursor.parent_id
-        ? chats().find((chat) => chat.chat_id === cursor!.parent_id)
-        : undefined;
+      cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined;
     }
     chain.reverse();
     return chain;
@@ -1189,18 +1256,9 @@ export function ChatPage() {
     return counts;
   });
 
-  const chatRows = computed(() => {
+  const chatRows = computed<ChatRow[]>(() => {
     const character = selected();
-    if (!character) {
-      return [] as {
-        character: CharacterItem;
-        chat: ChatItem;
-        depth: number;
-        childCount: number;
-        expanded: boolean;
-        current: boolean;
-      }[];
-    }
+    if (!character) return [];
     const list = allChats()
       .filter((entry) => entry.character.avatar === character.avatar)
       .map((entry) => entry.chat);
@@ -1216,14 +1274,7 @@ export function ChatPage() {
     );
     const ancestors = currentAncestorFiles();
     const { children, roots } = buildChatTree(list);
-    const rows: {
-      character: CharacterItem;
-      chat: ChatItem;
-      depth: number;
-      childCount: number;
-      expanded: boolean;
-      current: boolean;
-    }[] = [];
+    const rows: ChatRow[] = [];
     const seen = new Set<string>();
     const walk = (chat: ChatItem, depth: number) => {
       if (seen.has(chat.file_name)) return;
@@ -1264,14 +1315,57 @@ export function ChatPage() {
     return (chatTree().children.get(current.file_name) ?? []).length;
   });
 
-  const messageRows = computed(() => {
+  const sidebarRows = computed<SidebarListRow[]>(() => {
+    const targets = chatTargets();
+    const selectedCharacter = selected();
+    const collapsed = collapsedCharacter();
+    const counts = characterChatCounts();
+    const rows: SidebarListRow[] = [];
+    let sessionRows: ChatRow[] | null = null;
+    for (const character of targets) {
+      const active = selectedCharacter?.avatar === character.avatar;
+      const expanded = active && collapsed !== character.avatar;
+      rows.push({
+        kind: "character",
+        key: `c:${character.avatar}`,
+        character,
+        active,
+        expanded,
+        count: counts.get(character.avatar) ?? 0,
+      });
+      if (!expanded) continue;
+      sessionRows ??= chatRows();
+      if (sessionRows.length === 0) {
+        rows.push({ kind: "empty", key: `e:${character.avatar}`, character });
+      } else {
+        sessionRows.forEach((row, index) => {
+          rows.push({
+            kind: "session",
+            key: `s:${character.avatar}:${row.chat.file_name}`,
+            row,
+            first: index === 0,
+            groupName: character.name,
+          });
+        });
+      }
+    }
+    return rows;
+  });
+
+  const messageRows = computed<MessageRowData[]>(() => {
     const messages = currentChat()?.messages ?? [];
-    return messages
-      .map((message, index) => ({ message, index }))
-      .filter(
-        (row) =>
-          showHiddenMessages() || row.message.visibility === "visible",
-      );
+    const showHidden = showHiddenMessages();
+    const rows: MessageRowData[] = [];
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (!showHidden && message.visibility !== "visible") continue;
+      rows.push({
+        message,
+        index,
+        isLast: index === messages.length - 1,
+      });
+    }
+    return rows;
   });
 
   const quickItems = computed(() => {
@@ -1291,12 +1385,16 @@ export function ChatPage() {
 
   const recentChat = computed(() => {
     const entries = allChats();
-    if (entries.length === 0) return null;
-    return [...entries].sort(
-      (left, right) =>
-        (right.chat.last_message_date ?? 0) -
-        (left.chat.last_message_date ?? 0),
-    )[0];
+    let latest: (typeof entries)[number] | null = null;
+    let latestDate = Number.NEGATIVE_INFINITY;
+    for (const entry of entries) {
+      const date = entry.chat.last_message_date ?? 0;
+      if (latest === null || date > latestDate) {
+        latest = entry;
+        latestDate = date;
+      }
+    }
+    return latest;
   });
 
 
@@ -1335,15 +1433,10 @@ export function ChatPage() {
     placement: number,
     depth: number,
   ): string {
-    const scripts = config().prompt_preset?.regex_scripts ?? [];
-    if (scripts.length === 0) return text;
+    const scriptsJson = displayRegexJson();
+    if (!scriptsJson) return text;
     try {
-      return Tavern.applyRegexDisplay(
-        JSON.stringify(scripts),
-        text,
-        placement,
-        depth,
-      );
+      return Tavern.applyRegexDisplay(scriptsJson, text, placement, depth);
     } catch {
       return text;
     }
@@ -1354,27 +1447,35 @@ export function ChatPage() {
     placement = 0,
     depth = -1,
   ): string {
+    const context = displayContextKey();
+    if (context !== displayTextCacheContext) {
+      displayTextCache.clear();
+      displayTextCacheCount = 0;
+      displayTextCacheContext = context;
+    }
+    const optionKey = `${placement}:${depth}`;
+    const cachedBucket = displayTextCache.get(optionKey);
+    const cached = cachedBucket?.get(text);
+    if (cached !== undefined) return cached;
     const rendered = renderMacros(
       text,
-      selected()?.name ?? "",
-      config().user_name,
+      selectedCharacterName(),
+      configuredUserName(),
     );
-    if (placement <= 0) return rendered;
-    return applyDisplayRegex(rendered, placement, depth);
-  }
-
-  function rawMessageText(message: ChatMessage, index: number): string {
-    if (isStreamingTarget(index)) {
-      const action = generationAction();
-      if (action === "continue") return message.mes + streamingText();
-      if (action === "regenerate") return streamingText() || message.mes;
+    const result =
+      placement <= 0 ? rendered : applyDisplayRegex(rendered, placement, depth);
+    if (displayTextCacheCount >= 512) {
+      displayTextCache.clear();
+      displayTextCacheCount = 0;
     }
-    return message.mes;
-  }
-
-  function messageDisplayText(message: ChatMessage, index: number): string {
-    const raw = rawMessageText(message, index);
-    return displayText(raw, message.display_placement, message.display_depth);
+    let bucket = displayTextCache.get(optionKey);
+    if (!bucket) {
+      bucket = new Map<string, string>();
+      displayTextCache.set(optionKey, bucket);
+    }
+    bucket.set(text, result);
+    displayTextCacheCount += 1;
+    return result;
   }
 
   const actionMessage = computed(() => {
@@ -1386,30 +1487,6 @@ export function ChatPage() {
       message: chat.messages[index],
       isLast: index === chat.messages.length - 1,
     };
-  });
-
-  function scheduleScrollToEnd() {
-    if (!followOutput() || scrollFrame !== null) return;
-    scrollFrame = requestAnimationFrame(() => {
-      scrollFrame = null;
-      if (followOutput() && messageScroll) {
-        messageScroll.scrollToEnd({ animated: false });
-      }
-    });
-  }
-
-  effect(() => {
-    currentChat()?.file_name;
-    currentChat()?.messages.length;
-    streamingText();
-    sending();
-    generationAction();
-    generationTargetIndex();
-    scheduleScrollToEnd();
-  });
-
-  effect(() => {
-    if (keyboardHeight() > 0) scheduleScrollToEnd();
   });
 
   effect(() => {
@@ -1445,7 +1522,10 @@ export function ChatPage() {
     const query = chatQuery().trim();
     const count = chatTargets().length;
     if (!query || count === 0) return;
-    void searchChatsByContent(query);
+    const timer = setTimeout(() => {
+      if (chatQuery().trim() === query) void searchChatsByContent(query);
+    }, 200);
+    return () => clearTimeout(timer);
   });
 
   effect(() => {
@@ -1554,29 +1634,47 @@ export function ChatPage() {
     }
   }
 
+  function scheduleScrollToEnd() {
+    if (!followOutput() || scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      if (followOutput() && messageScroll) {
+        messageScroll.scrollToEnd({ animated: false });
+      }
+    });
+  }
+
+  effect(() => {
+    currentChat()?.file_name;
+    currentChat()?.messages.length;
+    streamingText();
+    sending();
+    generationAction();
+    generationTargetIndex();
+    scheduleScrollToEnd();
+  });
+
+  effect(() => {
+    if (keyboardHeight() > 0) scheduleScrollToEnd();
+  });
+
   function handleMessageScroll(event: ScrollEvent) {
     const contentHeight = event.contentSize.height;
     const offset = event.offset.y;
-    const contentChanged =
-      Math.abs(contentHeight - lastScrollContentHeight) > 0.5;
-    const offsetChanged = Math.abs(offset - lastScrollOffset) > 0.5;
-    lastScrollContentHeight = contentHeight;
-    lastScrollOffset = offset;
     const distance = contentHeight - offset - event.size.height;
-    const nearBottom = distance < 96;
-    if (nearBottom) {
+    const scrolledUp = offset < lastScrollOffset - 0.5;
+    lastScrollOffset = offset;
+    if (scrolledUp) {
+      if (followOutput()) followOutput.set(false);
+    } else if (distance < 96) {
       if (!followOutput()) followOutput.set(true);
-      return;
     }
-    if (contentChanged && !offsetChanged && followOutput()) {
-      scheduleScrollToEnd();
-      return;
-    }
-    if (followOutput()) followOutput.set(false);
+    showScrollToBottom.set(distance > event.size.height * 3);
   }
 
   function scrollToBottom() {
     followOutput.set(true);
+    showScrollToBottom.set(false);
     messageScroll?.scrollToEnd({ animated: true });
   }
 
@@ -1707,6 +1805,7 @@ export function ChatPage() {
     index: number,
     message: ChatMessage,
     isLast: boolean,
+    swipeCount: number,
   ) {
     const visibility = message.visibility;
     const items: {
@@ -1797,7 +1896,7 @@ export function ChatPage() {
         testID: "regenerate-message",
       });
     }
-    if (!message.is_user && swipeList(message).length > 1) {
+    if (!message.is_user && swipeCount > 1) {
       items.push({
         id: "delete-swipe",
         label: "删除当前候选回复",
@@ -2064,6 +2163,414 @@ export function ChatPage() {
       delete: () => void confirmDeleteChatFor(character, chat),
     };
     actions[action]?.();
+  }
+
+  function MessageRow(props: { row: () => MessageRowData }) {
+    const row = () => props.row();
+    const message = () => row().message;
+    const index = () => row().index;
+    const isLast = () => row().isLast;
+
+    const isStreamingRow = computed(() => isStreamingTarget(index()));
+    const display = computed(() => {
+      const current = message();
+      if (isStreamingRow()) {
+        const action = generationAction();
+        if (action === "continue") return current.mes + streamingText();
+        if (action === "regenerate") return streamingText() || current.mes;
+      }
+      return displayText(
+        current.mes,
+        current.display_placement,
+        current.display_depth,
+      );
+    });
+    const avatarCharacter = computed(
+      () => groupSpeakerCharacter(message()) ?? selected()!,
+    );
+    const sprite = computed(() =>
+      spriteForMessage(message(), characterSprites()),
+    );
+    const swipes = computed(() => swipeList(message()));
+    const swipePos = computed(() => swipePosition(message()));
+    const isEditing = computed(() => editingIndex() === index());
+    const reasoningExpanded = computed(
+      () => expandedReasoningIndex() === index(),
+    );
+    const isTranslating = computed(
+      () => translatingMessageIndex() === index(),
+    );
+    const tokenDialogOpen = computed(() => tokenDialogIndex() === index());
+    const attachments = computed(() => message().extra?.attachments ?? []);
+    const actionItems = computed(() =>
+      messageActionItems(index(), message(), isLast(), swipes().length),
+    );
+
+    return (
+      <View
+        class="gap-1"
+        style={{
+          maxWidth: isTerminalIdiom
+            ? undefined
+            : isCompact()
+              ? "92%"
+              : "82%",
+          alignSelf: isTerminalIdiom
+            ? "stretch"
+            : message().is_user
+              ? "flex-end"
+              : "flex-start",
+        }}
+      >
+        <View
+          class="gap-2 rounded-2xl border px-4 py-3"
+          style={{
+            maxWidth: "100%",
+            backgroundColor: message().is_user
+              ? token("primary")
+              : token("card"),
+            borderWidth: message().is_user ? 0 : 1,
+            borderColor: token("border"),
+          }}
+        >
+          <View class="flex-row flex-wrap items-center gap-2">
+            {!message().is_user ? (
+              <CharacterAvatar
+                character={avatarCharacter()}
+                size={messageAvatarSize()}
+                testID={
+                  sprite()
+                    ? `message-sprite-${index()}`
+                    : `message-avatar-${index()}`
+                }
+                overrideSrc={sprite()?.data_url}
+              />
+            ) : null}
+            <Text
+              class="text-xs font-medium"
+              style={{
+                color: message().is_user
+                  ? token("primary-foreground")
+                  : token("muted-foreground"),
+                opacity: 0.85,
+              }}
+            >
+              {message().is_user
+                ? "你"
+                : isGroupCharacter(selected())
+                  ? message().name ||
+                    groupActiveSpeakerName() ||
+                    selected()?.name
+                  : selected()?.name ?? message().name}
+            </Text>
+            {preferences().show_timestamps && message().send_date ? (
+              <Text
+                testID={`message-timestamp-${index()}`}
+                class="text-[11px]"
+                style={{
+                  color: message().is_user
+                    ? token("primary-foreground")
+                    : token("muted-foreground"),
+                  opacity: 0.7,
+                }}
+              >
+                {message().send_date}
+              </Text>
+            ) : null}
+            {message().visibility !== "visible" ? (
+              <Text
+                testID={`message-visibility-${index()}`}
+                class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+              >
+                {message().visibility === "hidden" ? "隐藏" : "仅提示词"}
+              </Text>
+            ) : null}
+          </View>
+
+          {message().extra?.reasoning ? (
+            <View
+              testID={`message-reasoning-${index()}`}
+              class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+            >
+              <ActionButton
+                testID={`toggle-reasoning-${index()}`}
+                label={
+                  reasoningExpanded()
+                    ? "收起思考过程"
+                    : "查看思考过程"
+                }
+                tone="ghost"
+                onPress={() =>
+                  expandedReasoningIndex.set(
+                    reasoningExpanded() ? -1 : index(),
+                  )
+                }
+              />
+              {reasoningExpanded() ? (
+                <Text class="text-xs text-muted-foreground">
+                  {message().extra?.reasoning}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          {isEditing() ? (
+            <View class="gap-2" style={{ width: 420, maxWidth: "100%" }}>
+              <Input
+                testID="message-edit-input"
+                accessibilityLabel="编辑消息"
+                value={editingText()}
+                multiline
+                onChange={(event: { value: string }) =>
+                  editingText.set(event.value)
+                }
+                class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                style={{ minHeight: 88 }}
+              />
+              <View class="flex-row justify-end gap-2">
+                <ActionButton
+                  testID="save-message-edit"
+                  label="保存修改"
+                  tone="primary"
+                  disabled={sending()}
+                  onPress={() => {
+                    const character = selected();
+                    const chat = currentChat();
+                    if (!character || !chat) return;
+                    const target = index();
+                    const text = editingText();
+                    if (!text.trim()) {
+                      chatError.set("消息内容不能为空");
+                      return;
+                    }
+                    editingIndex.set(-1);
+                    void editMessage(
+                      character,
+                      chat.file_name,
+                      target,
+                      text,
+                    );
+                  }}
+                />
+                <ActionButton
+                  testID="cancel-message-edit"
+                  label="取消"
+                  tone="outline"
+                  onPress={() => editingIndex.set(-1)}
+                />
+              </View>
+            </View>
+          ) : message().is_user ? (
+            <Text
+              class="text-sm"
+              style={{ color: token("primary-foreground") }}
+            >
+              {display()}
+            </Text>
+          ) : (
+            <TextView
+              class="text-sm"
+              markdown={display()}
+              selectable
+              options={{ streaming: isStreamingRow() }}
+              streamingCaret={
+                isStreamingRow() ? (
+                  <Text class="text-sm text-muted-foreground">▍</Text>
+                ) : undefined
+              }
+            />
+          )}
+          {isTranslating() ? (
+            <Text
+              testID={`translation-busy-${index()}`}
+              class="text-xs text-muted-foreground"
+            >
+              {t("chat.translating")}
+            </Text>
+          ) : null}
+          {message().extra?.translation?.text ? (
+            <View
+              testID={`message-translation-${index()}`}
+              class="gap-0.5 border-t border-border/60 pt-1.5"
+            >
+              <Text
+                class="text-[11px] font-medium"
+                style={{
+                  color: message().is_user
+                    ? token("primary-foreground")
+                    : token("muted-foreground"),
+                  opacity: 0.75,
+                }}
+              >
+                {t("chat.translation.label")}
+                {message().extra?.translation?.target_language
+                  ? ` · ${message().extra?.translation?.target_language}`
+                  : ""}
+              </Text>
+              <Text
+                class="text-sm"
+                style={{
+                  color: message().is_user
+                    ? token("primary-foreground")
+                    : token("card-foreground"),
+                }}
+              >
+                {message().extra?.translation?.text}
+              </Text>
+            </View>
+          ) : null}
+          {attachments().length > 0
+            ? messageAttachmentTray(message(), index())
+            : null}
+        </View>
+
+        {!isEditing() ? (
+          <View
+            class="flex-row flex-wrap items-center gap-1"
+            style={{
+              justifyContent: message().is_user ? "flex-end" : "flex-start",
+            }}
+          >
+            {!message().is_user && swipes().length > 1 ? (
+              <View class="flex-row items-center gap-0.5">
+                <ActionButton
+                  testID={`swipe-prev-${index()}`}
+                  label="‹"
+                  tone="ghost"
+                  accessibilityLabel="上一个候选回复"
+                  hitSlop={8}
+                  class="h-7 px-2"
+                  disabled={sending() || swipePos() === 0}
+                  onPress={() => {
+                    const character = selected();
+                    const chat = currentChat();
+                    if (!character || !chat) return;
+                    const position = swipePos();
+                    if (position > 0) {
+                      void switchSwipe(
+                        character,
+                        chat.file_name,
+                        index(),
+                        position - 1,
+                      );
+                    }
+                  }}
+                />
+                <Text
+                  testID={`swipe-indicator-${index()}`}
+                  class="text-xs text-muted-foreground"
+                >
+                  {`${swipePos() + 1}/${swipes().length}`}
+                </Text>
+                <ActionButton
+                  testID={`swipe-next-${index()}`}
+                  label="›"
+                  tone="ghost"
+                  accessibilityLabel="下一个候选回复"
+                  hitSlop={8}
+                  class="h-7 px-2"
+                  disabled={sending() || swipePos() >= swipes().length - 1}
+                  onPress={() => {
+                    const character = selected();
+                    const chat = currentChat();
+                    if (!character || !chat) return;
+                    const position = swipePos();
+                    if (position < swipes().length - 1) {
+                      void switchSwipe(
+                        character,
+                        chat.file_name,
+                        index(),
+                        position + 1,
+                      );
+                    }
+                  }}
+                />
+              </View>
+            ) : null}
+            <MoreMenu
+              testID={`message-more-${index()}`}
+              tone="ghost"
+              accessibilityLabel="消息操作"
+              class="h-7 px-2"
+              items={actionItems()}
+              onSelect={(id) =>
+                runMessageAction(index(), message(), isLast(), id)
+              }
+            />
+          </View>
+        ) : null}
+        {tokenDialogOpen() ? (
+          <View
+            testID="token-probabilities-dialog"
+            class="gap-2 rounded-xl border border-border bg-card p-2.5"
+            style={{ width: 380, maxWidth: "100%" }}
+          >
+            <View class="flex-row items-center justify-between gap-2">
+              <Text class="text-xs font-semibold text-card-foreground">
+                Token 概率与局部候选
+              </Text>
+              <ActionButton
+                testID="close-token-probabilities"
+                label="关闭"
+                tone="ghost"
+                size="sm"
+                onPress={() => tokenDialogIndex.set(-1)}
+              />
+            </View>
+            <Text class="text-xs text-muted-foreground">
+              点击候选 Token 替换该位置并保存消息。
+            </Text>
+            <Each
+              of={message().extra?.token_probabilities ?? []}
+              key="index"
+            >
+              {(entry, tokenIndex) => {
+                const alternatives = computed(() =>
+                  (entry().top ?? []).filter(
+                    (item) => item.token !== entry().token,
+                  ),
+                );
+                return (
+                  <View
+                    testID={`token-row-${tokenIndex()}`}
+                    class="gap-1 rounded-xl border border-border bg-background p-2"
+                  >
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class="text-xs font-medium text-card-foreground">
+                        {JSON.stringify(entry().token)}
+                      </Text>
+                      <Text class="text-xs text-muted-foreground">
+                        {(entry().probability * 100).toFixed(1)}%
+                      </Text>
+                    </View>
+                    {alternatives().length > 0 ? (
+                      <View class="flex-row flex-wrap gap-1">
+                        <Each of={alternatives()} key="index">
+                          {(alternative) => (
+                            <ActionButton
+                              testID={`token-alt-${tokenIndex()}-${alternative().token}`}
+                              label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
+                              tone="outline"
+                              disabled={sending()}
+                              onPress={() =>
+                                applyTokenAlternative(
+                                  index(),
+                                  tokenIndex(),
+                                  alternative().token,
+                                )
+                              }
+                            />
+                          )}
+                        </Each>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        ) : null}
+      </View>
+    );
   }
 
   function chatContextMenu(
@@ -2570,19 +3077,25 @@ export function ChatPage() {
             class="flex-1"
           />
         ) : (
-          <Scroll class="flex-1">
-            <View class="gap-1 px-2 pb-4">
-              <Each of={chatTargets()} key={(character) => character.avatar}>
-                {(character) => {
-                  const active = () =>
-                    selected()?.avatar === character().avatar;
-                  const expanded = () =>
-                    active() &&
-                    collapsedCharacter() !== character().avatar;
-                  const count = () =>
-                    characterChatCounts().get(character().avatar) ?? 0;
-                  return (
-                    <View class="gap-1">
+          <List
+            testID="chat-targets-list"
+            each={sidebarRows()}
+            keyExtractor={(row) => row.key}
+            estimatedItemSize={60}
+            class="flex-1"
+            contentClass="gap-1 px-2 pb-4"
+          >
+            {(item) => (
+              <View>
+                <If when={item().kind === "character"}>
+                  {() => {
+                    const data = () =>
+                      item() as Extract<SidebarListRow, { kind: "character" }>;
+                    const character = () => data().character;
+                    const active = () => data().active;
+                    const expanded = () => data().expanded;
+                    const count = () => data().count;
+                    return (
                       <View
                         testID={`character-row-${character().name}`}
                         role="button"
@@ -2596,10 +3109,7 @@ export function ChatPage() {
                           active() ? "bg-muted" : "bg-transparent"
                         }`}
                       >
-                        <CharacterAvatar
-                          character={character()}
-                          size={36}
-                        />
+                        <CharacterAvatar character={character()} size={36} />
                         <View class="flex-1 gap-0.5">
                           <Text
                             class="text-sm font-medium text-card-foreground"
@@ -2644,134 +3154,193 @@ export function ChatPage() {
                           {expanded() ? "▾" : "▸"}
                         </Text>
                       </View>
-
-                      {expanded() ? (
+                    );
+                  }}
+                </If>
+                <If when={item().kind === "empty"}>
+                  {() => {
+                    const character = () =>
+                      (item() as Extract<SidebarListRow, { kind: "empty" }>)
+                        .character;
+                    return (
+                      <View
+                        testID={`character-sessions-${character().name}`}
+                        class="ml-4 border-l border-border pl-2"
+                      >
+                        <View class="items-center gap-2 px-2 py-4">
+                          <Text class="text-xs text-muted-foreground">
+                            这个角色还没有会话
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  }}
+                </If>
+                <If when={item().kind === "session"}>
+                  {() => {
+                    const data = () =>
+                      item() as Extract<SidebarListRow, { kind: "session" }>;
+                    const chatRow = () => data().row;
+                    return (
+                      <View class="ml-4 border-l border-border pl-2">
                         <View
-                          testID={`character-sessions-${character().name}`}
-                          class="ml-4 gap-1 border-l border-border pl-2"
+                          testID={
+                            data().first
+                              ? `character-sessions-${data().groupName}`
+                              : undefined
+                          }
                         >
-                          {chatRows().length > 0 ? (
-                            <Each
-                              of={chatRows()}
-                              key={(row) =>
-                                `${row.character.avatar}:${row.chat.file_name}`
-                              }
+                          {chatContextMenu(
+                            chatRow().character,
+                            chatRow().chat,
+                            <View
+                              class={`flex-row items-center gap-1 rounded-xl px-1.5 py-2.5 ${
+                                !isCompact() && chatRow().current
+                                  ? "bg-card"
+                                  : ""
+                              }`}
+                              style={{
+                                paddingLeft: 4 + chatRow().depth * 12,
+                              }}
                             >
-                              {(row) =>
-                                chatContextMenu(
-                                  row().character,
-                                  row().chat,
-                                  <View
-                                    class={`flex-row items-center gap-1 rounded-xl px-1.5 py-2.5 ${
-                                      !isCompact() && row().current
-                                        ? "bg-card"
-                                        : ""
-                                    }`}
-                                    style={{
-                                      paddingLeft: 4 + row().depth * 12,
-                                    }}
+                              {chatRow().childCount > 0 ? (
+                                <ActionButton
+                                  testID={`chat-toggle-${chatRow().chat.file_name}`}
+                                  label={chatRow().expanded ? "▾" : "▸"}
+                                  tone="ghost"
+                                  accessibilityLabel={
+                                    chatRow().expanded
+                                      ? "折叠子分支"
+                                      : "展开子分支"
+                                  }
+                                  class="h-6 px-1.5"
+                                  onPress={() =>
+                                    toggleChatExpanded(
+                                      chatRow().character,
+                                      chatRow().chat.file_name,
+                                    )
+                                  }
+                                />
+                              ) : (
+                                <View style={{ width: 18 }} />
+                              )}
+                              <View
+                                testID={`chat-row-${chatRow().chat.file_name}`}
+                                role="button"
+                                accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
+                                accessibilityState={{
+                                  selected: !isCompact() && chatRow().current,
+                                }}
+                                onPress={() =>
+                                  pickChat(chatRow().character, chatRow().chat)
+                                }
+                                class="flex-1 gap-0.5"
+                              >
+                                <Text
+                                  class={`text-sm text-card-foreground ${
+                                    !isCompact() && chatRow().current
+                                      ? "font-semibold"
+                                      : "font-medium"
+                                  }`}
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  {chatDisplayName(chatRow().chat.file_name)}
+                                </Text>
+                                <Text
+                                  class="text-xs text-muted-foreground"
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  {chatRow().chat.chat_items} 条 ·{" "}
+                                  {chatRow().chat.last_message}
+                                </Text>
+                                {chatRow().chat.parent_id ? (
+                                  <Text
+                                    class="text-xs text-muted-foreground"
+                                    style={{ numberOfLines: 1 }}
                                   >
-                                    {row().childCount > 0 ? (
-                                      <ActionButton
-                                        testID={`chat-toggle-${row().chat.file_name}`}
-                                        label={row().expanded ? "▾" : "▸"}
-                                        tone="ghost"
-                                        accessibilityLabel={
-                                          row().expanded
-                                            ? "折叠子分支"
-                                            : "展开子分支"
-                                        }
-                                        class="h-6 px-1.5"
-                                        onPress={() =>
-                                          toggleChatExpanded(
-                                            row().character,
-                                            row().chat.file_name,
-                                          )
-                                        }
-                                      />
-                                    ) : (
-                                      <View style={{ width: 18 }} />
-                                    )}
-                                    <View
-                                      testID={`chat-row-${row().chat.file_name}`}
-                                      role="button"
-                                      accessibilityLabel={`${row().chat.file_name}，${row().chat.chat_items} 条消息`}
-                                      accessibilityState={{
-                                        selected: !isCompact() && row().current,
-                                      }}
-                                      onPress={() =>
-                                        pickChat(row().character, row().chat)
-                                      }
-                                      class="flex-1 gap-0.5"
-                                    >
-                                      <Text
-                                        class={`text-sm text-card-foreground ${
-                                          !isCompact() && row().current
-                                            ? "font-semibold"
-                                            : "font-medium"
-                                        }`}
-                                        style={{ numberOfLines: 1 }}
-                                      >
-                                        {chatDisplayName(row().chat.file_name)}
-                                      </Text>
-                                      <Text
-                                        class="text-xs text-muted-foreground"
-                                        style={{ numberOfLines: 1 }}
-                                      >
-                                        {row().chat.chat_items} 条 ·{" "}
-                                        {row().chat.last_message}
-                                      </Text>
-                                      {row().chat.parent_id ? (
-                                        <Text
-                                          class="text-xs text-muted-foreground"
-                                          style={{ numberOfLines: 1 }}
-                                        >
-                                          分支 · 从第{" "}
-                                          {(row().chat.branch_index ?? 0) + 1} 条
-                                          {row().chat.branch_label
-                                            ? ` · ${row().chat.branch_label}`
-                                            : ""}
-                                        </Text>
-                                      ) : null}
-                                      {row().childCount > 0 ? (
-                                        <Text
-                                          testID={`chat-child-count-${row().chat.file_name}`}
-                                          class="text-xs text-muted-foreground"
-                                        >
-                                          {row().expanded
-                                            ? `子分支 ${row().childCount}`
-                                            : `子分支 ${row().childCount}（已折叠）`}
-                                        </Text>
-                                      ) : null}
-                                      {row().chat.snippet ? (
-                                        <Text
-                                          testID={`chat-snippet-${row().chat.file_name}`}
-                                          class="text-xs text-muted-foreground"
-                                          style={{ numberOfLines: 2 }}
-                                        >
-                                          {row().chat.snippet}
-                                        </Text>
-                                      ) : null}
-                                    </View>
-                                  </View>,
-                                )
-                              }
-                            </Each>
-                          ) : (
-                            <View class="items-center gap-2 px-2 py-4">
-                              <Text class="text-xs text-muted-foreground">
-                                这个角色还没有会话
-                              </Text>
-                            </View>
+                                    分支 · 从第{" "}
+                                    {(chatRow().chat.branch_index ?? 0) + 1} 条
+                                    {chatRow().chat.branch_label
+                                      ? ` · ${chatRow().chat.branch_label}`
+                                      : ""}
+                                  </Text>
+                                ) : null}
+                                {chatRow().childCount > 0 ? (
+                                  <Text
+                                    testID={`chat-child-count-${chatRow().chat.file_name}`}
+                                    class="text-xs text-muted-foreground"
+                                  >
+                                    {chatRow().expanded
+                                      ? `子分支 ${chatRow().childCount}`
+                                      : `子分支 ${chatRow().childCount}（已折叠）`}
+                                  </Text>
+                                ) : null}
+                                {chatRow().chat.snippet ? (
+                                  <Text
+                                    testID={`chat-snippet-${chatRow().chat.file_name}`}
+                                    class="text-xs text-muted-foreground"
+                                    style={{ numberOfLines: 2 }}
+                                  >
+                                    {chatRow().chat.snippet}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              {chatRow().current ? (
+                                <MoreMenu
+                                  testID="chat-more"
+                                  accessibilityLabel="聊天管理"
+                                  tone="ghost"
+                                  class="h-7 px-2"
+                                  items={[
+                                    {
+                                      id: "rename",
+                                      label: "重命名聊天",
+                                      testID: "rename-chat",
+                                      disabled: sending(),
+                                    },
+                                    {
+                                      id: "duplicate",
+                                      label: "复制为新聊天",
+                                      testID: "duplicate-chat",
+                                      disabled: sending(),
+                                    },
+                                    {
+                                      id: "checkpoints",
+                                      label: "检查点",
+                                      testID: "open-checkpoints",
+                                      disabled: sending(),
+                                    },
+                                    {
+                                      id: "export-json",
+                                      label: "导出 JSONL",
+                                      testID: "export-chat",
+                                    },
+                                    {
+                                      id: "export-txt",
+                                      label: "导出 TXT",
+                                      testID: "export-chat-txt",
+                                    },
+                                    {
+                                      id: "delete",
+                                      label: "删除聊天",
+                                      testID: "delete-chat",
+                                      destructive: true,
+                                      disabled: sending(),
+                                    },
+                                  ]}
+                                  onSelect={(id) => runChatManageAction(id)}
+                                />
+                              ) : null}
+                            </View>,
                           )}
                         </View>
-                      ) : null}
-                    </View>
-                  );
-                }}
-              </Each>
-            </View>
-          </Scroll>
+                      </View>
+                    );
+                  }}
+                </If>
+              </View>
+            )}
+          </List>
         )}
       </View>
       {!isCompact() && !sidebarCollapsed() ? (
@@ -2825,7 +3394,7 @@ export function ChatPage() {
     const base = {
       paddingLeft: isCompact() ? 10 : 16,
       paddingRight: isCompact() ? 10 : 16,
-      paddingBottom: isCompact() ? 8 : 12,
+      paddingBottom: isCompact() ? 8 + insets().bottom : 12,
     };
     if (isTerminalIdiom) {
       return { ...base, paddingTop: 4 };
@@ -2835,7 +3404,7 @@ export function ChatPage() {
       position: "absolute" as const,
       left: 0,
       right: 0,
-      bottom: 0,
+      bottom: isCompact() ? keyboardHeight() : 0,
       pointerEvents: "box-none" as const,
       zIndex: 10,
     };
@@ -3111,7 +3680,7 @@ export function ChatPage() {
                       paddingBottom: isTerminalIdiom
                         ? 20
                         : isCompact()
-                          ? 96
+                          ? 96 + insets().bottom + keyboardHeight()
                           : 108,
                     }}
                   >
@@ -3119,418 +3688,8 @@ export function ChatPage() {
                       of={messageRows()}
                       key={(row) => String(row.index)}
                     >
-                      {(row) => (
-                        <View
-                          class="gap-1"
-                          style={{
-                            maxWidth:
-                              isTerminalIdiom
-                                ? undefined
-                                : isCompact()
-                                  ? "92%"
-                                  : "82%",
-                            alignSelf:
-                              isTerminalIdiom
-                                ? "stretch"
-                                : row().message.is_user
-                                  ? "flex-end"
-                                  : "flex-start",
-                          }}
-                        >
-                          <View
-                            class="gap-2 rounded-2xl border px-4 py-3"
-                            style={{
-                              maxWidth: "100%",
-                              backgroundColor: row().message.is_user
-                                ? token("primary")
-                                : token("card"),
-                              borderWidth: row().message.is_user ? 0 : 1,
-                              borderColor: token("border"),
-                            }}
-                          >
-                            <View class="flex-row flex-wrap items-center gap-2">
-                              {!row().message.is_user ? (
-                                <CharacterAvatar
-                                  character={
-                                    groupSpeakerCharacter(row().message) ??
-                                    selected()!
-                                  }
-                                  size={messageAvatarSize()}
-                                  testID={
-                                    spriteForMessage(
-                                      row().message,
-                                      characterSprites(),
-                                    )
-                                      ? `message-sprite-${row().index}`
-                                      : `message-avatar-${row().index}`
-                                  }
-                                  overrideSrc={
-                                    spriteForMessage(
-                                      row().message,
-                                      characterSprites(),
-                                    )?.data_url
-                                  }
-                                />
-                              ) : null}
-                              <Text
-                                class="text-xs font-medium"
-                                style={{
-                                  color: row().message.is_user
-                                    ? token("primary-foreground")
-                                    : token("muted-foreground"),
-                                  opacity: 0.85,
-                                }}
-                              >
-                                {row().message.is_user
-                                  ? "你"
-                                  : isGroupCharacter(selected())
-                                    ? row().message.name ||
-                                      groupActiveSpeakerName() ||
-                                      selected()?.name
-                                    : selected()?.name ?? row().message.name}
-                              </Text>
-                              {preferences().show_timestamps &&
-                              row().message.send_date ? (
-                                <Text
-                                  testID={`message-timestamp-${row().index}`}
-                                  class="text-[11px]"
-                                  style={{
-                                    color: row().message.is_user
-                                      ? token("primary-foreground")
-                                      : token("muted-foreground"),
-                                    opacity: 0.7,
-                                  }}
-                                >
-                                  {row().message.send_date}
-                                </Text>
-                              ) : null}
-                              {row().message.visibility !== "visible" ? (
-                                <Text
-                                  testID={`message-visibility-${row().index}`}
-                                  class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
-                                >
-                                  {row().message.visibility === "hidden"
-                                    ? "隐藏"
-                                    : "仅提示词"}
-                                </Text>
-                              ) : null}
-                            </View>
-
-                            {row().message.extra?.reasoning ? (
-                              <View
-                                testID={`message-reasoning-${row().index}`}
-                                class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
-                              >
-                                <ActionButton
-                                  testID={`toggle-reasoning-${row().index}`}
-                                  label={
-                                    expandedReasoningIndex() === row().index
-                                      ? "收起思考过程"
-                                      : "查看思考过程"
-                                  }
-                                  tone="ghost"
-                                  onPress={() =>
-                                    expandedReasoningIndex.set(
-                                      expandedReasoningIndex() === row().index
-                                        ? -1
-                                        : row().index,
-                                    )
-                                  }
-                                />
-                                {expandedReasoningIndex() === row().index ? (
-                                  <Text class="text-xs text-muted-foreground">
-                                    {row().message.extra?.reasoning}
-                                  </Text>
-                                ) : null}
-                              </View>
-                            ) : null}
-                            {editingIndex() === row().index ? (
-                              <View
-                                class="gap-2"
-                                style={{ width: 420, maxWidth: "100%" }}
-                              >
-                                <Input
-                                  testID="message-edit-input"
-                                  accessibilityLabel="编辑消息"
-                                  value={editingText()}
-                                  multiline
-                                  onChange={(event: { value: string }) =>
-                                    editingText.set(event.value)
-                                  }
-                                  class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-                                  style={{ minHeight: 88 }}
-                                />
-                                <View class="flex-row justify-end gap-2">
-                                  <ActionButton
-                                    testID="save-message-edit"
-                                    label="保存修改"
-                                    tone="primary"
-                                    disabled={sending()}
-                                    onPress={() => {
-                                      const character = selected();
-                                      const chat = currentChat();
-                                      if (!character || !chat) return;
-                                      const target = row().index;
-                                      const text = editingText();
-                                      if (!text.trim()) {
-                                        chatError.set("消息内容不能为空");
-                                        return;
-                                      }
-                                      editingIndex.set(-1);
-                                      void editMessage(
-                                        character,
-                                        chat.file_name,
-                                        target,
-                                        text,
-                                      );
-                                    }}
-                                  />
-                                  <ActionButton
-                                    testID="cancel-message-edit"
-                                    label="取消"
-                                    tone="outline"
-                                    onPress={() => editingIndex.set(-1)}
-                                  />
-                                </View>
-                              </View>
-                            ) : row().message.is_user ? (
-                              <Text
-                                class="text-sm"
-                                style={{ color: token("primary-foreground") }}
-                              >
-                                {messageDisplayText(row().message, row().index)}
-                              </Text>
-                            ) : (
-                              <TextView
-                                class="text-sm"
-                                markdown={messageDisplayText(row().message, row().index)}
-                                selectable
-                                options={{ streaming: isStreamingTarget(row().index) }}
-                                streamingCaret={
-                                  isStreamingTarget(row().index) ? (
-                                    <Text class="text-sm text-muted-foreground">▍</Text>
-                                  ) : undefined
-                                }
-                              />
-                            )}
-                            {translatingMessageIndex() === row().index ? (
-                              <Text
-                                testID={`translation-busy-${row().index}`}
-                                class="text-xs text-muted-foreground"
-                              >
-                                {t("chat.translating")}
-                              </Text>
-                            ) : null}
-                            {row().message.extra?.translation?.text ? (
-                              <View
-                                testID={`message-translation-${row().index}`}
-                                class="gap-0.5 border-t border-border/60 pt-1.5"
-                              >
-                                <Text
-                                  class="text-[11px] font-medium"
-                                  style={{
-                                    color: row().message.is_user
-                                      ? token("primary-foreground")
-                                      : token("muted-foreground"),
-                                    opacity: 0.75,
-                                  }}
-                                >
-                                  {t("chat.translation.label")}
-                                  {row().message.extra?.translation?.target_language
-                                    ? ` · ${row().message.extra?.translation?.target_language}`
-                                    : ""}
-                                </Text>
-                                <Text
-                                  class="text-sm"
-                                  style={{
-                                    color: row().message.is_user
-                                      ? token("primary-foreground")
-                                      : token("card-foreground"),
-                                  }}
-                                >
-                                  {row().message.extra?.translation?.text}
-                                </Text>
-                              </View>
-                            ) : null}
-                            {messageAttachmentTray(row().message, row().index)}
-                          </View>
-
-                          {editingIndex() !== row().index ? (
-                            <View
-                              class="flex-row flex-wrap items-center gap-1"
-                              style={{
-                                justifyContent: row().message.is_user
-                                  ? "flex-end"
-                                  : "flex-start",
-                              }}
-                            >
-                              {!row().message.is_user &&
-                              swipeList(row().message).length > 1 ? (
-                                <View class="flex-row items-center gap-0.5">
-                                  <ActionButton
-                                    testID={`swipe-prev-${row().index}`}
-                                    label="‹"
-                                    tone="ghost"
-                                    accessibilityLabel="上一个候选回复"
-                                    hitSlop={8}
-                                    class="h-7 px-2"
-                                    disabled={
-                                      sending() || swipePosition(row().message) === 0
-                                    }
-                                    onPress={() => {
-                                      const character = selected();
-                                      const chat = currentChat();
-                                      if (!character || !chat) return;
-                                      const position = swipePosition(row().message);
-                                      if (position > 0) {
-                                        void switchSwipe(
-                                          character,
-                                          chat.file_name,
-                                          row().index,
-                                          position - 1,
-                                        );
-                                      }
-                                    }}
-                                  />
-                                  <Text
-                                    testID={`swipe-indicator-${row().index}`}
-                                    class="text-xs text-muted-foreground"
-                                  >
-                                    {`${swipePosition(row().message) + 1}/${swipeList(row().message).length}`}
-                                  </Text>
-                                  <ActionButton
-                                    testID={`swipe-next-${row().index}`}
-                                    label="›"
-                                    tone="ghost"
-                                    accessibilityLabel="下一个候选回复"
-                                    hitSlop={8}
-                                    class="h-7 px-2"
-                                    disabled={
-                                      sending() ||
-                                      swipePosition(row().message) >=
-                                        swipeList(row().message).length - 1
-                                    }
-                                    onPress={() => {
-                                      const character = selected();
-                                      const chat = currentChat();
-                                      if (!character || !chat) return;
-                                      const position = swipePosition(row().message);
-                                      if (
-                                        position <
-                                        swipeList(row().message).length - 1
-                                      ) {
-                                        void switchSwipe(
-                                          character,
-                                          chat.file_name,
-                                          row().index,
-                                          position + 1,
-                                        );
-                                      }
-                                    }}
-                                  />
-                                </View>
-                              ) : null}
-                              <MoreMenu
-                                testID={`message-more-${row().index}`}
-                                tone="ghost"
-                                accessibilityLabel="消息操作"
-                                class="h-7 px-2"
-                                items={messageActionItems(
-                                  row().index,
-                                  row().message,
-                                  row().index ===
-                                    (currentChat()?.messages.length ?? 0) - 1,
-                                )}
-                                onSelect={(id) =>
-                                  runMessageAction(
-                                    row().index,
-                                    row().message,
-                                    row().index ===
-                                      (currentChat()?.messages.length ?? 0) - 1,
-                                    id,
-                                  )
-                                }
-                              />
-                            </View>
-                          ) : null}
-                          {tokenDialogIndex() === row().index ? (
-                            <View
-                              testID="token-probabilities-dialog"
-                              class="gap-2 rounded-xl border border-border bg-card p-2.5"
-                              style={{ width: 380, maxWidth: "100%" }}
-                            >
-                              <View class="flex-row items-center justify-between gap-2">
-                                <Text class="text-xs font-semibold text-card-foreground">
-                                  Token 概率与局部候选
-                                </Text>
-                                <ActionButton
-                                  testID="close-token-probabilities"
-                                  label="关闭"
-                                  tone="ghost"
-                                  size="sm"
-                                  onPress={() => tokenDialogIndex.set(-1)}
-                                />
-                              </View>
-                              <Text class="text-xs text-muted-foreground">
-                                点击候选 Token 替换该位置并保存消息。
-                              </Text>
-                              <Each
-                                of={
-                                  row().message.extra?.token_probabilities ?? []
-                                }
-                                key="index"
-                              >
-                                {(entry, tokenIndex) => (
-                                  <View
-                                    testID={`token-row-${tokenIndex()}`}
-                                    class="gap-1 rounded-xl border border-border bg-background p-2"
-                                  >
-                                    <View class="flex-row items-center justify-between gap-2">
-                                      <Text class="text-xs font-medium text-card-foreground">
-                                        {JSON.stringify(entry().token)}
-                                      </Text>
-                                      <Text class="text-xs text-muted-foreground">
-                                        {(entry().probability * 100).toFixed(1)}%
-                                      </Text>
-                                    </View>
-                                    {(entry().top ?? []).filter(
-                                      (item) => item.token !== entry().token,
-                                    ).length > 0 ? (
-                                      <View class="flex-row flex-wrap gap-1">
-                                        <Each
-                                          of={(entry().top ?? []).filter(
-                                            (item) =>
-                                              item.token !== entry().token,
-                                          )}
-                                          key="index"
-                                        >
-                                          {(alternative) => (
-                                            <ActionButton
-                                              testID={`token-alt-${tokenIndex()}-${alternative().token}`}
-                                              label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
-                                              tone="outline"
-                                              disabled={sending()}
-                                              onPress={() =>
-                                                applyTokenAlternative(
-                                                  row().index,
-                                                  tokenIndex(),
-                                                  alternative().token,
-                                                )
-                                              }
-                                            />
-                                          )}
-                                        </Each>
-                                      </View>
-                                    ) : null}
-                                  </View>
-                                )}
-                              </Each>
-                            </View>
-                          ) : null}
-                        </View>
-                      )}
+                      {(row) => <MessageRow row={row} />}
                     </Each>
-
                     {showStreamingBubble() ? (
                       <View
                         class="gap-2 rounded-2xl border border-border px-4 py-3"
@@ -3556,7 +3715,7 @@ export function ChatPage() {
                         {streamingText() ? (
                           <TextView
                             class="text-sm"
-                            markdown={displayText(streamingText(), 2, 0)}
+                            markdown={streamingText()}
                             options={{ streaming: true }}
                             streamingCaret={
                               <Text class="text-sm text-muted-foreground">
@@ -3719,7 +3878,7 @@ export function ChatPage() {
                       )}
                     </View>
                   ) : null}
-                  {!followOutput() &&
+                  {showScrollToBottom() &&
                     (currentChat()?.messages.length ?? 0) > 0 ? (
                       <View class="flex-row justify-end">
                         <ActionButton
@@ -4110,10 +4269,7 @@ export function ChatPage() {
   );
 
   return (
-    <View
-      class="flex-1 bg-background"
-      style={{ flexDirection: isCompact() ? "column" : "row" }}
-    >
+    <View class="flex-1 flex-col bg-background">
       <ListDetailLayout
         testID="chat"
         sidebarTitle={t("shell.chat")}

@@ -181,11 +181,14 @@ export function ListDetailLayout<R>(props: {
   }
 
   return (
-    <If
-      when={usesSplitView()}
-      else={isCompact() ? compactLayout() : inlineLayout()}
-    >
-      {() => splitLayout()}
-    </If>
+    <>
+      <If when={usesSplitView()}>{() => splitLayout()}</If>
+      <If when={!usesSplitView() && isCompact()}>
+        {() => compactLayout()}
+      </If>
+      <If when={!usesSplitView() && !isCompact()}>
+        {() => inlineLayout()}
+      </If>
+    </>
   );
 }

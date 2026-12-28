@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { openTestApp, pickDeviceFile } from "./testUtils";
 
 test("mobile layout switches panes and keeps navigation usable", async () => {
@@ -454,4 +454,20 @@ test("compact contextual asset editors return to the conversation context", asyn
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:settings-back");
   await app.waitFor("id:context-assets-panel", { timeout: 15000 });
+});
+
+
+test("native split-view host mounts chat sidebar and detail content", async () => {
+  const app = await open("./App.tsx", {
+    width: 1200,
+    height: 800,
+    host: { params: { isolatedTestData: true } },
+  });
+  await app.waitFor("id:chat-split", { timeout: 30000 });
+  await app.waitFor("id:chat-sidebar-header", { timeout: 15000 });
+  await app.waitFor("id:chat-sidebar", { timeout: 15000 });
+  expect(app.shows("id:chat-sidebar")).toBe(true);
+  expect(app.shows("id:chat-sidebar-header")).toBe(true);
+  expect(app.texts()).toContain("继续上次对话");
+  expect(app.texts()).toContain("Seraphina");
 });

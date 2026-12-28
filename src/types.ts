@@ -515,6 +515,14 @@ export interface GenerationSnapshot {
   chat: string | null;
 }
 
+export interface GenerationChunk {
+  delta: string;
+  offset: number;
+  status: string;
+  error: string | null;
+  chat: string | null;
+}
+
 export interface ImportCharacterResult {
   character: CharacterItem;
 }

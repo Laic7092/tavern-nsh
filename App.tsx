@@ -19,7 +19,7 @@ import { LibraryPage } from "./src/pages/LibraryPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { SearchPage } from "./src/pages/SearchPage";
 import { ActionButton, ToastHost } from "./src/components/ui";
-import { isCompact, keyboardHeight } from "./src/adaptation";
+import { isCompact } from "./src/adaptation";
 import { FilePickerPage } from "./src/components/FilePickerPage";
 import { applyAccentTheme, preferences } from "./src/preferences";
 import { resolveHotkeys } from "./src/hotkeys";
@@ -125,8 +125,7 @@ function App() {
         paddingTop: isCompact() ? 0 : insets().top,
         paddingLeft: insets().left,
         paddingRight: insets().right,
-        paddingBottom:
-          keyboardHeight() > 0 ? keyboardHeight() : insets().bottom,
+        paddingBottom: isCompact() ? 0 : insets().bottom,
       }}
     >
       <View

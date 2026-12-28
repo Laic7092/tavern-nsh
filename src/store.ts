@@ -19,6 +19,7 @@ import type {
   ConnectionProfile,
   ContextStats,
   DeletedMessageSnapshot,
+  GenerationChunk,
   GenerationSnapshot,
   GroupInfo,
   ImportCharacterResult,
@@ -315,9 +316,10 @@ export function groupVirtualCharacter(group: GroupInfo): CharacterItem {
   };
 }
 
-export function chatTargets(): CharacterItem[] {
-  return [...characters(), ...groups().map(groupVirtualCharacter)];
-}
+export const chatTargets = computed<CharacterItem[]>(() => [
+  ...characters(),
+  ...groups().map(groupVirtualCharacter),
+]);
 
 export function messageOf(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -1394,20 +1396,35 @@ export async function toggleActiveWorldBook(fileId: string) {
 
 async function pollGeneration(id: string, character: CharacterItem, file: string) {
   const action = generationAction();
+  let offset = 0;
+  let pending = "";
+  let scheduled = false;
+  const flush = () => {
+    scheduled = false;
+    if (!pending) return;
+    const delta = pending;
+    pending = "";
+    batch(() => {
+      streamingText.update((current) => current + delta);
+      if (action === "impersonate") {
+        draft.update((current) => current + delta);
+      }
+    });
+  };
+  const queueDelta = (delta: string) => {
+    pending += delta;
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(flush);
+  };
   while (true) {
     const snapshot = JSON.parse(
-      await Tavern.pollGeneration(id),
-    ) as GenerationSnapshot;
-    if (snapshot.text) {
-      batch(() => {
-        streamingText.set(snapshot.text);
-        if (action === "impersonate") draft.set(snapshot.text);
-      });
-    }
-    if (snapshot.status === "running") {
-      await sleep(60);
-      continue;
-    }
+      await Tavern.nextGenerationChunk(id, offset),
+    ) as GenerationChunk;
+    offset = snapshot.offset;
+    if (snapshot.delta) queueDelta(snapshot.delta);
+    if (snapshot.status === "running") continue;
+    flush();
     if (snapshot.status === "done") {
       const nextChat = snapshot.chat
         ? (JSON.parse(snapshot.chat) as ChatData)

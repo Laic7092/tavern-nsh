@@ -73,6 +73,7 @@ static LAST_OPEN_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static GENERATIONS: OnceLock<Mutex<HashMap<String, GenerationSnapshot>>> = OnceLock::new();
 static GENERATION_CANCELS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+static GENERATION_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
 
 #[derive(Clone, Serialize)]
 struct GenerationSnapshot {
@@ -152,6 +153,19 @@ fn generation_map() -> &'static Mutex<HashMap<String, GenerationSnapshot>> {
 
 fn generation_cancel_map() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
     GENERATION_CANCELS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn generation_notify() -> &'static tokio::sync::Notify {
+    GENERATION_NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+#[derive(Serialize)]
+struct GenerationChunk {
+    delta: String,
+    offset: usize,
+    status: String,
+    error: Option<String>,
+    chat: Option<String>,
 }
 
 fn next_id() -> String {
@@ -1275,12 +1289,15 @@ async fn start_generation(
 }
 
 fn update_generation(stream_id: &str, update: impl FnOnce(&mut GenerationSnapshot)) {
-    let mut map = generation_map()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(state) = map.get_mut(stream_id) {
-        update(state);
+    {
+        let mut map = generation_map()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(state) = map.get_mut(stream_id) {
+            update(state);
+        }
     }
+    generation_notify().notify_waiters();
 }
 
 async fn summarize_chat_impl(
@@ -3150,6 +3167,41 @@ impl Tavern {
             .get(&stream_id)
             .ok_or_else(|| "generation not found".to_string())?;
         serde_json::to_string(snapshot).map_err(|error| error.to_string())
+    }
+
+    pub async fn next_generation_chunk(stream_id: String, offset: usize) -> Result<String, String> {
+        loop {
+            let notified = generation_notify().notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let chunk = {
+                let map = generation_map()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let snapshot = map
+                    .get(&stream_id)
+                    .ok_or_else(|| "generation not found".to_string())?;
+                let len = snapshot.text.len();
+                if offset > len {
+                    return Err("generation offset out of range".to_string());
+                }
+                if len > offset || snapshot.status != "running" {
+                    Some(GenerationChunk {
+                        delta: snapshot.text[offset..].to_string(),
+                        offset: len,
+                        status: snapshot.status.clone(),
+                        error: snapshot.error.clone(),
+                        chat: snapshot.chat.clone(),
+                    })
+                } else {
+                    None
+                }
+            };
+            if let Some(chunk) = chunk {
+                return serde_json::to_string(&chunk).map_err(|error| error.to_string());
+            }
+            notified.await;
+        }
     }
 
     pub async fn cancel_generation(stream_id: String) -> Result<(), String> {
