@@ -83,15 +83,6 @@ export const pageSpacing = computed(() =>
       },
 );
 
-/** Dialog width tokens. Compact and native sheets ignore the token and fill. */
-export type DialogSize = "sm" | "md" | "lg";
-
-export const DIALOG_WIDTHS: Record<DialogSize, number> = {
-  sm: 380,
-  md: 540,
-  lg: 680,
-};
-
 /** Shared list/detail sidebar sizing. */
 const LIST_SIDEBAR = { min: 240, medium: 284, expanded: 304, max: 420 };
 

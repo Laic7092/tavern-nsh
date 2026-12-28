@@ -1,4 +1,4 @@
-import { colorScheme, computed, List, Text, View } from "nsh";
+import { colorScheme, computed, List, Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   cancelImportPrompt,
@@ -26,7 +26,7 @@ import {
   selectImportSource,
   type ImportSourceKind,
 } from "../filePicker";
-import { ActionButton, AppDialog } from "./ui";
+import { ActionButton } from "./ui";
 import { AppIcon } from "../icons";
 import { token } from "nsh";
 import { isCompact } from "../adaptation";
@@ -44,7 +44,7 @@ const SOURCE_LABELS: Record<ImportSourceKind, string> = {
   url: "网络链接",
 };
 
-export function FilePickerDialog() {
+export function FilePickerPage() {
   const prompt = () => importPrompt();
   const closeGlassStyle = () => {
     const dark = colorScheme() === "dark";
@@ -80,17 +80,38 @@ export function FilePickerDialog() {
       (entry) => entry.is_dir || fileMatchesExtensions(entry.name, extensions),
     );
   });
+  if (!prompt()) return <View />;
   return (
-    <AppDialog
-      open={prompt() !== null}
+    <View
       testID="file-picker-dialog"
-      accessibilityLabel="选择文件"
-      size="lg"
-      panelTestID="file-picker-panel"
-      onCancel={cancelImportPrompt}
+      class="flex-1 bg-background"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        zIndex: 1000,
+      }}
     >
-      {prompt() ? (
-        <>
+      <Scroll
+        testID="file-picker-panel"
+        class="flex-1"
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View
+          class="gap-3"
+          style={{
+            alignSelf: "center",
+            width: "100%",
+            maxWidth: 760,
+            paddingLeft: 20,
+            paddingRight: 20,
+            paddingTop: 20,
+            paddingBottom: 32,
+          }}
+        >
           <View class="flex-row items-start justify-between gap-2">
             <View class="flex-1 gap-1">
               <Text class="text-base font-semibold text-card-foreground">
@@ -343,8 +364,8 @@ export function FilePickerDialog() {
             </View>
           ) : null}
 
-        </>
-      ) : null}
-    </AppDialog>
+        </View>
+      </Scroll>
+    </View>
   );
 }

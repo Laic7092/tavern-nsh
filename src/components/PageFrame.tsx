@@ -1,8 +1,45 @@
+import { Text, View } from "nsh";
 import type { HeaderItem, JSX } from "nsh";
 import { NavPage } from "nsh/base";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { usesNativeIOSHeader } from "../adaptation";
-import { ActionButton, DesktopNavHeader } from "./ui";
+import { ActionButton } from "./ui";
+
+function DesktopNavHeader(props: {
+  title: string;
+  onBack?: () => void;
+  backTestID?: string;
+  backLabel?: string;
+  leading?: JSX.Element;
+  actions?: HeaderAction[];
+  testID?: string;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      class="flex-row items-center gap-3 border-b border-border bg-card px-4 py-3"
+    >
+      {props.onBack ? (
+        <ActionButton
+          testID={props.backTestID}
+          label={props.backLabel ?? "← 返回"}
+          tone="ghost"
+          onPress={props.onBack}
+        />
+      ) : null}
+      {props.leading ?? null}
+      <Text
+        class="flex-1 text-base font-semibold text-card-foreground"
+        style={{ numberOfLines: 1 }}
+      >
+        {props.title}
+      </Text>
+      {props.actions && props.actions.length > 0 ? (
+        <HeaderToolbar actions={() => props.actions ?? []} />
+      ) : null}
+    </View>
+  );
+}
 
 /**
  * A page-owned navigation frame. Pages pass declarative actions; the frame
@@ -24,16 +61,16 @@ export function PageFrame(props: {
   headerTestID?: string;
   /** Toolbar actions on compact hosts (not the primary action). */
   actions?: () => HeaderAction[];
-  /** Primary action shown in the native iOS header when available. */
+  /** Primary action shown in the native iOS header or desktop toolbar. */
   primaryAction?: () => HeaderAction | undefined;
   children?: JSX.Element;
 }) {
-  function rightItems(): HeaderItem[] {
+  function allActions(): HeaderAction[] {
     const primary = props.primaryAction?.();
-    return headerItems([
-      ...(props.actions?.() ?? []),
-      ...(primary ? [primary] : []),
-    ]);
+    return [...(props.actions?.() ?? []), ...(primary ? [primary] : [])];
+  }
+  function rightItems(): HeaderItem[] {
+    return headerItems(allActions());
   }
   const header = props.header ?? (
     <DesktopNavHeader
@@ -41,11 +78,7 @@ export function PageFrame(props: {
       onBack={props.onBack}
       backTestID={props.backTestID}
       testID={props.headerTestID}
-      actions={
-        props.actions ? (
-          <HeaderToolbar actions={() => props.actions?.() ?? []} />
-        ) : undefined
-      }
+      actions={allActions()}
     />
   );
   return (
@@ -65,9 +98,9 @@ export function PageFrame(props: {
         ) : undefined
       }
       headerRight={
-        usesNativeIOSHeader() || !props.actions
+        usesNativeIOSHeader() || allActions().length === 0
           ? undefined
-          : <HeaderToolbar actions={() => props.actions?.() ?? []} />
+          : <HeaderToolbar actions={allActions} />
       }
       hidesBottomBarWhenPushed={props.hidesBottomBarWhenPushed}
       popOnBack={props.popOnBack}
@@ -81,27 +114,5 @@ export function PageFrame(props: {
     >
       {props.children}
     </NavPage>
-  );
-}
-
-/** Renders a page action locally, unless it moved to the native iOS header. */
-export function PageActionButton(props: {
-  action: () => HeaderAction;
-  tone?: "primary" | "secondary" | "muted" | "destructive" | "outline" | "ghost";
-  size?: "sm" | "md" | "lg";
-  hideOnNativeHeader?: boolean;
-  class?: string;
-}) {
-  return props.hideOnNativeHeader && usesNativeIOSHeader() ? null : (
-    <ActionButton
-      testID={props.action().testID}
-      label={props.action().label}
-      accessibilityLabel={props.action().label}
-      tone={props.tone ?? "primary"}
-      size={props.size}
-      disabled={props.action().disabled}
-      onPress={props.action().onPress}
-      class={props.class}
-    />
   );
 }

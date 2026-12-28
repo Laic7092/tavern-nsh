@@ -17,27 +17,26 @@ export function LibrarySectionFrame(props: {
   primaryAction?: () => HeaderAction | undefined;
   children?: JSX.Element;
 }) {
-  function compactLayout() {
-    const stack = createNavStack(["root"]);
-    return (
-      <NavStack testID={`${props.testID}-nav`} class="flex-1" state={stack}>
-        {() => (
-          <PageFrame
-            testID={`${props.testID}-page`}
-            title={props.title}
-            actions={props.actions}
-            primaryAction={props.primaryAction}
-            onBack={showLibraryHome}
-            onBackPress={showLibraryHome}
-            rootBack
-            backTestID="library-back"
-          >
-            <View class="flex-1 flex-col bg-background">{props.children}</View>
-          </PageFrame>
-        )}
-      </NavStack>
-    );
-  }
-
-  return <>{isCompact() ? compactLayout() : <>{props.children}</>}</>;
+  const stack = createNavStack(["root"]);
+  const content = (
+    <View class="flex-1 flex-col bg-background">{props.children}</View>
+  );
+  return (
+    <NavStack testID={`${props.testID}-nav`} class="flex-1" state={stack}>
+      {() => (
+        <PageFrame
+          testID={`${props.testID}-page`}
+          title={props.title}
+          actions={props.actions}
+          primaryAction={props.primaryAction}
+          onBack={isCompact() ? showLibraryHome : undefined}
+          onBackPress={isCompact() ? showLibraryHome : undefined}
+          rootBack={isCompact()}
+          backTestID={isCompact() ? "library-back" : undefined}
+        >
+          {content}
+        </PageFrame>
+      )}
+    </NavStack>
+  );
 }

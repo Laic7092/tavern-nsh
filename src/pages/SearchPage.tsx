@@ -15,7 +15,7 @@ import {
 import { COMMAND_ENTRIES, runCommandEntry } from "../commands";
 import { pageSpacing, isCompact } from "../adaptation";
 import { PageFrame } from "../components/PageFrame";
-import { SectionTabs } from "../components/ui";
+import { ActionButton } from "../components/ui";
 import { AppIcon } from "../icons";
 import { toastSignal } from "../toast";
 import { t } from "../i18n";
@@ -187,17 +187,26 @@ export function SearchPage() {
                 </View>
 
                 <View class="gap-1.5">
-                  <SectionTabs
+                  <View
                     testID="search-filters"
-                    accessibilityLabel="搜索类型"
-                    items={FILTERS.map((filter) => ({
-                      value: filter.id,
-                      label: t(filter.labelKey),
-                      testID: `search-filter-${filter.id}`,
-                    }))}
-                    value={searchKindFilter()}
-                    onChange={(value) => searchKindFilter.set(value)}
-                  />
+                    class="flex-row flex-wrap items-center gap-1.5"
+                  >
+                    <Each of={FILTERS} key={(filter) => filter.id}>
+                      {(filter) => (
+                        <ActionButton
+                          testID={`search-filter-${filter().id}`}
+                          label={t(filter().labelKey)}
+                          tone={
+                            searchKindFilter() === filter().id
+                              ? "primary"
+                              : "outline"
+                          }
+                          selected={searchKindFilter() === filter().id}
+                          onPress={() => searchKindFilter.set(filter().id)}
+                        />
+                      )}
+                    </Each>
+                  </View>
                   {searchRan() ? (
                     <Text testID="search-count" class="px-1 text-xs text-muted-foreground">
                       {t("search.count", { count: searchResults().length })}

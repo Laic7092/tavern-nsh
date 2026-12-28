@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::prompt::PromptPreset;
 use crate::world_info::WorldInfoSettings;
 
+/// Default context window size (in tokens) used when a provider is not configured yet.
 pub const DEFAULT_CONTEXT_WINDOW: usize = 8192;
 
 static NEXT_PRESET_SEQUENCE: AtomicU64 = AtomicU64::new(1);

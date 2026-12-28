@@ -134,10 +134,11 @@ import {
 } from "../slashCommands";
 import type { CharacterChatEntry } from "../store";
 import { CharacterAvatar } from "../components/CharacterAvatar";
-import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
+import { HeaderToolbar, type HeaderAction } from "../headerActions";
 import { ListDetailLayout } from "../components/ListDetail";
-import { ActionButton, AppDialog, AppSelect, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, DialogScroll, EmptyState, Field, MoreMenu } from "../components/ui";
-import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesNativeIOSHeader, usesSystemHeader } from "../adaptation";
+import { ActionButton, AppSelect, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu } from "../components/ui";
+import { PageFrame } from "../components/PageFrame";
+import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesSystemHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
 import { Tavern } from "tavern-nsh-native";
@@ -1016,8 +1017,6 @@ function ConversationContext(props: {
 
 export function ChatPage() {
   const chatQuery = signal("");
-  const newChatPickerOpen = signal(false);
-  const chatManagerOpen = signal(false);
   const renamingChat = signal(false);
   const renameDraft = signal("");
   const editingIndex = signal(-1);
@@ -1510,6 +1509,8 @@ export function ChatPage() {
       confirmRestoreCheckpoint.set("");
       checkpoints.set(await loadChatCheckpoints());
       checkpointsOpen.set(true);
+      const routes = chatStack.routes();
+      if (routes[routes.length - 1] !== "checkpoints") chatStack.push("checkpoints");
     } catch (error) {
       chatError.set(`读取检查点失败：${messageOf(error)}`);
     }
@@ -1518,6 +1519,8 @@ export function ChatPage() {
   function closeCheckpointsDialog() {
     checkpointsOpen.set(false);
     confirmRestoreCheckpoint.set("");
+    const routes = chatStack.routes();
+    if (routes[routes.length - 1] === "checkpoints") chatStack.pop();
   }
 
   async function saveCheckpointFromDialog() {
@@ -1609,39 +1612,12 @@ export function ChatPage() {
 
   function beginNewChatWith(character: CharacterItem) {
     if (sending()) return;
-    newChatPickerOpen.set(false);
     editingIndex.set(-1);
     messageMenu.set(-1);
     if (isCompact()) contextOpen.set(false);
     followOutput.set(true);
     openChatPane();
     void startNewChatFor(character);
-  }
-
-  function startNewChat() {
-    if (sending()) return;
-    const current = selected();
-    if (current) {
-      beginNewChatWith(current);
-      return;
-    }
-    const list = chatTargets();
-    if (list.length === 0) return;
-    if (list.length === 1) {
-      beginNewChatWith(list[0]);
-      return;
-    }
-    newChatPickerOpen.set(true);
-  }
-
-  function openChatManager() {
-    renamingChat.set(false);
-    chatManagerOpen.set(true);
-  }
-
-  function closeChatManager() {
-    chatManagerOpen.set(false);
-    renamingChat.set(false);
   }
 
   async function openChatManagerFor(
@@ -1658,12 +1634,8 @@ export function ChatPage() {
     if (currentChat()?.file_name !== chat.file_name) return;
     if (selected()?.avatar !== character.avatar) return;
     if (isCompact()) openChatPane();
-    renamingChat.set(false);
-    chatManagerOpen.set(true);
-    if (mode === "rename") {
-      renameDraft.set(fileStem(chat.file_name));
-      renamingChat.set(true);
-    }
+    renamingChat.set(mode === "rename");
+    if (mode === "rename") renameDraft.set(fileStem(chat.file_name));
   }
 
   async function confirmDeleteChatFor(
@@ -1704,7 +1676,6 @@ export function ChatPage() {
     if (!chat) return;
     renameDraft.set(fileStem(chat.file_name));
     renamingChat.set(true);
-    chatManagerOpen.set(true);
   }
 
   async function beginDeleteChat() {
@@ -2182,7 +2153,6 @@ export function ChatPage() {
     const character = selected();
     const chat = currentChat();
     if (!character || !chat) return;
-    closeChatManager();
     void duplicateChat(character, chat.file_name);
   }
 
@@ -2190,7 +2160,6 @@ export function ChatPage() {
     const character = selected();
     const chat = currentChat();
     if (!character || !chat) return;
-    closeChatManager();
     void exportChat(character, chat.file_name);
   }
 
@@ -2198,7 +2167,6 @@ export function ChatPage() {
     const character = selected();
     const chat = currentChat();
     if (!character || !chat) return;
-    closeChatManager();
     void exportChatTxt(character, chat.file_name);
   }
 
@@ -2206,7 +2174,6 @@ export function ChatPage() {
     const character = selected();
     const chat = currentChat();
     if (!character || !chat) return;
-    closeChatManager();
     void deleteChat(character, chat.file_name, mode);
   }
 
@@ -2282,8 +2249,7 @@ export function ChatPage() {
     const ok = await renameChat(character, chat.file_name, renameDraft());
     if (ok) {
       renamingChat.set(false);
-      closeChatManager();
-    }
+      }
   }
 
   function selectConversationContext() {
@@ -2375,8 +2341,6 @@ export function ChatPage() {
         ]
       : []),
   ];
-
-  const chatListHeaderRight = () => <HeaderToolbar actions={chatListActions} />;
 
   const chatHeaderRight = () => <HeaderToolbar actions={chatHeaderActions} />;
 
@@ -3083,6 +3047,48 @@ export function ChatPage() {
                   </View>
                 )}
 
+                {renamingChat() && currentChat() ? (
+                  <View
+                    testID="chat-manager-dialog"
+                    class="border-b border-border bg-card px-3 py-2"
+                  >
+                    <View
+                      testID="chat-manager-panel"
+                      class="gap-2"
+                    >
+                      <View class="flex-row items-center gap-2">
+                        <View class="flex-1">
+                          <Input
+                            testID="rename-chat-input"
+                            accessibilityLabel="聊天名称"
+                            value={renameDraft()}
+                            placeholder="聊天名称"
+                            autoFocus={!isCompact()}
+                            selectTextOnFocus
+                            onChange={(event: { value: string }) =>
+                              renameDraft.set(event.value)
+                            }
+                            class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                          />
+                        </View>
+                        <ActionButton
+                          testID="save-rename-chat"
+                          label="保存"
+                          tone="primary"
+                          disabled={sending()}
+                          onPress={() => void saveRename()}
+                        />
+                        <ActionButton
+                          testID="cancel-rename-chat"
+                          label="取消"
+                          tone="outline"
+                          onPress={() => renamingChat.set(false)}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+
                 <View class="flex-1" style={{ position: "relative" }}>
                 <Scroll
                   testID="chat-messages"
@@ -3447,6 +3453,80 @@ export function ChatPage() {
                               />
                             </View>
                           ) : null}
+                          {tokenDialogIndex() === row().index ? (
+                            <View
+                              testID="token-probabilities-dialog"
+                              class="gap-2 rounded-xl border border-border bg-card p-2.5"
+                              style={{ width: 380, maxWidth: "100%" }}
+                            >
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class="text-xs font-semibold text-card-foreground">
+                                  Token 概率与局部候选
+                                </Text>
+                                <ActionButton
+                                  testID="close-token-probabilities"
+                                  label="关闭"
+                                  tone="ghost"
+                                  size="sm"
+                                  onPress={() => tokenDialogIndex.set(-1)}
+                                />
+                              </View>
+                              <Text class="text-xs text-muted-foreground">
+                                点击候选 Token 替换该位置并保存消息。
+                              </Text>
+                              <Each
+                                of={
+                                  row().message.extra?.token_probabilities ?? []
+                                }
+                                key="index"
+                              >
+                                {(entry, tokenIndex) => (
+                                  <View
+                                    testID={`token-row-${tokenIndex()}`}
+                                    class="gap-1 rounded-xl border border-border bg-background p-2"
+                                  >
+                                    <View class="flex-row items-center justify-between gap-2">
+                                      <Text class="text-xs font-medium text-card-foreground">
+                                        {JSON.stringify(entry().token)}
+                                      </Text>
+                                      <Text class="text-xs text-muted-foreground">
+                                        {(entry().probability * 100).toFixed(1)}%
+                                      </Text>
+                                    </View>
+                                    {(entry().top ?? []).filter(
+                                      (item) => item.token !== entry().token,
+                                    ).length > 0 ? (
+                                      <View class="flex-row flex-wrap gap-1">
+                                        <Each
+                                          of={(entry().top ?? []).filter(
+                                            (item) =>
+                                              item.token !== entry().token,
+                                          )}
+                                          key="index"
+                                        >
+                                          {(alternative) => (
+                                            <ActionButton
+                                              testID={`token-alt-${tokenIndex()}-${alternative().token}`}
+                                              label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
+                                              tone="outline"
+                                              disabled={sending()}
+                                              onPress={() =>
+                                                applyTokenAlternative(
+                                                  row().index,
+                                                  tokenIndex(),
+                                                  alternative().token,
+                                                )
+                                              }
+                                            />
+                                          )}
+                                        </Each>
+                                      </View>
+                                    ) : null}
+                                  </View>
+                                )}
+                              </Each>
+                            </View>
+                          ) : null}
                         </View>
                       )}
                     </Each>
@@ -3548,6 +3628,44 @@ export function ChatPage() {
                       pointerEvents: "box-none",
                     }}
                   >
+                  {imageDialogOpen() && currentChat() ? (
+                    <View
+                      testID="image-gen-dialog"
+                      class="gap-2 rounded-2xl border border-border bg-card p-3"
+                    >
+                      <Text class="text-sm font-semibold text-card-foreground">
+                        {t("chat.imageDialogTitle")}
+                      </Text>
+                      <Field
+                        label={t("chat.imagePrompt")}
+                        testID="image-prompt-input"
+                        value={imagePrompt()}
+                        multiline
+                        minHeight={72}
+                        onChange={(value) => imagePrompt.set(value)}
+                      />
+                      <View class="flex-row flex-wrap items-center justify-end gap-2">
+                        <ActionButton
+                          testID="image-generate-cancel"
+                          label="取消"
+                          tone="outline"
+                          disabled={imageBusy()}
+                          onPress={() => imageDialogOpen.set(false)}
+                        />
+                        <ActionButton
+                          testID="image-generate-confirm"
+                          label={
+                            imageBusy()
+                              ? t("chat.generatingImage")
+                              : t("chat.imageConfirm")
+                          }
+                          tone="primary"
+                          disabled={imageBusy()}
+                          onPress={() => void confirmGenerateImage()}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
                   {quickTrayOpen() && currentChat() ? (
                     <View
                       testID="composer-quick-tray"
@@ -3855,326 +3973,24 @@ export function ChatPage() {
               />
             </EmptyState>
           )}
-          <AppDialog
-            open={imageDialogOpen()}
-            testID="image-gen-dialog"
-            accessibilityLabel={t("chat.imageDialogTitle")}
-            size="md"
-            panelClass="gap-3"
-            onCancel={() => {
-              if (!imageBusy()) imageDialogOpen.set(false);
-            }}
-          >
-            <Text class="text-sm font-semibold text-card-foreground">
-              {t("chat.imageDialogTitle")}
-            </Text>
-            <Field
-              label={t("chat.imagePrompt")}
-              testID="image-prompt-input"
-              value={imagePrompt()}
-              multiline
-              minHeight={96}
-              onChange={(value) => imagePrompt.set(value)}
-            />
-            <View class="flex-row flex-wrap items-center justify-end gap-2">
-              <ActionButton
-                testID="image-generate-cancel"
-                label="取消"
-                tone="outline"
-                disabled={imageBusy()}
-                onPress={() => imageDialogOpen.set(false)}
-              />
-              <ActionButton
-                testID="image-generate-confirm"
-                label={
-                  imageBusy()
-                    ? t("chat.generatingImage")
-                    : t("chat.imageConfirm")
-                }
-                tone="primary"
-                disabled={imageBusy()}
-                onPress={() => void confirmGenerateImage()}
-              />
-            </View>
-          </AppDialog>
         </View>
   );
 
-  return (
-    <View
-      class="flex-1 bg-background"
-      style={{ flexDirection: isCompact() ? "column" : "row" }}
-    >
-      <ListDetailLayout
-        testID="chat"
-        sidebarTitle={t("shell.chat")}
-        stack={chatStack}
-        compactRoot="list"
-        desktopRoot="chat"
-        sidebarHidden={() => sidebarCollapsed()}
-        onSidebarVisibilityChange={(visible) =>
-          sidebarCollapsed.set(!visible)
-        }
-        list={sidebarView}
-        isListRoute={(route) => route === "list"}
-        detail={(route) =>
-          route === "context" && isCompact() ? (
-            <ConversationContext
-              compactMode
-              onClose={closeConversationContext}
-            />
-          ) : (
-            chatView
-          )
-        }
-        sidebarPage={(content) => (
-          <NavPage
-            testID="chat-sidebar-page"
-            title={t("shell.chat")}
-            headerVisible={usesSystemHeader()}
-          >
-            {content}
-          </NavPage>
-        )}
-        detailPage={(_route, content) => (
-          <NavPage
-            testID="chat-detail-page"
-            title={selected()?.name ?? "聊天"}
-            headerRight={chatHeaderRight()}
-            
-            headerVisible={usesSystemHeader()}
-          >
-            {content}
-          </NavPage>
-        )}
-        compactPage={(route, content) =>
-          route === "list" ? (
-            <NavPage
-              testID="chat-list-page"
-              title={t("shell.chat")}
-              header={
-                <DesktopNavHeader
-                  title={t("shell.chat")}
-                  actions={chatListHeaderRight()}
-                />
-              }
-              
-                headerRight={chatListHeaderRight()}
-              ios={
-                usesNativeIOSHeader()
-                  ? { headerRightItems: headerItems(chatListActions()) }
-                  : undefined
-              }
-            >
-              {content}
-            </NavPage>
-          ) : route === "context" ? (
-            <NavPage
-              testID="context-page"
-              title={t("chat.context")}
-              header={
-                <DesktopNavHeader
-                  title={t("chat.context")}
-                  onBack={closeConversationContext}
-                  backTestID="context-back"
-                />
-              }
-              
-              hidesBottomBarWhenPushed
-            >
-              {content}
-            </NavPage>
-          ) : (
-            <NavPage
-              testID="chat-page"
-              title={selected()?.name ?? "聊天"}
-              header={
-                <DesktopNavHeader
-                  title={selected()?.name ?? "聊天"}
-                  onBack={() => chatStack.pop()}
-                  backTestID="chat-back"
-                  actions={chatHeaderRight()}
-                />
-              }
-              
-              headerRight={chatHeaderRight()}
-              ios={
-                usesNativeIOSHeader()
-                  ? { headerRightItems: headerItems(chatHeaderActions()) }
-                  : undefined
-              }
-              hidesBottomBarWhenPushed
-            >
-              {content}
-            </NavPage>
-          )
-        }
-        inline={({ list }) => (
-          <>
-            {list}
-            {chatView}
-          </>
-        )}
-      />
-
-      {newChatPickerOpen() ? (
-        <AppDialog
-          open={newChatPickerOpen()}
-          testID="new-chat-character-dialog"
-          accessibilityLabel="选择角色开始新聊天"
-          size="sm"
-          panelTestID="new-chat-character-panel"
-          panelClass="gap-3"
-          onCancel={() => newChatPickerOpen.set(false)}
-        >
-          <Text class="text-base font-semibold text-card-foreground">
-            选择角色开始新聊天
-          </Text>
-          <List
-            testID="new-chat-character-list"
-            each={chatTargets()}
-            keyExtractor={(character) => character.avatar}
-            estimatedItemSize={56}
-            style={{
-              height: Math.min(320, Math.max(72, chatTargets().length * 64)),
-            }}
-            contentClass="gap-1"
-            empty={
-              <Text class="px-2 py-3 text-xs text-muted-foreground">
-                还没有角色
-              </Text>
-            }
-          >
-            {(character) => (
-              <View
-                testID={`new-chat-character-${character().name}`}
-                role="button"
-                accessibilityLabel={`用 ${character().name} 开始新聊天`}
-                onPress={() => beginNewChatWith(character())}
-                class="flex-row items-center gap-3 rounded-xl px-2 py-2.5 active:opacity-80"
-              >
-                <CharacterAvatar character={character()} size={36} />
-                <View class="flex-1 gap-0.5">
-                  <Text
-                    class="text-sm font-medium text-card-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {character().name}
-                  </Text>
-                  {character().creator ? (
-                    <Text
-                      class="text-xs text-muted-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {character().creator}
-                    </Text>
-                  ) : null}
-                </View>
-                <Text class="text-xs text-muted-foreground">›</Text>
-              </View>
-            )}
-          </List>
-          <View class="flex-row justify-end">
-            <ActionButton
-              testID="cancel-new-chat-character"
-              label="取消"
-              tone="outline"
-              onPress={() => newChatPickerOpen.set(false)}
-            />
-          </View>
-        </AppDialog>
-      ) : null}
-
-      {tokenDialogIndex() >= 0 && currentChat() ? (
-        <AppDialog
-          open={tokenDialogIndex() >= 0}
-          testID="token-probabilities-dialog"
-          accessibilityLabel="Token 概率与局部候选"
-          size="md"
-          panelClass="gap-3"
-          onCancel={() => tokenDialogIndex.set(-1)}
-        >
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="text-base font-semibold text-card-foreground">
-              Token 概率与局部候选
-            </Text>
-            <ActionButton
-              testID="close-token-probabilities"
-              label="关闭"
-              tone="ghost"
-              onPress={() => tokenDialogIndex.set(-1)}
-            />
-          </View>
-          <Text class="text-xs text-muted-foreground">
-            点击候选 Token 将该位置替换为候选文本并保存消息（局部候选重采样）。
-          </Text>
-          <DialogScroll>
-            <View class="gap-2">
-              <Each
-                of={
-                  currentChat()?.messages[tokenDialogIndex()]?.extra
-                    ?.token_probabilities ?? []
-                }
-                key="index"
-              >
-                {(entry, tokenIndex) => (
-                  <View
-                    testID={`token-row-${tokenIndex()}`}
-                    class="gap-1 rounded-xl border border-border bg-background p-2"
-                  >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-xs font-medium text-card-foreground">
-                        {JSON.stringify(entry().token)}
-                      </Text>
-                      <Text class="text-xs text-muted-foreground">
-                        {(entry().probability * 100).toFixed(1)}%
-                      </Text>
-                    </View>
-                    {(entry().top ?? []).filter(
-                      (item) => item.token !== entry().token,
-                    ).length > 0 ? (
-                      <View class="flex-row flex-wrap gap-1">
-                        <Each
-                          of={(entry().top ?? []).filter(
-                            (item) => item.token !== entry().token,
-                          )}
-                          key="index"
-                        >
-                          {(alternative) => (
-                            <ActionButton
-                              testID={`token-alt-${tokenIndex()}-${alternative().token}`}
-                              label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
-                              tone="outline"
-                              disabled={sending()}
-                              onPress={() =>
-                                applyTokenAlternative(
-                                  tokenDialogIndex(),
-                                  tokenIndex(),
-                                  alternative().token,
-                                )
-                              }
-                            />
-                          )}
-                        </Each>
-                      </View>
-                    ) : null}
-                  </View>
-                )}
-              </Each>
-            </View>
-          </DialogScroll>
-        </AppDialog>
-      ) : null}
-
-      {checkpointsOpen() && currentChat() ? (
-        <AppDialog
-          open={checkpointsOpen()}
-          testID="checkpoints-dialog"
-          accessibilityLabel="聊天检查点"
-          size="sm"
-          panelTestID="checkpoints-panel"
-          panelClass="gap-4"
-          onCancel={closeCheckpointsDialog}
+  const checkpointsView = (
+    <View testID="checkpoints-dialog" class="flex-1 bg-background">
+      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+        <View
+          testID="checkpoints-panel"
+          class="gap-4"
+          style={{
+            alignSelf: "center",
+            width: "100%",
+            maxWidth: 720,
+            paddingLeft: 16,
+            paddingRight: 16,
+            paddingTop: 16,
+            paddingBottom: 24,
+          }}
         >
           <View class="flex-row items-start justify-between gap-2">
             <View class="flex-1 gap-0.5">
@@ -4215,7 +4031,7 @@ export function ChatPage() {
               />
             </View>
           </View>
-          <Scroll class="max-h-72">
+          <View class="gap-2">
             <View class="gap-2">
               {checkpoints().length === 0 ? (
                 <Text class="py-3 text-center text-xs text-muted-foreground">
@@ -4287,77 +4103,113 @@ export function ChatPage() {
                 )}
               </Each>
             </View>
-          </Scroll>
-        </AppDialog>
-      ) : null}
-
-      {chatManagerOpen() && currentChat() ? (
-        <AppDialog
-          open={chatManagerOpen()}
-          testID="chat-manager-dialog"
-          accessibilityLabel={renamingChat() ? "重命名聊天" : "删除聊天"}
-          size="sm"
-          panelTestID="chat-manager-panel"
-          panelClass="gap-4"
-          onCancel={closeChatManager}
-        >
-          <View class="flex-row items-start justify-between gap-2">
-            <View class="flex-1 gap-0.5">
-              <Text class="text-base font-semibold text-card-foreground">
-                {renamingChat() ? "重命名聊天" : "删除聊天"}
-              </Text>
-              <Text
-                class="text-xs text-muted-foreground"
-                style={{ numberOfLines: 1 }}
-              >
-                {chatDisplayName(currentChat()!.file_name)}
-              </Text>
-            </View>
-            <ActionButton
-              testID="close-chat-manager"
-              label="关闭"
-              tone="ghost"
-              onPress={closeChatManager}
-            />
           </View>
+        </View>
+      </Scroll>
+    </View>
+  );
 
-          {renamingChat() ? (
-            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
-              <Input
-                testID="rename-chat-input"
-                accessibilityLabel="聊天名称"
-                value={renameDraft()}
-                placeholder="聊天名称"
-                autoFocus={!isCompact()}
-                selectTextOnFocus
-                onChange={(event: { value: string }) =>
-                  renameDraft.set(event.value)
-                }
-                class="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-              />
-              <View class="flex-row justify-end gap-2">
-                <ActionButton
-                  testID="save-rename-chat"
-                  label="保存"
-                  tone="primary"
-                  disabled={sending()}
-                  onPress={() => void saveRename()}
-                />
-                <ActionButton
-                  testID="cancel-rename-chat"
-                  label="取消"
-                  tone="outline"
-                  onPress={closeChatManager}
-                />
-              </View>
-            </View>
-          ) : null}
-        </AppDialog>
-      ) : null}
-
-
-
-
+  return (
+    <View
+      class="flex-1 bg-background"
+      style={{ flexDirection: isCompact() ? "column" : "row" }}
+    >
+      <ListDetailLayout
+        testID="chat"
+        sidebarTitle={t("shell.chat")}
+        stack={chatStack}
+        compactRoot="list"
+        desktopRoot="chat"
+        sidebarHidden={() => sidebarCollapsed()}
+        onSidebarVisibilityChange={(visible) =>
+          sidebarCollapsed.set(!visible)
+        }
+        list={sidebarView}
+        isListRoute={(route) => route === "list"}
+        detail={(route) =>
+          route === "checkpoints" && currentChat() ? (
+            checkpointsView
+          ) : route === "context" && isCompact() ? (
+            <ConversationContext
+              compactMode
+              onClose={closeConversationContext}
+            />
+          ) : (
+            chatView
+          )
+        }
+        sidebarPage={(content) => (
+          <NavPage
+            testID="chat-sidebar-page"
+            title={t("shell.chat")}
+            headerVisible={usesSystemHeader()}
+          >
+            {content}
+          </NavPage>
+        )}
+        detailPage={(route, content) => (
+          <NavPage
+            testID="chat-detail-page"
+            title={
+              route === "checkpoints"
+                ? "聊天检查点"
+                : selected()?.name ?? "聊天"
+            }
+            headerRight={route === "checkpoints" ? undefined : chatHeaderRight()}
+            headerVisible={usesSystemHeader()}
+          >
+            {content}
+          </NavPage>
+        )}
+        compactPage={(route, content) =>
+          route === "list" ? (
+            <PageFrame
+              testID="chat-list-page"
+              title={t("shell.chat")}
+              actions={chatListActions}
+            >
+              {content}
+            </PageFrame>
+          ) : route === "context" ? (
+            <PageFrame
+              testID="context-page"
+              title={t("chat.context")}
+              onBack={closeConversationContext}
+              backTestID="context-back"
+              hidesBottomBarWhenPushed
+            >
+              {content}
+            </PageFrame>
+          ) : route === "checkpoints" ? (
+            <PageFrame
+              testID="checkpoints-page"
+              title="聊天检查点"
+              onBack={closeCheckpointsDialog}
+              backTestID="close-checkpoints"
+              hidesBottomBarWhenPushed
+            >
+              {content}
+            </PageFrame>
+          ) : (
+            <PageFrame
+              testID="chat-page"
+              title={selected()?.name ?? "聊天"}
+              onBack={() => chatStack.pop()}
+              backTestID="chat-back"
+              actions={chatHeaderActions}
+              hidesBottomBarWhenPushed
+            >
+              {content}
+            </PageFrame>
+          )
+        }
+        inline={({ list }) => (
+          <>
+            {list}
+            {chatView}
+          </>
+        )}
+      />
     </View>
   );
 }

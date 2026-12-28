@@ -18,12 +18,13 @@ import { ChatPage } from "./src/pages/ChatPage";
 import { LibraryPage } from "./src/pages/LibraryPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { SearchPage } from "./src/pages/SearchPage";
-import { ActionButton, AppDialog, ToastHost } from "./src/components/ui";
+import { ActionButton, ToastHost } from "./src/components/ui";
 import { isCompact, keyboardHeight } from "./src/adaptation";
-import { FilePickerDialog } from "./src/components/FilePickerDialog";
+import { FilePickerPage } from "./src/components/FilePickerPage";
 import { applyAccentTheme, preferences } from "./src/preferences";
 import { resolveHotkeys } from "./src/hotkeys";
 import { playFeedbackSound } from "./src/sound";
+import { importPrompt } from "./src/filePicker";
 import { loadQuickReplySets } from "./src/quickReplies";
 import { t } from "./src/i18n";
 import { settingsTitle } from "./src/pages/settingsFrame";
@@ -212,8 +213,7 @@ function App() {
             </View>
           </View>
       </View>
-
-      <FilePickerDialog />
+      {importPrompt() !== null ? <FilePickerPage /> : null}
       <ToastHost />
     </View>
   );

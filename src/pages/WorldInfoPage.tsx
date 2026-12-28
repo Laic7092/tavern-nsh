@@ -1,5 +1,5 @@
 import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input, MenuItem, NavPage } from "nsh/base";
+import { createNavStack, Input, MenuItem } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
@@ -32,8 +32,8 @@ import type {
   WorldEntryPatch,
   WorldInfoSettings,
 } from "../types";
-import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, DialogScroll, FormRow } from "../components/ui";
-import { initialListDetailRoutes, isCompact, showListDetailRoute, usesNativeIOSHeader } from "../adaptation";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, FormRow } from "../components/ui";
+import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
 import { PageFrame } from "../components/PageFrame";
@@ -551,14 +551,6 @@ function EntryEditor(props: {
           label="取消"
           onPress={props.onCancel}
         />
-        {usesNativeIOSHeader() ? null : (
-          <ActionButton
-            testID="save-world-entry"
-            label={props.saving ? "保存中…" : "保存条目"}
-            tone="primary"
-            onPress={props.onSave}
-          />
-        )}
       </View>
     </View>
   );
@@ -928,7 +920,22 @@ export function WorldInfoPage() {
     </>
   );
 
-  const detailView = (
+  const detailView = editingId() !== "" ? (
+    <View testID="world-entry-dialog" class="flex-1 bg-background">
+      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+        <View class="p-4">
+          <EntryEditor
+            isNew={editingId() === "__new__"}
+            draft={entryDraft()}
+            saving={savingEntry()}
+            onChange={patchEntryDraft}
+            onSave={() => void saveEntry()}
+            onCancel={() => editingId.set("")}
+          />
+        </View>
+      </Scroll>
+    </View>
+  ) : (
     <View class="flex-1 bg-background">
             {selectedBook() ? (
               <View class="flex-1 flex-col">
@@ -1337,27 +1344,6 @@ export function WorldInfoPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
-      {editingId() !== "" ? (
-        <AppDialog
-          open={editingId() !== ""}
-          testID="world-entry-dialog"
-          accessibilityLabel={editingId() === "__new__" ? "新增世界书条目" : "编辑世界书条目"}
-          size="lg"
-          panelClass="gap-2"
-          onCancel={() => editingId.set("")}
-        >
-          <DialogScroll>
-            <EntryEditor
-              isNew={editingId() === "__new__"}
-              draft={entryDraft()}
-              saving={savingEntry()}
-              onChange={patchEntryDraft}
-              onSave={() => void saveEntry()}
-              onCancel={() => editingId.set("")}
-            />
-          </DialogScroll>
-        </AppDialog>
-      ) : null}
       <ListDetailLayout<Route>
         testID="world"
         sidebarTitle="世界书"
@@ -1371,13 +1357,17 @@ export function WorldInfoPage() {
           route.kind === "detail" ? detailView : <View />
         }
         detailPage={(route, content) => (
-          <NavPage
+          <PageFrame
             testID={`world-detail-${route.kind}`}
             title={routeTitle(route)}
-            
+            primaryAction={() =>
+              route.kind === "detail" && editingId()
+                ? worldEntrySaveAction()
+                : undefined
+            }
           >
             {content}
-          </NavPage>
+          </PageFrame>
         )}
         compactPage={(route, content, isList) => (
           <PageFrame

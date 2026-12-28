@@ -29,6 +29,42 @@ export const ICONS = {
     symbol: "person.text.rectangle",
     path: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16c.6-1.7 1.7-2.5 3-2.5s2.4.8 3 2.5M14 9h3M14 12h3M14 15h2"/>',
   },
+  add: {
+    symbol: "plus",
+    path: '<path d="M12 5v14M5 12h14"/>',
+  },
+  import: {
+    symbol: "square.and.arrow.down",
+    path: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/>',
+  },
+  export: {
+    symbol: "square.and.arrow.up",
+    path: '<path d="M12 16V5M7.5 9.5L12 5l4.5 4.5"/><path d="M5 19h14"/>',
+  },
+  save: {
+    symbol: "checkmark",
+    path: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  },
+  delete: {
+    symbol: "trash",
+    path: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
+  },
+  edit: {
+    symbol: "pencil",
+    path: '<path d="M5 19l3.5-1 10-10-2.5-2.5-10 10z"/>',
+  },
+  duplicate: {
+    symbol: "doc.on.doc",
+    path: '<path d="M9 5h7l4 4v10H9z"/><path d="M5 9v10h9"/>',
+  },
+  reload: {
+    symbol: "arrow.clockwise",
+    path: '<path d="M19 12a7 7 0 1 1-2-4.9"/><path d="M19 5v4h-4"/>',
+  },
+  builtin: {
+    symbol: "wand.and.stars",
+    path: '<path d="M5 19L16 8M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
+  },
   search: {
     symbol: "magnifyingglass",
     path: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',

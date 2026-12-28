@@ -15,17 +15,13 @@ import {
   RadioGroup,
   Select,
   Switch,
-  Tab,
-  Tabs,
 } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
 import {
-  DIALOG_WIDTHS,
   isCompact,
   pageSpacing,
   usesNativeMenu,
   usesNativeSheet,
-  type DialogSize,
 } from "../adaptation";
 
 
@@ -47,72 +43,6 @@ export async function confirmDelete(options: {
   return result.action === "delete";
 }
 
-/** Shared modal surface: pageSheet on real iOS, centered dialog elsewhere. */
-export function AppDialog(props: {
-  open: boolean;
-  testID: string;
-  accessibilityLabel: string;
-  onCancel: () => void;
-  /** Width token; compact hosts and native sheets fill the available width. */
-  size: DialogSize;
-  panelTestID?: string;
-  panelClass?: string;
-  children?: JSX.Element;
-}) {
-  const sheet = usesNativeSheet();
-  const compact = () => isCompact();
-  const defaultClass = "gap-4 rounded-2xl border border-border bg-card p-4";
-  return (
-    <Dialog
-      open={props.open}
-      animation="fade"
-      presentation={sheet ? "pageSheet" : undefined}
-      grabber={sheet}
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      onCancel={props.onCancel}
-      onOpenChange={(event) => {
-        if (!event.open) props.onCancel();
-      }}
-      class={sheet ? "bg-card" : `w-full ${defaultClass}`}
-      style={
-        sheet
-          ? { width: "100%", flex: 1 }
-          : {
-              width: compact() ? "100%" : DIALOG_WIDTHS[props.size],
-              maxWidth: compact() ? undefined : "94%",
-              maxHeight: "82%",
-              alignSelf: "center",
-              marginTop: compact() ? 24 : 48,
-            }
-      }
-      backdropClass="bg-black/30"
-    >
-      <SheetPanel
-        testID={props.panelTestID}
-        class={props.panelClass ?? "gap-4"}
-        fill={sheet}
-      >
-        {props.children}
-      </SheetPanel>
-    </Dialog>
-  );
-}
-
-/** Scrollable dialog body: fills compact dialogs, capped on larger screens. */
-export function DialogScroll(props: { children?: JSX.Element }) {
-  return (
-    <Scroll
-      class={isCompact() ? "flex-1" : ""}
-      style={isCompact() ? undefined : { maxHeight: 600 }}
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
-    >
-      {props.children}
-    </Scroll>
-  );
-}
-
 /** Two fields side by side on larger screens, stacked on compact. */
 export function FormRow(props: {
   testID?: string;
@@ -132,73 +62,6 @@ export function FormRow(props: {
     >
       {props.children}
     </View>
-  );
-}
-
-/** Framework Tabs/Tab for horizontal category and filter navigation. */
-export function SectionTabs<T extends string | number>(props: {
-  items: { value: T; label: string; testID?: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  testID?: string;
-  accessibilityLabel?: string;
-}) {
-  const list = (
-    <Tabs
-      orientation="horizontal"
-      accessibilityLabel={props.accessibilityLabel}
-      class="flex-row items-center gap-1.5"
-    >
-      <Each of={props.items} key={(item) => String(item.value)}>
-        {(item) => {
-          const active = () => Object.is(props.value, item().value);
-          return (
-            <Tab
-              testID={item().testID}
-              selected={active()}
-              accessibilityLabel={item().label}
-              onPress={() => props.onChange(item().value)}
-              class={`group h-9 px-3.5 flex-row items-center justify-center rounded-full active:opacity-80 ${
-                active() ? "bg-primary" : "bg-muted"
-              }`}
-            >
-              <Text
-                class="text-xs font-medium"
-                style={{
-                  color: active()
-                    ? token("primary-foreground")
-                    : token("muted-foreground"),
-                }}
-              >
-                {item().label}
-              </Text>
-            </Tab>
-          );
-        }}
-      </Each>
-    </Tabs>
-  );
-  return (
-    <>
-      {isCompact() ? (
-        <Scroll
-          testID={props.testID}
-          horizontal
-          scrollbar={false}
-          bounces={false}
-          scrollsToTop={false}
-          keyboardShouldPersistTaps="handled"
-          contentInset={{ left: 2, right: 2 }}
-          class="w-full shrink-0"
-        >
-          <View class="pr-1">{list}</View>
-        </Scroll>
-      ) : (
-        <View testID={props.testID} class="w-full">
-          {list}
-        </View>
-      )}
-    </>
   );
 }
 
@@ -278,45 +141,6 @@ export function SwitchControl(props: {
         {props.label}
       </Text>
     </Switch>
-  );
-}
-
-/** A dialog body that keeps the sheet's safe area on iOS. */
-export function SheetPanel(props: {
-  testID?: string;
-  class?: string;
-  fill?: boolean;
-  children?: JSX.Element;
-}) {
-  const insets = safeAreaInsets();
-  function padded() {
-    return isCompact() || usesNativeSheet();
-  }
-  function grow() {
-    return props.fill === true || (padded() && props.fill !== false);
-  }
-  return (
-    <View
-      testID={props.testID}
-      class={props.class}
-      style={
-        padded() || grow()
-          ? {
-              flex: grow() ? 1 : undefined,
-              ...(padded()
-                ? {
-                    paddingTop: Math.max(insets().top, 12),
-                    paddingBottom: Math.max(insets().bottom, 12),
-                    paddingLeft: Math.max(insets().left, 16),
-                    paddingRight: Math.max(insets().right, 16),
-                  }
-                : {}),
-            }
-          : undefined
-      }
-    >
-      {props.children}
-    </View>
   );
 }
 
@@ -758,41 +582,6 @@ export function CollapsibleCard(props: {
 }
 
 
-/** Desktop/web page header for NavPage.header (native platforms use the system header). */
-export function DesktopNavHeader(props: {
-  title: string;
-  onBack?: () => void;
-  backTestID?: string;
-  backLabel?: string;
-  leading?: JSX.Element;
-  actions?: JSX.Element;
-  testID?: string;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      class="flex-row items-center gap-3 border-b border-border bg-card px-4 py-3"
-    >
-      {props.onBack ? (
-        <ActionButton
-          testID={props.backTestID}
-          label={props.backLabel ?? "← 返回"}
-          tone="ghost"
-          onPress={props.onBack}
-        />
-      ) : null}
-      {props.leading ?? null}
-      <Text
-        class="flex-1 text-base font-semibold text-card-foreground"
-        style={{ numberOfLines: 1 }}
-      >
-        {props.title}
-      </Text>
-      {props.actions ?? null}
-    </View>
-  );
-}
-
 export function PageScaffold(props: {
   testID?: string;
   maxWidth?: number;
@@ -842,20 +631,6 @@ export function PageScaffold(props: {
   );
 }
 
-export function SaveBar(props: { children?: JSX.Element }) {
-  return (
-    <View
-      class={
-        isCompact()
-          ? "flex-col items-stretch gap-2"
-          : "flex-row flex-wrap items-center justify-between gap-3"
-      }
-    >
-      {props.children}
-    </View>
-  );
-}
-
 const BADGE_TONES: Record<string, string> = {
   muted: "bg-muted text-muted-foreground",
   primary: "bg-primary text-primary-foreground",
@@ -878,48 +653,6 @@ export function Badge(props: {
     >
       {props.children}
     </View>
-  );
-}
-
-export function TagList(props: { tags: string[] }) {
-  return (
-    <View class="flex-row flex-wrap gap-1.5">
-      <Each of={props.tags} key="index">
-        {(tag) => (
-          <View class="rounded-full border border-border bg-background px-2.5 py-1">
-            <Text class="text-xs text-muted-foreground">{tag()}</Text>
-          </View>
-        )}
-      </Each>
-    </View>
-  );
-}
-
-export function NoticeBar(props: {
-  message: string;
-  tone?: "info" | "error";
-  testID?: string;
-}) {
-  const error = props.tone === "error";
-  return (
-    <If when={props.message}>
-      {(message) => (
-        <View
-          testID={props.testID}
-          class={`rounded-xl border px-3.5 py-2.5 ${
-            error ? "border-destructive bg-card" : "border-border bg-secondary"
-          }`}
-        >
-          <Text
-            class={`text-xs ${
-              error ? "text-destructive" : "text-secondary-foreground"
-            }`}
-          >
-            {message()}
-          </Text>
-        </View>
-      )}
-    </If>
   );
 }
 

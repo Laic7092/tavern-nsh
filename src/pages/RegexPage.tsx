@@ -1,5 +1,5 @@
 import { computed, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, NavPage } from "nsh/base";
+import { createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { showLibraryHome } from "../store";
 import {
@@ -19,7 +19,7 @@ import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, Swi
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
-import { PageActionButton, PageFrame } from "../components/PageFrame";
+import { PageFrame } from "../components/PageFrame";
 
 function targetLabel(target: RegexTarget): string {
   if (target === "user") return "用户输入";
@@ -265,12 +265,6 @@ export function RegexPage() {
                 onPress={() => void removeSelected()}
               />
             ) : null}
-            <PageActionButton
-              action={regexSaveAction}
-              tone="primary"
-              size="md"
-              hideOnNativeHeader
-            />
           </View>
         </View>
 
@@ -392,14 +386,14 @@ export function RegexPage() {
         detail={(route) =>
           route.kind === "editor" ? editorView : <View />
         }
-        detailPage={(route, content) => (
-          <NavPage
+        detailPage={(_route, content) => (
+          <PageFrame
             testID="regex-editor-page"
             title={selectedId() ? "编辑正则脚本" : "新建正则脚本"}
-            
+            primaryAction={regexSaveAction}
           >
             {content}
-          </NavPage>
+          </PageFrame>
         )}
         compactPage={(route, content, isList) => (
           <PageFrame

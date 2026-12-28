@@ -1,6 +1,6 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import { Avatar, Button, createNavStack, Input, MenuItem, NavPage, TextView } from "nsh/base";
+import { Avatar, Button, createNavStack, Input, MenuItem, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import {
   characterDeepLink,
@@ -32,8 +32,8 @@ import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, DesktopNavHeader, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, TagList, FormRow, PageScaffold, SaveBar } from "../components/ui";
-import { PageActionButton, PageFrame } from "../components/PageFrame";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
+import { PageFrame } from "../components/PageFrame";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { avatarShapeClass } from "../preferences";
@@ -158,7 +158,15 @@ function Detail(props: {
           </View>
 
           {props.character.tags.length > 0 ? (
-            <TagList tags={props.character.tags} />
+            <View class="flex-row flex-wrap gap-1.5">
+              <Each of={props.character.tags} key="index">
+                {(tag) => (
+                  <View class="rounded-full border border-border bg-background px-2.5 py-1">
+                    <Text class="text-xs text-muted-foreground">{tag()}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
           ) : null}
 
           {props.character.source && props.character.source.length > 0 ? (
@@ -1003,25 +1011,15 @@ export function CharactersPage() {
       testID="character-edit-form"
       maxWidth={860}
       footer={
-        <SaveBar>
-          <View class="flex-1" />
-          <View class="flex-row flex-wrap items-center gap-2">
-            <ActionButton
-              testID="cancel-edit-character"
-              label="取消"
-              tone="outline"
-              onPress={cancelEdit}
-              class={isCompact() ? "flex-1" : ""}
-            />
-            <PageActionButton
-              action={characterEditSaveAction}
-              tone="primary"
-              size="md"
-              hideOnNativeHeader
-              class={isCompact() ? "flex-1" : ""}
-            />
-          </View>
-        </SaveBar>
+        <View class="flex-row items-center gap-2">
+          <ActionButton
+            testID="cancel-edit-character"
+            label="取消"
+            tone="outline"
+            onPress={cancelEdit}
+            class={isCompact() ? "flex-1" : ""}
+          />
+        </View>
       }
     >
       <SectionCard title="基础资料">
@@ -1506,32 +1504,6 @@ export function CharactersPage() {
     return characterDetail()?.name ?? "角色";
   }
 
-  function desktopHeader(route: Route) {
-    if (route.kind === "list") return undefined;
-    return (
-      <DesktopNavHeader
-        title={routeTitle(route)}
-        onBack={
-          route.kind === "book"
-            ? () => {
-                closeCharacterBook();
-                showRoute({ kind: "detail" });
-              }
-            : route.kind === "edit"
-              ? cancelEdit
-              : undefined
-        }
-        backTestID={
-          route.kind === "book"
-            ? "book-back"
-            : route.kind === "edit"
-              ? "edit-character-back"
-              : undefined
-        }
-      />
-    );
-  }
-
   return (
     <View class="flex-1 flex-col bg-background">
       <ListDetailLayout<Route>
@@ -1547,17 +1519,39 @@ export function CharactersPage() {
           route.kind === "list" ? <View /> : renderContent(route)
         }
         detailPage={(route, content) => (
-          <NavPage
+          <PageFrame
             testID={`characters-detail-${route.kind}`}
             title={routeTitle(route)}
-            header={desktopHeader(route)}
-            
+            onBack={
+              route.kind === "book"
+                ? () => {
+                    closeCharacterBook();
+                    showRoute({ kind: "detail" });
+                  }
+                : route.kind === "edit"
+                  ? cancelEdit
+                  : undefined
+            }
+            backTestID={
+              route.kind === "book"
+                ? "book-back"
+                : route.kind === "edit"
+                  ? "edit-character-back"
+                  : undefined
+            }
+            primaryAction={
+              route.kind === "edit"
+                ? characterEditSaveAction
+                : route.kind === "book"
+                  ? characterBookSaveAction
+                  : undefined
+            }
             onDismiss={() => {
               if (route.kind === "book") closeCharacterBook();
             }}
           >
             {content}
-          </NavPage>
+          </PageFrame>
         )}
         compactPage={(route, content, isList) => (
           <PageFrame

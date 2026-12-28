@@ -1,5 +1,5 @@
 import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { Button, createNavStack, Input, NavPage } from "nsh/base";
+import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { showLibraryHome } from "../store";
 import {
@@ -414,14 +414,13 @@ export function QuickRepliesPage() {
         detail={(route) =>
           route.kind === "editor" ? editorView : <View />
         }
-        detailPage={(route, content) => (
-          <NavPage
+        detailPage={(_route, content) => (
+          <PageFrame
             testID="quick-replies-editor-page"
             title="编辑快捷回复"
-            
           >
             {content}
-          </NavPage>
+          </PageFrame>
         )}
         compactPage={(route, content, isList) => (
           <PageFrame

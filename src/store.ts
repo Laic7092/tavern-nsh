@@ -56,7 +56,7 @@ export type LibrarySection =
   | "quickreplies"
   | "regex";
 export type SettingsSection = "home" | "model" | "data" | "appearance" | "media" | "extensions";
-export type ChatRoute = "list" | "chat" | "context";
+export type ChatRoute = "list" | "chat" | "context" | "checkpoints";
 export type LibraryRoute = "home" | LibrarySection;
 
 export const page = signal<Page>("chat");
@@ -74,7 +74,7 @@ export const chatStack = createNavStack<ChatRoute>(
 export const chatPaneOpen = computed(() => {
   const routes = chatStack.routes();
   const top = routes[routes.length - 1];
-  return top === "chat" || top === "context";
+  return top === "chat" || top === "context" || top === "checkpoints";
 });
 /** Show the conversation on compact hosts; desktop always shows it beside the list. */
 export function openChatPane() {

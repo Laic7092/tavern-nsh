@@ -30,13 +30,12 @@ import type {
   ProviderSettingsCatalog,
 } from "../types";
 import { AppIcon, type IconName } from "../icons";
-import { ActionButton, AppDialog, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SaveBar, SectionCard, SwitchControl, FormRow } from "../components/ui";
-import { PageActionButton } from "../components/PageFrame";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
 import { SettingsFrame } from "./settingsFrame";
 import type { HeaderAction } from "../headerActions";
 import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./EcosystemPages";
 import { BackupPage } from "./BackupPage";
-import { isCompact, usesNativeIOSHeader } from "../adaptation";
+import { isCompact } from "../adaptation";
 import { dismissToastByTestID, toastSignal } from "../toast";
 
 const PROVIDER_SETTINGS = JSON.parse(
@@ -717,18 +716,6 @@ export function ModelSettingsPage() {
     <PageScaffold
       testID="settings-model-panel"
       maxWidth={860}
-      footer={
-        !usesNativeIOSHeader() ? (
-          <SaveBar>
-            <View class="flex-1" />
-            <PageActionButton
-              action={modelSaveAction}
-              tone="primary"
-              size="lg"
-            />
-          </SaveBar>
-        ) : undefined
-      }
     >
           <SectionCard title={t("settings.model.connectionProfiles")}>
             <View class="gap-2">
@@ -806,6 +793,44 @@ export function ModelSettingsPage() {
                   }}
                 />
               </View>
+              {profileDialog() ? (
+                <View
+                  testID="settings-profile-dialog"
+                  class="gap-2 rounded-xl border border-border bg-background p-3"
+                >
+                  <Text class="text-xs font-medium text-muted-foreground">
+                    {profileDialog() === "new"
+                      ? t("settings.model.profileDialogNew")
+                      : t("settings.model.profileDialogRename")}
+                  </Text>
+                  <Field
+                    label={t("settings.model.profileName")}
+                    testID="settings-profile-name-input"
+                    value={profileNameDraft()}
+                    placeholder="本地 Ollama"
+                    onChange={(value) => profileNameDraft.set(value)}
+                  />
+                  <View class="flex-row justify-end gap-2">
+                    <ActionButton
+                      testID="settings-profile-save-confirm"
+                      label={
+                        profileDialog() === "new"
+                          ? t("settings.model.create")
+                          : t("settings.model.save")
+                      }
+                      tone="primary"
+                      disabled={profileBusy()}
+                      onPress={() => void submitProfileDialog()}
+                    />
+                    <ActionButton
+                      testID="settings-profile-cancel"
+                      label={t("settings.model.cancel")}
+                      tone="outline"
+                      onPress={() => profileDialog.set("")}
+                    />
+                  </View>
+                </View>
+              ) : null}
             </View>
           </SectionCard>
 
@@ -1222,44 +1247,6 @@ export function ModelSettingsPage() {
 
           </SectionCard>
     </PageScaffold>
-    {profileDialog() ? (
-      <AppDialog
-        open={profileDialog() !== ""}
-        testID="settings-profile-dialog"
-        accessibilityLabel={
-          profileDialog() === "new" ? t("settings.model.profileDialogNew") : t("settings.model.profileDialogRename")
-        }
-        size="sm"
-        panelClass="gap-3"
-        onCancel={() => profileDialog.set("")}
-      >
-        <Text class="text-base font-semibold text-card-foreground">
-          {profileDialog() === "new" ? t("settings.model.profileDialogNew") : t("settings.model.profileDialogRename")}
-        </Text>
-        <Field
-          label={t("settings.model.profileName")}
-          testID="settings-profile-name-input"
-          value={profileNameDraft()}
-          placeholder="本地 Ollama"
-          onChange={(value) => profileNameDraft.set(value)}
-        />
-        <View class="flex-row justify-end gap-2">
-          <ActionButton
-            testID="settings-profile-save-confirm"
-            label={profileDialog() === "new" ? t("settings.model.create") : t("settings.model.save")}
-            tone="primary"
-            disabled={profileBusy()}
-            onPress={() => void submitProfileDialog()}
-          />
-          <ActionButton
-            testID="settings-profile-cancel"
-            label={t("settings.model.cancel")}
-            tone="outline"
-            onPress={() => profileDialog.set("")}
-          />
-        </View>
-      </AppDialog>
-    ) : null}
     </View>
     </SettingsFrame>
   );

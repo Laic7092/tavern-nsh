@@ -8,13 +8,11 @@ import {
   bookNotice,
   bookWorld,
   closeCharacterBook,
-  characterBookSaveAction,
   nextBookEntryId,
   type CharacterBookDraft,
   type CharacterBookEntry,
 } from "../characterBook";
-import { ActionButton, AppDialog, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, DialogScroll, FormRow, PageScaffold } from "../components/ui";
-import { PageActionButton } from "../components/PageFrame";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { toastSignal } from "../toast";
 
 const BOOK_ENTRY_DEFAULTS = JSON.parse(
@@ -306,6 +304,38 @@ export function CharacterBookEditor() {
   return (
     <View class="flex-1 flex-col bg-background">
       <PageScaffold testID="character-book-editor" maxWidth={900}>
+        {editingNew() || editingId() !== "" ? (
+          <View testID="book-entry-dialog" class="gap-4">
+            <EntryEditor
+              isNew={editingNew()}
+              comment={editComment()}
+              keys={editKeys()}
+              secondaryKeys={editSecondaryKeys()}
+              content={editContent()}
+              order={editOrder()}
+              depth={editDepth()}
+              probability={editProbability()}
+              position={editPosition()}
+              constant={editConstant()}
+              selective={editSelective()}
+              enabled={editEnabled()}
+              onComment={(value) => editComment.set(value)}
+              onKeys={(value) => editKeys.set(value)}
+              onSecondaryKeys={(value) => editSecondaryKeys.set(value)}
+              onContent={(value) => editContent.set(value)}
+              onOrder={(value) => editOrder.set(value)}
+              onDepth={(value) => editDepth.set(value)}
+              onProbability={(value) => editProbability.set(value)}
+              onPosition={(value) => editPosition.set(value)}
+              onToggleConstant={() => editConstant.set(!editConstant())}
+              onToggleSelective={() => editSelective.set(!editSelective())}
+              onToggleEnabled={() => editEnabled.set(!editEnabled())}
+              onSave={() => void saveEntry()}
+              onCancel={resetEntryEditor}
+            />
+          </View>
+        ) : (
+          <>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             {bookWorld() ? (
               <Badge tone="secondary">
@@ -321,12 +351,6 @@ export function CharacterBookEditor() {
                 tone="primary"
                 disabled={editingNew() || !bookDraft()}
                 onPress={beginCreateEntry}
-              />
-              <PageActionButton
-                action={characterBookSaveAction}
-                tone="primary"
-                size="md"
-                hideOnNativeHeader
               />
             </View>
           </View>
@@ -513,47 +537,9 @@ export function CharacterBookEditor() {
               class="py-12"
             />
           )}
+          </>
+        )}
       </PageScaffold>
-      {editingNew() || editingId() !== "" ? (
-        <AppDialog
-          open={editingNew() || editingId() !== ""}
-          testID="book-entry-dialog"
-          accessibilityLabel={editingNew() ? "新增世界书条目" : "编辑世界书条目"}
-          size="lg"
-          panelClass="gap-2"
-          onCancel={resetEntryEditor}
-        >
-          <DialogScroll>
-            <EntryEditor
-              isNew={editingNew()}
-              comment={editComment()}
-              keys={editKeys()}
-              secondaryKeys={editSecondaryKeys()}
-              content={editContent()}
-              order={editOrder()}
-              depth={editDepth()}
-              probability={editProbability()}
-              position={editPosition()}
-              constant={editConstant()}
-              selective={editSelective()}
-              enabled={editEnabled()}
-              onComment={(value) => editComment.set(value)}
-              onKeys={(value) => editKeys.set(value)}
-              onSecondaryKeys={(value) => editSecondaryKeys.set(value)}
-              onContent={(value) => editContent.set(value)}
-              onOrder={(value) => editOrder.set(value)}
-              onDepth={(value) => editDepth.set(value)}
-              onProbability={(value) => editProbability.set(value)}
-              onPosition={(value) => editPosition.set(value)}
-              onToggleConstant={() => editConstant.set(!editConstant())}
-              onToggleSelective={() => editSelective.set(!editSelective())}
-              onToggleEnabled={() => editEnabled.set(!editEnabled())}
-              onSave={() => void saveEntry()}
-              onCancel={resetEntryEditor}
-            />
-          </DialogScroll>
-        </AppDialog>
-      ) : null}
     </View>
   );
 }

@@ -29,8 +29,6 @@ import {
 import { ActionButton, ChoiceGroup, Field, FormRow, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
 import { HOTKEY_ACTIONS, resolveHotkeys } from "../hotkeys";
 import type { TagFolder } from "../types";
-import { PageActionButton } from "../components/PageFrame";
-import { usesNativeIOSHeader } from "../adaptation";
 import type { HeaderAction } from "../headerActions";
 import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
@@ -422,17 +420,6 @@ export function MediaSettingsPage() {
     <PageScaffold
       testID="media-panel"
       maxWidth={860}
-      footer={
-        usesNativeIOSHeader() ? undefined : (
-          <View class="flex-row justify-end">
-            <PageActionButton
-              action={mediaSaveAction}
-              tone="primary"
-              size="lg"
-            />
-          </View>
-        )
-      }
     >
       <SectionCard title={t("settings.media.translation")}>
         <Field

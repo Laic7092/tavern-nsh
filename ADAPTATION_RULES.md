@@ -107,16 +107,10 @@ App 只负责聊天根界面、覆盖层宿主（管理与资产 / 设置 / 搜�
 
 ### 弹窗
 
-- 统一使用 `AppDialog`，只传 `size` 档位和可选的 `panelClass` / `panelTestID`：
-  - `sm = 380`、`md = 540`、`lg = 680`
-  - `compact` 或原生 sheet 下自动占满宽度
-  - 动画固定为淡入，不再传 `animation`
-  - 垂直位置固定为紧凑 24 / 非紧凑 48，不再传 `top`
-  - 默认最大高度 82%；`variant="palette"` 用于搜索面板，自动处理高度和填充
-- `size` 必填，调用方不传宽度、高度、`maxHeight`、`top`、`fill` 等旧参数。
-- 可滚动内容使用 `DialogScroll`（compact 填满弹窗，非 compact 限制 600 高度）。
-- 对话框内输入框的自动聚焦直接写 `autoFocus={!isCompact()}`，不再单独造语义 token。
-- `SheetPanel` / `PickerSheet` 自己处理安全区。
+- 不再提供自定义弹窗外壳（`AppDialog` / `SheetPanel` / `DialogScroll` 已删除）。
+- 需要临时任务的，优先改成页面（`PageFrame` / `NavPage`）或页面内联区域；只有短小的破坏性确认使用 `AlertDialog` / `confirmDelete`。
+- 弹窗里不要再嵌套长表单、列表高度、滚动区或依赖 `usesNativeIOSHeader` 的按钮。
+- 主操作统一由 `PageFrame.primaryAction` 声明，页面内不再重复放置保存按钮。
 
 ### 选择器 / 菜单 / Toast
 
@@ -143,10 +137,10 @@ App 只负责聊天根界面、覆盖层宿主（管理与资产 / 设置 / 搜�
 - 宽度/平台判断是否只通过 `src/adaptation.ts` 的语义结果？
 - 页面是否自己拥有 `NavStack` / `PageFrame` 外框，而不是把 header 动作冒泡给祖先？
 - 列表/详情页是否用 `ListDetailLayout` + `initialListDetailRoutes` + `showListDetailRoute`，而没有自己写三分支和侧栏宽度？
-- 主操作是否只声明一次（`HeaderAction`），再由 `PageFrame` 的 `primaryAction` 和本地 `PageActionButton` 共用？
+- 主操作是否只声明一次（`HeaderAction`），并只通过 `PageFrame.primaryAction` 渲染？
 - 页面内容是否用 `PageScaffold`，双列字段是否用 `FormRow`？
-- 弹窗是否用 `AppDialog` 的 `sm / md / lg`，而不是传宽度、高度、`top` 或 `animation`？
-- 滚动内容是否用 `DialogScroll`？
+- 是否避免新增自定义弹窗外壳；短确认是否使用 `AlertDialog` / `confirmDelete`？
+- 可滚动页面内容是否使用 `PageScaffold` / 普通 `Scroll`？
 - 选择器和菜单是否用 `AppSelect` / `MoreMenu`？
 - 是否没有直接读取 `windowSize`、`platform`、`host.params`（数据启动参数除外）、`safeAreaInsets`、`keyboardFrame`？
 - 如果新增了平台或布局概念，是否先扩展 `src/adaptation.ts` 并更新本规范？

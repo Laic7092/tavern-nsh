@@ -27,7 +27,6 @@ import type {
   RegexScript,
 } from "../types";
 import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
-import { PageActionButton } from "../components/PageFrame";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { isCompact } from "../adaptation";
 import { type HeaderAction } from "../headerActions";
@@ -1006,13 +1005,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               label="填入默认结构"
               tone="outline"
               onPress={resetDefaultLayers}
-            />
-          </View>
-          <View class="flex-row flex-wrap items-center gap-2">
-            <PageActionButton
-              action={promptSaveAction}
-              tone="primary"
-              hideOnNativeHeader
             />
           </View>
         </View>
