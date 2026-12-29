@@ -180,6 +180,8 @@ export const worldBooks = signal<WorldBookItem[]>([]);
 export const groups = signal<GroupInfo[]>([]);
 export const groupError = signal("");
 export const chatBindings = signal<ChatBindingsView | null>(null);
+/** Bumped when a chat binding is saved so gallery cards reload their context info. */
+export const chatBindingsRevision = signal(0);
 export const selectedBookName = signal("");
 export const worldEntries = signal<WorldEntryItem[]>([]);
 export const worldError = signal("");
@@ -458,6 +460,50 @@ export async function createNewChat(character?: CharacterItem, firstMessage?: st
     await refreshChatList(target);
   } catch (error) {
     chatError.set(`创建聊天失败：${messageOf(error)}`);
+  }
+}
+
+export interface CustomChatOptions {
+  character: CharacterItem;
+  personaId?: string | null;
+  promptPresetId?: string | null;
+  activeWorldBooks?: string[] | null;
+  firstMessage?: string;
+}
+
+/** Assemble and open a new chat with explicit persona, preset and world book selection. */
+export async function createCustomChat(options: CustomChatOptions): Promise<boolean> {
+  try {
+    chatError.set("");
+    notice.set("");
+    streamingText.set("");
+    deletedMessage.set(null);
+    contextStats.set(null);
+    chatBindings.set(null);
+    selected.set(options.character);
+    currentChat.set(null);
+    chatSearchSeq += 1;
+    chatSearchResults.set([]);
+    const greeting = options.firstMessage?.trim();
+    await createNewChat(
+      options.character,
+      greeting && greeting !== "" ? greeting : undefined,
+    );
+    if (!currentChat()) return false;
+    await updateChatBindings({
+      persona_id: options.personaId || null,
+      prompt_preset_id: options.promptPresetId || null,
+      active_world_books:
+        options.activeWorldBooks && options.activeWorldBooks.length > 0
+          ? options.activeWorldBooks
+          : null,
+    });
+    openChatPane();
+    goToChat();
+    return true;
+  } catch (error) {
+    chatError.set(`创建聊天失败：${messageOf(error)}`);
+    return false;
   }
 }
 
@@ -2055,6 +2101,7 @@ export async function updateChatBindings(
   );
   const view = JSON.parse(raw) as ChatBindingsView;
   chatBindings.set(view);
+  chatBindingsRevision.update((value) => value + 1);
   return view;
 }
 
@@ -2093,6 +2140,7 @@ export async function importChatLore() {
     );
     const view = JSON.parse(raw) as ChatBindingsView;
     chatBindings.set(view);
+    chatBindingsRevision.update((value) => value + 1);
     const list = JSON.parse(await Tavern.listWorldBooks()) as WorldBookItem[];
     worldBooks.set(list);
   } catch (error) {

@@ -1,8 +1,8 @@
 import { List, Text, token, View } from "nsh";
 import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { ActionButton, EmptyState, MoreMenu } from "../../components/ui";
-import { CharacterAvatar } from "../../components/CharacterAvatar";
-import { CharacterGallery } from "../../components/CharacterGallery";
+import { SessionGallery } from "../../components/SessionGallery";
+import { NewChatComposer } from "../../components/NewChatComposer";
 import { AppIcon } from "../../icons";
 import { t } from "../../i18n";
 import { isCompact, usesSystemHeader } from "../../adaptation";
@@ -10,7 +10,6 @@ import {
   chatTargets,
   currentChat,
   importChat,
-  isGroupCharacter,
   selected,
   openPanel,
   sending,
@@ -47,7 +46,12 @@ export function ChatSidebar() {
           />
         </View>
       ) : null}
-      <CharacterGallery testID="chat-character-gallery" class="w-full px-2 pt-2" />
+      <SessionGallery
+        testID="chat-session-gallery"
+        class="w-full px-2 pt-2"
+        onSelect={(entry) => session.actions.pickChat(entry.character, entry.chat)}
+      />
+      <NewChatComposer />
 
       {chatTargets().length === 0 ? (
         <EmptyState
@@ -56,272 +60,200 @@ export function ChatSidebar() {
           class="flex-1"
         />
       ) : (
-        <List
-          testID="chat-list"
-          each={session.data.sidebarRows()}
-          keyExtractor={(row) => row.key}
-          estimatedItemSize={60}
-          class="flex-1"
-          contentClass="gap-1 px-2 pb-4"
-        >
-          {(item) => (
-            <>
-                <If when={item().kind === "character"}>
-                  {() => {
-                    const data = () =>
-                      item() as Extract<SidebarListRow, { kind: "character" }>;
-                    const character = () => data().character;
-                    const active = () => data().active;
-                    const expanded = () => data().expanded;
-                    const count = () => data().count;
-                    return (
-                      <View
-                        testID={`character-row-${character().name}`}
-                        role="button"
-                        disabled={sending()}
-                        accessibilityLabel={`角色 ${character().name}，${count()} 个会话`}
-                        accessibilityState={{
-                          selected: active(),
-                          expanded: expanded(),
-                        }}
-                        onPress={() => session.actions.focusCharacter(character())}
-                        class={`flex-row items-center gap-3 rounded-xl px-2 py-2 active:opacity-80 disabled:opacity-50 ${
-                          active() ? "bg-muted" : "bg-transparent"
-                        }`}
-                      >
-                        <CharacterAvatar character={character()} size={36} />
-                        <View class="flex-1 gap-0.5">
-                          <Text
-                            class="text-sm font-medium text-card-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {isGroupCharacter(character())
-                              ? `群聊 · ${character().name}`
-                              : character().name}
-                          </Text>
-                          <Text
-                            class="text-xs text-muted-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {count()} 个会话
-                          </Text>
-                        </View>
-                        {active() ? (
-                          <View class="flex-row items-center gap-1">
-                            <ActionButton
-                              testID="import-chat"
-                              label={t("chat.import")}
-                              tone="ghost"
-                              disabled={sending()}
-                              class="h-7 px-2"
-                              onPress={() => {
-                                session.ui.editingIndex.set(-1);
-                                if (isCompact()) session.ui.contextOpen.set(false);
-                                void importChat();
-                              }}
-                            />
-                            <ActionButton
-                              testID="new-chat"
-                              label={t("chat.newChat")}
-                              tone="primary"
-                              disabled={sending()}
-                              class="h-7 px-2"
-                              onPress={() => session.actions.beginNewChatWith(character())}
-                            />
-                          </View>
-                        ) : null}
-                        <Text class="text-xs text-muted-foreground">
-                          {expanded() ? "▾" : "▸"}
-                        </Text>
-                      </View>
-                    );
-                  }}
-                </If>
-                <If when={item().kind === "empty"}>
-                  {() => {
-                    const character = () =>
-                      (item() as Extract<SidebarListRow, { kind: "empty" }>)
-                        .character;
-                    return (
-                      <View
-                        testID={`character-sessions-${character().name}`}
-                        class="ml-4 border-l border-border pl-2"
-                      >
-                        <View class="items-center gap-2 px-2 py-4">
-                          <Text class="text-xs text-muted-foreground">
-                            这个角色还没有会话
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  }}
-                </If>
-                <If when={item().kind === "session"}>
-                  {() => {
-                    const data = () =>
-                      item() as Extract<SidebarListRow, { kind: "session" }>;
-                    const chatRow = () => data().row;
-                    return (
-                      <View class="ml-4 border-l border-border pl-2">
+        <>
+          <View
+            testID={`character-row-${(selected() ?? chatTargets()[0])?.name ?? ""}`}
+            class="flex-row items-center gap-2 border-b border-border px-3 py-1.5"
+          >
+            <Text class="flex-1 text-xs font-medium text-muted-foreground">
+              全部会话
+            </Text>
+            <ActionButton
+              testID="import-chat"
+              label={t("chat.import")}
+              tone="ghost"
+              disabled={sending()}
+              class="h-7 px-2"
+              onPress={() => {
+                session.ui.editingIndex.set(-1);
+                if (isCompact()) session.ui.contextOpen.set(false);
+                void importChat();
+              }}
+            />
+          </View>
+          <List
+            testID="chat-list"
+            each={session.data.sidebarRows()}
+            keyExtractor={(row) => row.key}
+            estimatedItemSize={60}
+            class="flex-1"
+            contentClass="gap-1 px-2 pb-4"
+          >
+            {(item) => (
+              <If when={item().kind === "session"}>
+                {() => {
+                  const data = () =>
+                    item() as Extract<SidebarListRow, { kind: "session" }>;
+                  const chatRow = () => data().row;
+                  return (
+                    <View
+                      testID={
+                        data().first
+                          ? `character-sessions-${data().groupName}`
+                          : undefined
+                      }
+                    >
+                      {chatContextMenu(
+                        chatRow().character,
+                        chatRow().chat,
                         <View
-                          testID={
-                            data().first
-                              ? `character-sessions-${data().groupName}`
-                              : undefined
-                          }
+                          class={`flex-row items-center gap-1 rounded-xl px-1.5 py-2.5 ${
+                            !isCompact() && chatRow().current
+                              ? "bg-card"
+                              : ""
+                          }`}
+                          style={{
+                            paddingLeft: 4 + chatRow().depth * 12,
+                          }}
                         >
-                          {chatContextMenu(
-                            chatRow().character,
-                            chatRow().chat,
-                            <View
-                              class={`flex-row items-center gap-1 rounded-xl px-1.5 py-2.5 ${
-                                !isCompact() && chatRow().current
-                                  ? "bg-card"
-                                  : ""
-                              }`}
-                              style={{
-                                paddingLeft: 4 + chatRow().depth * 12,
-                              }}
-                            >
-                              {chatRow().childCount > 0 ? (
-                                <ActionButton
-                                  testID={`chat-toggle-${chatRow().chat.file_name}`}
-                                  label={chatRow().expanded ? "▾" : "▸"}
-                                  tone="ghost"
-                                  accessibilityLabel={
-                                    chatRow().expanded
-                                      ? "折叠子分支"
-                                      : "展开子分支"
-                                  }
-                                  class="h-6 px-1.5"
-                                  onPress={() =>
-                                    session.actions.toggleChatExpanded(
-                                      chatRow().character,
-                                      chatRow().chat.file_name,
-                                    )
-                                  }
-                                />
-                              ) : (
-                                <View style={{ width: 18 }} />
-                              )}
-                              <View
-                                testID={`chat-row-${chatRow().chat.file_name}`}
-                                role="button"
-                                disabled={sending()}
-                                accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
-                                accessibilityState={{
-                                  selected: !isCompact() && chatRow().current,
-                                }}
-                                onPress={() =>
-                                  session.actions.pickChat(chatRow().character, chatRow().chat)
-                                }
-                                class="flex-1 gap-0.5 disabled:opacity-50"
-                              >
-                                <Text
-                                  class={`text-sm text-card-foreground ${
-                                    !isCompact() && chatRow().current
-                                      ? "font-semibold"
-                                      : "font-medium"
-                                  }`}
-                                  style={{ numberOfLines: 1 }}
-                                >
-                                  {chatDisplayName(chatRow().chat.file_name)}
-                                </Text>
-                                <Text
-                                  class="text-xs text-muted-foreground"
-                                  style={{ numberOfLines: 1 }}
-                                >
-                                  {chatRow().chat.chat_items} 条 ·{" "}
-                                  {chatRow().chat.last_message}
-                                </Text>
-                                {chatRow().chat.parent_id ? (
-                                  <Text
-                                    class="text-xs text-muted-foreground"
-                                    style={{ numberOfLines: 1 }}
-                                  >
-                                    分支 · 从第{" "}
-                                    {(chatRow().chat.branch_index ?? 0) + 1} 条
-                                    {chatRow().chat.branch_label
-                                      ? ` · ${chatRow().chat.branch_label}`
-                                      : ""}
-                                  </Text>
-                                ) : null}
-                                {chatRow().childCount > 0 ? (
-                                  <Text
-                                    testID={`chat-child-count-${chatRow().chat.file_name}`}
-                                    class="text-xs text-muted-foreground"
-                                  >
-                                    {chatRow().expanded
-                                      ? `子分支 ${chatRow().childCount}`
-                                      : `子分支 ${chatRow().childCount}（已折叠）`}
-                                  </Text>
-                                ) : null}
-                                {chatRow().chat.snippet ? (
-                                  <Text
-                                    testID={`chat-snippet-${chatRow().chat.file_name}`}
-                                    class="text-xs text-muted-foreground"
-                                    style={{ numberOfLines: 2 }}
-                                  >
-                                    {chatRow().chat.snippet}
-                                  </Text>
-                                ) : null}
-                              </View>
-                              {chatRow().current ? (
-                                <MoreMenu
-                                  testID="chat-more"
-                                  accessibilityLabel="聊天管理"
-                                  tone="ghost"
-                                  class="h-7 px-2"
-                                  items={[
-                                    {
-                                      id: "rename",
-                                      label: "重命名聊天",
-                                      testID: "rename-chat",
-                                      disabled: sending(),
-                                    },
-                                    {
-                                      id: "duplicate",
-                                      label: "复制为新聊天",
-                                      testID: "duplicate-chat",
-                                      disabled: sending(),
-                                    },
-                                    {
-                                      id: "checkpoints",
-                                      label: "检查点",
-                                      testID: "open-checkpoints",
-                                      disabled: sending(),
-                                    },
-                                    {
-                                      id: "export-json",
-                                      label: "导出 JSONL",
-                                      testID: "export-chat",
-                                    },
-                                    {
-                                      id: "export-txt",
-                                      label: "导出 TXT",
-                                      testID: "export-chat-txt",
-                                    },
-                                    {
-                                      id: "delete",
-                                      label: "删除聊天",
-                                      testID: "delete-chat",
-                                      destructive: true,
-                                      disabled: sending(),
-                                    },
-                                  ]}
-                                  onSelect={(id) => session.actions.runChatManageAction(id)}
-                                />
-                              ) : null}
-                            </View>,
+                          {chatRow().childCount > 0 ? (
+                            <ActionButton
+                              testID={`chat-toggle-${chatRow().chat.file_name}`}
+                              label={chatRow().expanded ? "▾" : "▸"}
+                              tone="ghost"
+                              accessibilityLabel={
+                                chatRow().expanded
+                                  ? "折叠子分支"
+                                  : "展开子分支"
+                              }
+                              class="h-6 px-1.5"
+                              onPress={() =>
+                                session.actions.toggleChatExpanded(
+                                  chatRow().character,
+                                  chatRow().chat.file_name,
+                                )
+                              }
+                            />
+                          ) : (
+                            <View style={{ width: 18 }} />
                           )}
-                        </View>
-                      </View>
-                    );
-                  }}
-                </If>
-            </>
-          )}
-        </List>
+                          <View
+                            testID={`chat-row-${chatRow().chat.file_name}`}
+                            role="button"
+                            disabled={sending()}
+                            accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
+                            accessibilityState={{
+                              selected: !isCompact() && chatRow().current,
+                            }}
+                            onPress={() =>
+                              session.actions.pickChat(chatRow().character, chatRow().chat)
+                            }
+                            class="flex-1 gap-0.5 disabled:opacity-50"
+                          >
+                            <Text
+                              class={`text-sm text-card-foreground ${
+                                !isCompact() && chatRow().current
+                                  ? "font-semibold"
+                                  : "font-medium"
+                              }`}
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {chatDisplayName(chatRow().chat.file_name)}
+                            </Text>
+                            <Text
+                              class="text-xs text-muted-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {chatRow().chat.chat_items} 条 ·{" "}
+                              {chatRow().chat.last_message}
+                            </Text>
+                            {chatRow().chat.parent_id ? (
+                              <Text
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                分支 · 从第{" "}
+                                {(chatRow().chat.branch_index ?? 0) + 1} 条
+                                {chatRow().chat.branch_label
+                                  ? ` · ${chatRow().chat.branch_label}`
+                                  : ""}
+                              </Text>
+                            ) : null}
+                            {chatRow().childCount > 0 ? (
+                              <Text
+                                testID={`chat-child-count-${chatRow().chat.file_name}`}
+                                class="text-xs text-muted-foreground"
+                              >
+                                {chatRow().expanded
+                                  ? `子分支 ${chatRow().childCount}`
+                                  : `子分支 ${chatRow().childCount}（已折叠）`}
+                              </Text>
+                            ) : null}
+                            {chatRow().chat.snippet ? (
+                              <Text
+                                testID={`chat-snippet-${chatRow().chat.file_name}`}
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 2 }}
+                              >
+                                {chatRow().chat.snippet}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {chatRow().current ? (
+                            <MoreMenu
+                              testID="chat-more"
+                              accessibilityLabel="聊天管理"
+                              tone="ghost"
+                              class="h-7 px-2"
+                              items={[
+                                {
+                                  id: "rename",
+                                  label: "重命名聊天",
+                                  testID: "rename-chat",
+                                  disabled: sending(),
+                                },
+                                {
+                                  id: "duplicate",
+                                  label: "复制为新聊天",
+                                  testID: "duplicate-chat",
+                                  disabled: sending(),
+                                },
+                                {
+                                  id: "checkpoints",
+                                  label: "检查点",
+                                  testID: "open-checkpoints",
+                                  disabled: sending(),
+                                },
+                                {
+                                  id: "export-json",
+                                  label: "导出 JSONL",
+                                  testID: "export-chat",
+                                },
+                                {
+                                  id: "export-txt",
+                                  label: "导出 TXT",
+                                  testID: "export-chat-txt",
+                                },
+                                {
+                                  id: "delete",
+                                  label: "删除聊天",
+                                  testID: "delete-chat",
+                                  destructive: true,
+                                  disabled: sending(),
+                                },
+                              ]}
+                              onSelect={(id) => session.actions.runChatManageAction(id)}
+                            />
+                          ) : null}
+                        </View>,
+                      )}
+                    </View>
+                  );
+                }}
+              </If>
+            )}
+          </List>
+        </>
       )}
       {!isCompact() && !session.ui.sidebarCollapsed() ? (
         <View

@@ -169,65 +169,25 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
 
   const sidebarRows = computed<SidebarListRow[]>(() => {
     const targets = chatTargets();
-    const selectedCharacter = selected();
-    const collapsed = deps.collapsedCharacter();
-    const counts = characterChatCounts();
     const rows: SidebarListRow[] = [];
-    let sessionRows: ChatRow[] | null = null;
     for (const character of targets) {
-      const active = selectedCharacter?.avatar === character.avatar;
-      const expanded = active && collapsed !== character.avatar;
-      if (isCompact()) {
-        rows.push({
-          kind: "character",
-          key: `c:${character.avatar}`,
-          character,
-          active,
-          expanded: true,
-          count: counts.get(character.avatar) ?? 0,
-        });
-        const list = allChats()
-          .filter((entry) => entry.character.avatar === character.avatar)
-          .map((entry) => entry.chat);
-        const allRows = buildChatRowsFor(character, list, true);
-        if (allRows.length === 0) {
-          rows.push({ kind: "empty", key: `e:${character.avatar}`, character });
-        } else {
-          allRows.forEach((row, index) => {
-            rows.push({
-              kind: "session",
-              key: `s:${character.avatar}:${row.chat.file_name}`,
-              row,
-              first: index === 0,
-              groupName: character.name,
-            });
-          });
-        }
+      const list = allChats()
+        .filter((entry) => entry.character.avatar === character.avatar)
+        .map((entry) => entry.chat);
+      if (list.length === 0) {
+        rows.push({ kind: "empty", key: `e:${character.avatar}`, character });
         continue;
       }
-      rows.push({
-        kind: "character",
-        key: `c:${character.avatar}`,
-        character,
-        active,
-        expanded,
-        count: counts.get(character.avatar) ?? 0,
-      });
-      if (!expanded) continue;
-      sessionRows ??= chatRows();
-      if (sessionRows.length === 0) {
-        rows.push({ kind: "empty", key: `e:${character.avatar}`, character });
-      } else {
-        sessionRows.forEach((row, index) => {
-          rows.push({
-            kind: "session",
-            key: `s:${character.avatar}:${row.chat.file_name}`,
-            row,
-            first: index === 0,
-            groupName: character.name,
-          });
+      const allRows = buildChatRowsFor(character, list, isCompact());
+      allRows.forEach((row, index) => {
+        rows.push({
+          kind: "session",
+          key: `s:${character.avatar}:${row.chat.file_name}`,
+          row,
+          first: index === 0,
+          groupName: character.name,
         });
-      }
+      });
     }
     return rows;
   });
