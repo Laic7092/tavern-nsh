@@ -1,4 +1,4 @@
-import { colorScheme, computed, List, Scroll, Text, View } from "nsh";
+import { colorScheme, computed, List, safeArea, Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   cancelImportPrompt,
@@ -29,7 +29,7 @@ import {
 import { ActionButton } from "./ui";
 import { AppIcon } from "../icons";
 import { token } from "nsh";
-import { isCompact } from "../adaptation";
+import { isCompact, usesLiquidGlass, usesPageSafeArea } from "../adaptation";
 import { fileMatchesExtensions } from "../fileFormats";
 
 function formatSize(bytes: number): string {
@@ -46,14 +46,18 @@ const SOURCE_LABELS: Record<ImportSourceKind, string> = {
 
 export function FilePickerPage() {
   const prompt = () => importPrompt();
-  const closeGlassStyle = () => {
+  const insets = safeArea;
+  const pageInsets = () =>
+    usesPageSafeArea()
+      ? insets()
+      : { top: 0, right: 0, bottom: 0, left: 0 };
+  const closeFallbackStyle = () => {
     const dark = colorScheme() === "dark";
     return {
       backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
       borderWidth: 1,
       borderColor: dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.72)",
       backdropFilter: "blur(24px) saturate(190%)",
-      glassEffect: "regular interactive" as const,
       overflow: "hidden" as const,
       boxShadow: [
         {
@@ -64,6 +68,17 @@ export function FilePickerPage() {
           color: dark ? "rgba(0,0,0,0.36)" : "rgba(15,23,42,0.16)",
         },
       ],
+    };
+  };
+  const closeGlassStyle = () => {
+    const dark = colorScheme() === "dark";
+    return {
+      glassTintColor: dark
+        ? "rgba(32,32,36,0.52)"
+        : "rgba(255,255,255,0.48)",
+      backdropFilter: "blur(24px) saturate(190%)",
+      glassEffect: "regular interactive" as const,
+      overflow: "hidden" as const,
     };
   };
   const busy = () =>
@@ -106,10 +121,10 @@ export function FilePickerPage() {
             alignSelf: "center",
             width: "100%",
             maxWidth: 760,
-            paddingLeft: 20,
-            paddingRight: 20,
-            paddingTop: 20,
-            paddingBottom: 32,
+            paddingLeft: 20 + pageInsets().left,
+            paddingRight: 20 + pageInsets().right,
+            paddingTop: 20 + pageInsets().top,
+            paddingBottom: 32 + pageInsets().bottom,
           }}
         >
           <View class="flex-row items-start justify-between gap-2">
@@ -125,7 +140,11 @@ export function FilePickerPage() {
               disabled={busy()}
               onPress={cancelImportPrompt}
               class="h-8 w-8 items-center justify-center rounded-full active:opacity-80 disabled:opacity-45"
-              style={closeGlassStyle()}
+              style={
+                usesLiquidGlass()
+                  ? closeGlassStyle()
+                  : closeFallbackStyle()
+              }
             >
               <AppIcon name="close" size={16} color={token("foreground")} />
             </Button>

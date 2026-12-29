@@ -31,6 +31,7 @@ import { HOTKEY_ACTIONS, resolveHotkeys } from "../hotkeys";
 import type { TagFolder } from "../types";
 import type { HeaderAction } from "../headerActions";
 import { SettingsFrame } from "./settingsFrame";
+import { syncBuiltinAssistantPresets } from "../store";
 import { toastSignal } from "../toast";
 
 export function AppearanceSettingsPage(props: { view?: "all" | "user" | "background"; embedded?: boolean } = {}) {
@@ -44,7 +45,11 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
   });
 
   function persist(patch: Parameters<typeof updatePreferences>[0]) {
-    void updatePreferences(patch);
+    void updatePreferences(patch).then((next) => {
+      if (next && "assistant_emotion_tags" in patch) {
+        void syncBuiltinAssistantPresets();
+      }
+    });
   }
 
   const folderName = signal("");
@@ -191,6 +196,17 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
       ) : null}
       {view() !== "background" ? (
         <>
+      <SectionCard title={t("settings.assistant.title")}>
+        <SwitchControl
+          testID="appearance-assistant-emotion-tags"
+          checked={preferences().assistant_emotion_tags === true}
+          label={t("settings.assistant.emotionTags")}
+          onChange={(checked) => persist({ assistant_emotion_tags: checked })}
+        />
+        <Text class="text-xs text-muted-foreground">
+          {t("settings.assistant.emotionTagsHint")}
+        </Text>
+      </SectionCard>
       <SectionCard title={t("settings.appearance.tagFolders")}>
         <Text class="text-xs text-muted-foreground">
           {t("settings.appearance.tagFoldersHint")}

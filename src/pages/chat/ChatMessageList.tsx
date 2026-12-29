@@ -4,18 +4,18 @@ import { CharacterAvatar } from "../../components/CharacterAvatar";
 import {
   config,
   currentChat,
-  generationStatus,
   isGroupCharacter,
   selected,
   sending,
   streamingText,
 } from "../../store";
-import { isCompact, isTerminalIdiom, keyboardHeight } from "../../adaptation";
+import { isCompact, isTerminalIdiom, keyboardHeight, usesPageSafeArea } from "../../adaptation";
 import { chatWidthStyle, messageAvatarSize } from "../../preferences";
 import { renderMacros } from "../../macros";
 import { parseReasoningBlocks } from "../chatText";
 import { stripEmotionMarkers } from "../../sprites";
 import { MessageRow } from "./MessageRow";
+import { GenerationActivity } from "./GenerationActivity";
 import {
   groupActiveSpeakerCharacter,
   groupActiveSpeakerName,
@@ -50,8 +50,8 @@ export function ChatMessageList() {
           initialScrollAtEnd
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 0 }}
           contentStyle={{
-            paddingLeft: 24,
-            paddingRight: 24,
+            paddingLeft: 24 + (usesPageSafeArea() ? insets().left : 0),
+            paddingRight: 24 + (usesPageSafeArea() ? insets().right : 0),
             paddingTop: 20,
             paddingBottom: isTerminalIdiom
               ? 20
@@ -109,14 +109,6 @@ function ChatStreamingBubble() {
             : selected()?.name}
         </Text>
       </View>
-      {generationStatus() ? (
-        <Text
-          testID="streaming-status"
-          class="text-xs font-medium text-muted-foreground"
-        >
-          {generationStatus()}
-        </Text>
-      ) : null}
       {streaming().reasoning ? (
         <View
           testID="streaming-reasoning"
@@ -143,9 +135,11 @@ function ChatStreamingBubble() {
             <Text class="text-sm text-muted-foreground">▍</Text>
           }
         />
-      ) : streaming().reasoning || generationStatus() ? null : (
-        <Text class="text-sm text-muted-foreground">正在思考…</Text>
-      )}
+      ) : null}
+      <GenerationActivity
+        statusTestID="streaming-status"
+        stepsTestID="streaming-steps"
+      />
     </View>
   );
 }

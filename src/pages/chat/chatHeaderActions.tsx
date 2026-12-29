@@ -2,12 +2,12 @@ import { computed } from "nsh";
 import { HeaderToolbar, type HeaderAction } from "../../headerActions";
 import { PANEL_ENTRIES } from "../../panelEntries";
 import {
+  builtinAssistantCharacter,
   config,
   currentChat,
+  openActiveBuiltinAssistant,
   openPanelSection,
-  openRoxyAssistant,
   page,
-  roxyCharacter,
   selected,
   sending,
 } from "../../store";
@@ -50,15 +50,15 @@ export function createChatHeaderActions(deps: {
   };
 
   const chatListActions = (): HeaderAction[] => [
-    ...(roxyCharacter()
+    ...(builtinAssistantCharacter()
       ? [
           {
-            key: "roxy-assistant",
-            testID: "roxy-assistant-entry",
-            label: "打开 Roxy 内置助手",
+            key: "assistant",
+            testID: "assistant-entry",
+            label: "打开内置助手",
             icon: "sparkles" as const,
-            avatar: roxyCharacter()!,
-            onPress: () => void openRoxyAssistant(),
+            avatar: builtinAssistantCharacter()!,
+            onPress: () => void openActiveBuiltinAssistant(),
           },
         ]
       : []),

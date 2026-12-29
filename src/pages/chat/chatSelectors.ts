@@ -1,6 +1,7 @@
 import { computed } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import {
+  activeBuiltinAssistantMode,
   allChats,
   chatSearchResults,
   chatTargets,
@@ -16,7 +17,6 @@ import { quickReplySets } from "../../quickReplies";
 import { renderMacros } from "../../macros";
 import type { CharacterItem, ChatItem } from "../../types";
 import { isCompact } from "../../adaptation";
-import { isRoxyCharacter, ROXY_QUICK_REPLIES } from "../../roxy";
 import { characterSprites, stripEmotionMarkers } from "../../sprites";
 import {
   buildChatLookup,
@@ -218,10 +218,11 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
 
   const quickItems = computed(() => {
     const list: { id: string; label: string; message: string }[] = [];
-    if (isRoxyCharacter(selected())) {
-      for (const item of ROXY_QUICK_REPLIES) {
+    const assistant = activeBuiltinAssistantMode();
+    if (assistant) {
+      for (const item of assistant.quickReplies) {
         list.push({
-          id: `roxy-quick-${item.id}`,
+          id: `${assistant.key}-quick-${item.id}`,
           label: item.label,
           message: item.message,
         });

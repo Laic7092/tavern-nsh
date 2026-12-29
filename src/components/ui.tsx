@@ -4,7 +4,7 @@ import { toasts } from "../toast";
 import { AppIcon, type IconName } from "../icons";
 import { AlertDialog, Button, Collapsible, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
-import { isCompact, pageSpacing, usesLiquidGlass, usesNativeMenu, usesNativeSheet } from "../adaptation";
+import { isCompact, pageSpacing, usesLiquidGlass, usesNativeMenu, usesNativeSheet, usesPageSafeArea } from "../adaptation";
 
 /** Native system confirmation for destructive actions. */
 export async function confirmDelete(options: {
@@ -570,6 +570,11 @@ export function PageScaffold(props: {
 }) {
   const maxWidth = props.maxWidth ?? 880;
   const spacing = pageSpacing;
+  const pageInsets = safeAreaInsets();
+  const insets = () =>
+    usesPageSafeArea()
+      ? pageInsets()
+      : { top: 0, right: 0, bottom: 0, left: 0 };
   return (
     <View class="flex-1 flex-col">
       <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
@@ -580,10 +585,12 @@ export function PageScaffold(props: {
             alignSelf: "center",
             width: "100%",
             maxWidth,
-            paddingLeft: spacing().x,
-            paddingRight: spacing().x,
+            paddingLeft: spacing().x + insets().left,
+            paddingRight: spacing().x + insets().right,
             paddingTop: spacing().top,
-            paddingBottom: props.footer ? spacing().bottomWithFooter : spacing().bottom,
+            paddingBottom:
+              (props.footer ? spacing().bottomWithFooter : spacing().bottom) +
+              insets().bottom,
           }}
         >
           {props.children}
@@ -597,10 +604,10 @@ export function PageScaffold(props: {
               alignSelf: "center",
               width: "100%",
               maxWidth,
-              paddingLeft: spacing().footerX,
-              paddingRight: spacing().footerX,
+              paddingLeft: spacing().footerX + insets().left,
+              paddingRight: spacing().footerX + insets().right,
               paddingTop: spacing().footerTop,
-              paddingBottom: spacing().footerBottom,
+              paddingBottom: spacing().footerBottom + insets().bottom,
             }}
           >
             {props.footer}
@@ -669,31 +676,13 @@ function actionGlassStyle(tone: ButtonTone) {
     ghost: dark ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.28)",
   };
   return {
-    backgroundColor: fill[tone],
-    borderWidth: 1,
-    borderColor: dark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.78)",
+    glassTintColor: fill[tone],
     backdropFilter: "blur(24px) saturate(190%)",
     glassEffect:
       tone === "ghost"
         ? ("clear interactive" as const)
         : ("regular interactive" as const),
     overflow: "hidden" as const,
-    boxShadow: [
-      {
-        x: 0,
-        y: 4,
-        blur: 16,
-        spread: 0,
-        color: dark ? "rgba(0,0,0,0.30)" : "rgba(15,23,42,0.12)",
-      },
-      {
-        x: 0,
-        y: 1,
-        blur: 1,
-        spread: 0,
-        color: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.70)",
-      },
-    ],
   };
 }
 

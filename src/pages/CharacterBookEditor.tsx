@@ -1,7 +1,7 @@
 import { computed, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { bookCharacter, bookDraft, bookError, bookLoading, bookNotice, bookWorld, nextBookEntryId, type CharacterBookDraft, type CharacterBookEntry } from "../characterBook";
-import { isRoxyCharacter } from "../roxy";
+import { isBuiltinAssistantCharacter } from "../roxy";
 import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { toastSignal } from "../toast";
 
@@ -170,7 +170,7 @@ function EntryEditor(props: {
 }
 
 export function CharacterBookEditor() {
-  const readOnly = () => isRoxyCharacter(bookCharacter());
+  const readOnly = () => isBuiltinAssistantCharacter(bookCharacter());
   const query = signal("");
   const editingId = signal("");
   const editingNew = signal(false);

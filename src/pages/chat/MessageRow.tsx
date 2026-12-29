@@ -7,7 +7,6 @@ import {
   currentChat,
   editMessage,
   generationAction,
-  generationStatus,
   generationTargetIndex,
   isGroupCharacter,
   selected,
@@ -29,6 +28,7 @@ import {
   runMessageAction,
 } from "./messageActions";
 import { MessageAttachmentTray } from "./MessageAttachments";
+import { GenerationActivity } from "./GenerationActivity";
 import { groupSpeakerCharacter, groupActiveSpeakerName } from "./chatGroup";
 import { useChat } from "./context";
 
@@ -185,14 +185,6 @@ export function MessageRow(props: MessageRowProps) {
             ) : null}
           </View>
 
-          {isStreamingRow() && generationStatus() ? (
-            <Text
-              testID={`message-status-${index()}`}
-              class="text-xs font-medium text-muted-foreground"
-            >
-              {generationStatus()}
-            </Text>
-          ) : null}
           {liveReasoning() ? (
             <View
               testID={`message-reasoning-${index()}`}
@@ -301,6 +293,12 @@ export function MessageRow(props: MessageRowProps) {
               }
             />
           )}
+          {isStreamingRow() ? (
+            <GenerationActivity
+              statusTestID={`message-status-${index()}`}
+              stepsTestID={`message-steps-${index()}`}
+            />
+          ) : null}
           {isTranslating() ? (
             <Text
               testID={`translation-busy-${index()}`}

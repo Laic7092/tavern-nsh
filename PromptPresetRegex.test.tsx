@@ -60,7 +60,6 @@ async function importPreset(app: Awaited<ReturnType<typeof openTestApp>>) {
       data: new TextEncoder().encode(REGEX_PRESET),
     },
   ]);
-  await app.press("id:prompt-more");
   await app.press("id:import-prompt-preset");
   await pickDeviceFile(app);
   await app.waitUntil(
@@ -93,7 +92,7 @@ test("preset regex scripts render display text without mutating chat and apply p
 
   await app.press("id:open-panel");
   await app.press("id:panel-entry-ai-format");
-  await app.waitFor("id:prompt-more", { timeout: 15000 });
+  await app.waitFor("id:import-prompt-preset", { timeout: 15000 });
   await importPreset(app);
 
   // Saving the preset from the editor preserves its embedded regex scripts.
@@ -141,7 +140,7 @@ test("duplicating a preset preserves embedded regex scripts", async () => {
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   await app.press("id:open-panel");
   await app.press("id:panel-entry-ai-format");
-  await app.waitFor("id:prompt-more", { timeout: 15000 });
+  await app.waitFor("id:import-prompt-preset", { timeout: 15000 });
   await importPreset(app);
 
   await app.press("id:prompt-preset-more-显示正则预设");

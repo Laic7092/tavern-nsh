@@ -2,7 +2,9 @@ import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { ActionButton } from "../../components/ui";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
+import { AssistantModeSwitch } from "../../components/AssistantModeSwitch";
 import {
+  activeBuiltinAssistantMode,
   currentChat,
   openCharacterDetail,
   openPanelSection,
@@ -72,7 +74,7 @@ export function ChatHeader() {
                                   class="text-base font-semibold text-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
-                                  {selected()!.name}
+                                  {activeBuiltinAssistantMode()?.name ?? selected()!.name}
                                 </Text>
                                 <Text
                                   class="text-xs text-muted-foreground"
@@ -82,7 +84,8 @@ export function ChatHeader() {
                                 </Text>
                               </View>
                             </View>
-                            <View class="flex-row items-center gap-2">
+                            <View class="flex-row flex-wrap items-center gap-2">
+                              <AssistantModeSwitch />
                               {!modelReady() ? (
                                 <ActionButton
                                   testID="configure-model"

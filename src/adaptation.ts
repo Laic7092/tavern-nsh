@@ -30,6 +30,9 @@ export const isTerminalIdiom = platform.idiom === "terminal";
 
 /** Native surfaces are only used on real devices, never in the test host. */
 export const usesLiquidGlass = computed(() => isIOS && !isTestHost());
+/** Native mobile pages own their safe area through NavPage/headers; the root shell only pads desktop. */
+export const usesRootSafeArea = computed(() => !isNativeMobile && !isTestHost());
+export const usesPageSafeArea = computed(() => isNativeMobile && !isTestHost());
 export const usesNativeSheet = computed(() => isIOS && !isTestHost());
 export const usesNativeMenu = computed(() => isNativeMobile && !isTestHost());
 /** Compact real iOS pages expose their primary action through the system navigation bar. */

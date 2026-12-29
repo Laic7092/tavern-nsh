@@ -307,7 +307,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
   await app.press("id:open-panel");
   await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-preset-panel", { timeout: 15000 });
-  await app.waitFor("id:prompt-more", { timeout: 15000 });
+  await app.waitFor("id:import-prompt-preset", { timeout: 15000 });
   await app.press("id:toggle-prompt-layers");
 
   app.onPick(() => [
@@ -317,7 +317,6 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
       data: new TextEncoder().encode(ST_JAILBREAK_PRESET),
     },
   ]);
-  await app.press("id:prompt-more");
   await app.press("id:import-prompt-preset");
   await pickDeviceFile(app);
   await app.waitUntil(
@@ -348,33 +347,3 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
   await app.wait(150);
 });
 
-test("builtin jailbreak preset can be enabled with one click", async () => {
-  const app = await openTestApp( { width: 1200, height: 800 });
-  await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-panel");
-  await app.press("id:panel-entry-ai-format");
-  await app.waitFor("id:prompt-more", { timeout: 15000 });
-  await app.press("id:toggle-prompt-layers");
-
-  await app.press("id:prompt-more");
-  await app.press("id:builtin-jailbreak-preset");
-  await app.waitUntil(
-    () => app.value("id:prompt-preset-name") === "内置破限",
-    { timeout: 15000 },
-  );
-  expect(app.value("id:prompt-preset-name")).toBe("内置破限");
-  expect(app.value("id:prompt-post-history")).toContain("虚构情境指令");
-
-  await app.press("id:toggle-prompt-preview");
-  await app.press("id:prompt-preview-button");
-  await app.waitFor("id:prompt-preview-panel", { timeout: 15000 });
-  await app.waitUntil(
-    () =>
-      app.texts().some((text) => text.includes("虚构情境指令")) &&
-      app.texts().some((text) => text.includes("预设 内置破限")),
-    { timeout: 15000 },
-  );
-
-  await app.press("id:prompt-preset-use-default");
-  await app.wait(150);
-});

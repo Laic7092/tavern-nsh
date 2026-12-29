@@ -82,6 +82,9 @@ pub struct UserPreferences {
     /// Play short notification sounds for generation completion and notices.
     #[serde(default)]
     pub sound_effects: bool,
+    /// Ask built-in assistants to prefix replies with emotion tags for sprites.
+    #[serde(default)]
+    pub assistant_emotion_tags: bool,
 }
 
 impl Default for UserPreferences {
@@ -99,6 +102,7 @@ impl Default for UserPreferences {
             tag_folders: default_tag_folders(),
             hotkeys: Vec::new(),
             sound_effects: false,
+            assistant_emotion_tags: false,
         }
     }
 }
@@ -326,6 +330,11 @@ pub fn apply_patch(prefs: &mut UserPreferences, patch: &Value) -> Result<(), Str
             .as_bool()
             .ok_or_else(|| "sound_effects 需要是布尔值".to_string())?;
     }
+    if let Some(value) = source.get("assistant_emotion_tags") {
+        prefs.assistant_emotion_tags = value
+            .as_bool()
+            .ok_or_else(|| "assistant_emotion_tags 需要是布尔值".to_string())?;
+    }
     Ok(())
 }
 
@@ -372,6 +381,7 @@ mod tests {
                 "locale": "en",
                 "chat_width": "wide",
                 "show_timestamps": true,
+                "assistant_emotion_tags": true,
                 "avatar_shape": "rounded",
                 "avatar_size": "lg",
                 "accent_preset": "ocean",
@@ -384,6 +394,7 @@ mod tests {
         assert_eq!(loaded.locale, "en");
         assert_eq!(loaded.chat_width, "wide");
         assert!(loaded.show_timestamps);
+        assert!(loaded.assistant_emotion_tags);
         assert_eq!(loaded.avatar_shape, "rounded");
         assert_eq!(loaded.avatar_size, "lg");
         assert_eq!(loaded.accent_preset, "ocean");

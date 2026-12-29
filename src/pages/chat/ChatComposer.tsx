@@ -14,7 +14,7 @@ import {
   sending,
 } from "../../store";
 import { t } from "../../i18n";
-import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight } from "../../adaptation";
+import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesLiquidGlass, usesPageSafeArea } from "../../adaptation";
 import { chatWidthStyle } from "../../preferences";
 import { formatAttachmentSize, isImageAttachment } from "../../attachments";
 import { executeQuickReply } from "../../slashCommands";
@@ -25,14 +25,15 @@ export function ChatComposer() {
   const insets = safeArea;
   const composerDockStyle = () => {
     const keyboard = isCompact() ? keyboardHeight() : 0;
+    const side = usesPageSafeArea() ? insets() : { left: 0, right: 0, bottom: 0 };
     const base = {
-      paddingLeft: isCompact() ? 10 : 16,
-      paddingRight: isCompact() ? 10 : 16,
+      paddingLeft: (isCompact() ? 10 : 16) + side.left,
+      paddingRight: (isCompact() ? 10 : 16) + side.right,
       paddingBottom: isCompact()
         ? keyboard > 0
           ? 8
           : 8 + insets().bottom
-        : 12,
+        : 12 + side.bottom,
     };
     if (isTerminalIdiom) {
       return { ...base, paddingTop: 4 };
@@ -48,14 +49,13 @@ export function ChatComposer() {
     };
   };
 
-  const composerGlassStyle = () => {
+  const composerFallbackStyle = () => {
     const dark = colorScheme() === "dark";
     return {
       borderWidth: 1,
       borderColor: dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.72)",
       backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
       backdropFilter: "blur(32px) saturate(190%)",
-      glassEffect: "regular" as const,
       overflow: "hidden" as const,
       boxShadow: [
         {
@@ -73,6 +73,17 @@ export function ChatComposer() {
           color: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.65)",
         },
       ],
+    };
+  };
+  const composerGlassStyle = () => {
+    const dark = colorScheme() === "dark";
+    return {
+      glassTintColor: dark
+        ? "rgba(32,32,36,0.52)"
+        : "rgba(255,255,255,0.48)",
+      backdropFilter: "blur(32px) saturate(190%)",
+      glassEffect: "regular" as const,
+      overflow: "hidden" as const,
     };
   };
 
@@ -210,8 +221,14 @@ export function ChatComposer() {
                   ) : null}
                   <View
                     testID="chat-composer"
-                    class="gap-2 rounded-[28px] border p-1.5"
-                    style={composerGlassStyle()}
+                    class={`gap-2 rounded-[28px] p-1.5 ${
+                      usesLiquidGlass() ? "" : "border"
+                    }`}
+                    style={
+                      usesLiquidGlass()
+                        ? composerGlassStyle()
+                        : composerFallbackStyle()
+                    }
                   >
                   {pendingAttachments().length > 0 ? (
                     <View

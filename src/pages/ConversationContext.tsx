@@ -21,6 +21,7 @@ import {
   openPanelSection,
   openCharacterDetail,
   promptPresets,
+  resetBuiltinAssistantChat,
   saveChatSummary,
   selected,
   setGroupSpeaker,
@@ -30,9 +31,10 @@ import {
   worldBooks,
 } from "../store";
 import type { PromptPreviewDetail } from "../types";
-import { ActionButton, AppSelect, Field } from "../components/ui";
+import { ActionButton, AppSelect, Field, confirmDelete } from "../components/ui";
 import { toastSignal } from "../toast";
 import { speakerModeLabel } from "../groupPresentation";
+import { isBuiltinAssistantCharacter } from "../roxy";
 
 export function ConversationContext(props: {
   onClose: () => void;
@@ -63,6 +65,24 @@ export function ConversationContext(props: {
   const editingSummary = signal(false);
   const confirmClearSummary = signal(false);
   const summaryBusy = signal(false);
+  const resettingChat = signal(false);
+
+  async function resetAssistantConversation() {
+    if (resettingChat() || sending()) return;
+    const ok = await confirmDelete({
+      title: "重置对话",
+      description:
+        "将清空当前内置助手模式的全部消息并恢复开场白；预设、世界书和对话绑定会保留。",
+      confirmLabel: "确认重置",
+    });
+    if (!ok) return;
+    resettingChat.set(true);
+    try {
+      await resetBuiltinAssistantChat();
+    } finally {
+      resettingChat.set(false);
+    }
+  }
 
   async function generateSummary() {
     if (summaryBusy()) return;
@@ -208,12 +228,23 @@ export function ConversationContext(props: {
                   {selected()!.name}
                 </Text>
               </View>
-              <ActionButton
-                testID="context-edit-character"
-                label="角色详情"
-                tone="outline"
-                onPress={() => openCharacterDetail(selected())}
-              />
+              <View class="flex-row items-center gap-2">
+                {isBuiltinAssistantCharacter(selected()) ? (
+                  <ActionButton
+                    testID="context-reset-chat"
+                    label={resettingChat() ? "重置中…" : "重置对话"}
+                    tone="outline"
+                    disabled={resettingChat() || sending()}
+                    onPress={() => void resetAssistantConversation()}
+                  />
+                ) : null}
+                <ActionButton
+                  testID="context-edit-character"
+                  label="角色详情"
+                  tone="outline"
+                  onPress={() => openCharacterDetail(selected())}
+                />
+              </View>
             </View>
           ) : null}
 

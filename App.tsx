@@ -7,7 +7,7 @@ import { ChatPage } from "./src/pages/ChatPage";
 import { PanelPage } from "./src/pages/PanelPage";
 import { ActionButton, ToastHost } from "./src/components/ui";
 import { PageFrame } from "./src/components/PageFrame";
-import { isCompact } from "./src/adaptation";
+import { isCompact, usesRootSafeArea } from "./src/adaptation";
 import { FilePickerPage } from "./src/components/FilePickerPage";
 import { applyAccentTheme, preferences } from "./src/preferences";
 import { resolveHotkeys } from "./src/hotkeys";
@@ -118,10 +118,12 @@ function App() {
       class="flex-1 bg-background"
       style={{
         flexDirection: "column",
-        paddingTop: isCompact() ? 0 : insets().top,
-        paddingLeft: insets().left,
-        paddingRight: insets().right,
-        paddingBottom: isCompact() ? 0 : insets().bottom,
+        paddingTop:
+          usesRootSafeArea() && !isCompact() ? insets().top : 0,
+        paddingLeft: usesRootSafeArea() ? insets().left : 0,
+        paddingRight: usesRootSafeArea() ? insets().right : 0,
+        paddingBottom:
+          usesRootSafeArea() && !isCompact() ? insets().bottom : 0,
       }}
     >
       <NavStack testID="app-nav" class="flex-1" state={appStack}>

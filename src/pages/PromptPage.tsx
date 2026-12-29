@@ -1,7 +1,7 @@
 import { effect, signal, Text, token, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
-import { activePromptPresetId, config, deletePromptPreset, loadPromptPresets, importPromptPreset, loadPromptPreviewDetail, messageOf, promptDefaults, promptPresets, promptPresetsError, promptPresetsLoading, saveOptions, savePromptPreset, setActivePromptPreset } from "../store";
+import { activePromptPresetId, config, deletePromptPreset, loadPromptPresets, importPromptPreset, loadPromptPreviewDetail, messageOf, promptPresets, promptPresetsError, promptPresetsLoading, saveOptions, savePromptPreset, setActivePromptPreset } from "../store";
 import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import type { PromptLayer, PromptPreset, PromptPresetRecord, PromptPreviewDetail, RegexScript } from "../types";
@@ -458,32 +458,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     }
   }
 
-  async function loadBuiltinJailbreak() {
-    if (presetSaving() || presetImporting()) return;
-    presetSaving.set(true);
-    error.set("");
-    pageNotice.set("");
-    try {
-      const builtin = promptDefaults()?.jailbreak;
-      const existing = builtin
-        ? promptPresets().find((preset) => preset.name === builtin.name)
-        : undefined;
-      if (!existing && !builtin) {
-        throw new Error("内置预设尚未加载");
-      }
-      const saved = existing
-        ? await setActivePromptPreset(existing.id)
-        : await savePromptPreset(builtin!);
-      if (saved) {
-        applyPresetRecord(saved);
-      }
-    } catch (caught) {
-      error.set(`启用内置破限失败：${messageOf(caught)}`);
-    } finally {
-      presetSaving.set(false);
-    }
-  }
-
   async function importPreset() {
     if (presetSaving() || presetImporting()) return;
     presetImporting.set(true);
@@ -548,29 +522,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         onPress: beginNewPreset,
       },
       {
-        key: "prompt-more",
-        testID: "prompt-more",
-        label: "更多预设操作",
-        icon: "more",
+        key: "import-prompt-preset",
+        testID: "import-prompt-preset",
+        label: "导入预设",
+        icon: "import",
         disabled: presetImporting() || presetSaving(),
-        menu: [
-          {
-            id: "jailbreak",
-            label: "内置破限",
-            testID: "builtin-jailbreak-preset",
-            icon: "builtin",
-          },
-          {
-            id: "import",
-            label: "导入预设文件",
-            testID: "import-prompt-preset",
-            icon: "import",
-          },
-        ],
-        onSelect: (id) => {
-          if (id === "jailbreak") void loadBuiltinJailbreak();
-          if (id === "import") void importPreset();
-        },
+        onPress: () => void importPreset(),
       },
     ];
   }
@@ -601,18 +558,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 disabled={presetSaving() || presetImporting()}
                 onPress={beginNewPreset}
               />
-              <MoreMenu
-                testID="prompt-more"
-                accessibilityLabel="更多预设操作"
+              <ActionButton
+                testID="import-prompt-preset"
+                label="导入预设"
+                tone="outline"
                 disabled={presetImporting() || presetSaving()}
-                items={[
-                  { id: "jailbreak", label: "内置破限", testID: "builtin-jailbreak-preset" },
-                  { id: "import", label: "导入预设文件", testID: "import-prompt-preset" },
-                ]}
-                onSelect={(id) => {
-                  if (id === "jailbreak") void loadBuiltinJailbreak();
-                  if (id === "import") void importPreset();
-                }}
+                onPress={() => void importPreset()}
               />
             </View>
           )

@@ -20,7 +20,7 @@ import { pickImport } from "../filePicker";
 import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
 import { type HeaderAction } from "../headerActions";
-import { isRoxyCharacter } from "../roxy";
+import { isBuiltinAssistantCharacter as isRoxyCharacter } from "../roxy";
 
 function parseTags(raw: string): string[] {
   return raw

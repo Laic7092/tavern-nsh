@@ -8,12 +8,12 @@ import { ActionButton, Field, SectionCard, FormRow } from "./ui";
 
 import { toastSignal } from "../toast";
 import { formatAttachmentSize } from "../attachments";
-import { isRoxyCharacter } from "../roxy";
+import { isBuiltinAssistantCharacter } from "../roxy";
 
 export function CharacterSpritesCard(props: { character: CharacterItem }) {
   const emotion = signal("");
   const adding = signal(false);
-  const readOnly = () => isRoxyCharacter(props.character);
+  const readOnly = () => isBuiltinAssistantCharacter(props.character);
 
   toastSignal(() => spritesNotice(), () => spritesNotice.set(""), {
     testID: "sprite-notice",

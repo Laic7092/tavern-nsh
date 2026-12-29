@@ -117,7 +117,8 @@ App 只负责聊天根界面、管理与设置覆盖层宿主和全局 Dialog；
 
 ## 安全区与键盘
 
-- 根壳负责：左右安全区始终加；顶部安全区仅在非 compact 加（compact 交给 `NavPage` 系统头部）；底部优先键盘高度，否则 `insets.bottom`。
+- 根壳只在非原生移动端（桌面 / Web）统一加安全区；iOS / Android 由页面自己的 `NavPage` / 系统头部消费安全区，避免根壳和原生页面重复留边。
+- 原生移动端的页面内容通过 `PageScaffold` / Chat 滚动区 / 输入区使用 `safeAreaInsets()` 补左右与底部；覆盖层（`ToastHost`、`FilePickerPage`）自行处理安全区。
 - 原生 `PickerSheet` / `SheetPanel` 自己处理内部上下安全区并取 `max(inset, 最小内边距)`。
 - 页面不要重复读取 `safeAreaInsets()` 或 `keyboardFrame()`；根壳和 Chat 分别通过 `keyboardHeight()` / `keyboardOpen()` 消费键盘状态。
 - Chat 消息列表监听键盘高度滚动到底，滚动属性保持 `interactive`，其他页面统一 `on-drag`。

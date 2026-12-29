@@ -237,7 +237,6 @@ export interface PromptPresetLibrary {
 
 export interface PromptDefaults {
   layers: PromptLayer[];
-  jailbreak: PromptPreset;
 }
 
 export interface CustomHeaderEntry {
@@ -673,6 +672,7 @@ export interface UserPreferences {
   tag_folders?: TagFolder[];
   hotkeys?: HotkeyBinding[];
   sound_effects?: boolean;
+  assistant_emotion_tags?: boolean;
 }
 
 export interface TagFolder {

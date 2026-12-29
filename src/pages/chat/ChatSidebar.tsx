@@ -12,8 +12,8 @@ import {
   currentChat,
   importChat,
   openChatPane,
-  openRoxyAssistant,
-  roxyCharacter,
+  openActiveBuiltinAssistant,
+  builtinAssistantCharacter,
   selected,
   openPanel,
   sending,
@@ -36,17 +36,17 @@ export function ChatSidebar() {
           <Text class="flex-1 text-sm font-semibold text-card-foreground">
             {usesSystemHeader() ? "侧栏" : t("shell.chat")}
           </Text>
-          {roxyCharacter() ? (
+          {builtinAssistantCharacter() ? (
             <View
-              testID="roxy-assistant-entry"
+              testID="assistant-entry"
               role="button"
-              accessibilityLabel="打开 Roxy 内置助手"
+              accessibilityLabel="打开内置助手"
               disabled={sending()}
-              onPress={() => void openRoxyAssistant()}
+              onPress={() => void openActiveBuiltinAssistant()}
               class="h-8 w-8 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
             >
               <CharacterAvatar
-                character={roxyCharacter()!}
+                character={builtinAssistantCharacter()!}
                 size={28}
                 class="rounded-full"
               />

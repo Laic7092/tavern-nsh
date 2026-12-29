@@ -5,7 +5,6 @@ import { pickImport } from "./filePicker";
 import { fileFilter, fileStem } from "./fileFormats";
 import { isCompact } from "./adaptation";
 import { invalidateAvatarCache } from "./avatarCache";
-import { decodeRoxyAsset, ROXY_ASSET_FILES, ROXY_AVATAR_BASE64 } from "./roxyAssets";
 import { loadCharacterSprites } from "./sprites";
 import { createAttachmentFromBytes } from "./attachments";
 import { loadMediaSettings } from "./media";
@@ -13,9 +12,30 @@ import { loadPreferences, preferences } from "./preferences";
 import { messageOf } from "./errors";
 import { confirmDelete } from "./components/ui";
 import { ROXY_TOOLS } from "./roxyTools";
-import { isRoxyCharacter, isRoxyManualBook, ROXY_CARD_BASE, ROXY_FIELDS, ROXY_MANUAL_NAME, ROXY_PROMPT_POST_HISTORY, ROXY_PROMPT_PRESET_NAME } from "./roxy";
+import {
+  BUILTIN_ASSISTANT_CARD_BASE,
+  BUILTIN_ASSISTANT_FIELDS,
+  BUILTIN_ASSISTANT_NAME,
+  BUILTIN_ASSISTANT_SHARED_RULES,
+  BUILTIN_ASSISTANTS,
+  type BuiltinAssistantDef,
+  builtinAssistantByKey,
+  builtinAssistantForCharacter,
+  builtinAssistantForManual,
+  builtinAssistantForPresetName,
+  builtinAssistantPersonaPrompt,
+  builtinAssistantPostHistory,
+  isBuiltinAssistantCharacter,
+  isBuiltinAssistantManualBook,
+  isBuiltinAssistantPresetName,
+  isBuiltinAssistantShellCharacter,
+  isRoxyCharacter,
+  NYX_MANUAL_NAME,
+  ROXY_ASSISTANT,
+  ROXY_CHARACTER_BOOK,
+} from "./roxy";
 export { messageOf };
-import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatBindingsView, ChatCheckpointItem, ChatData, ChatItem, ConnectionProfile, ContextStats, DeletedMessageSnapshot, GenerationChunk, GroupInfo, ImportCharacterResult, LlmConfigInfo, MessageAttachment, MessageVisibility, ModelSettingsPatch, Persona, PersonaLibrary, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
+import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatBindingsView, ChatCheckpointItem, ChatData, ChatItem, ConnectionProfile, ContextStats, DeletedMessageSnapshot, GenerationChunk, GroupInfo, ImportCharacterResult, LlmConfigInfo, MessageAttachment, MessageVisibility, ModelSettingsPatch, Persona, PersonaLibrary, PromptDefaults, PromptLayer, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type PanelSection =
   | "ai-config"
@@ -142,17 +162,35 @@ export function openCharacterDetail(character?: CharacterItem | null) {
 export const ready = signal(false);
 export const dataRoot = signal("");
 export const characters = signal<CharacterItem[]>([]);
-export const roxyCharacter = computed(
-  () => characters().find((character) => isRoxyCharacter(character)) ?? null,
+export const builtinAssistantCharacter = computed(
+  () =>
+    characters().find((character) => isBuiltinAssistantShellCharacter(character)) ??
+    characters().find((character) => isBuiltinAssistantCharacter(character)) ??
+    null,
 );
+export const builtinAssistantModeKey = signal<string>("roxy");
 export const characterDetail = signal<CharacterItem | null>(null);
 export const selected = signal<CharacterItem | null>(null);
+export const activeBuiltinAssistantMode = computed<BuiltinAssistantDef | null>(
+  () => {
+    if (!isBuiltinAssistantCharacter(selected())) return null;
+    return builtinAssistantByKey(builtinAssistantModeKey()) ?? ROXY_ASSISTANT;
+  },
+);
 export const chats = signal<ChatItem[]>([]);
 export const currentChat = signal<ChatData | null>(null);
 export const draft = signal("");
 export const sending = signal(false);
 export const streamingText = signal("");
 export const generationStatus = signal("");
+export interface GenerationActivityStep {
+  id: number;
+  label: string;
+  detail: string;
+  status: "running" | "done" | "error";
+}
+export const generationSteps = signal<GenerationActivityStep[]>([]);
+export const generationStartedAt = signal(0);
 export const streamId = signal("");
 export type GenerationAction =
   | "send"
@@ -201,6 +239,11 @@ export function characterId(character: CharacterItem): string {
   return fileStem(character.avatar);
 }
 
+function builtinAssistantName(character: CharacterItem): string {
+  if (isBuiltinAssistantShellCharacter(character)) return BUILTIN_ASSISTANT_NAME;
+  return builtinAssistantForCharacter(character)?.name ?? "内置助手";
+}
+
 export function isGroupCharacter(character: CharacterItem | null | undefined): boolean {
   return !!character && typeof character.group_id === "string" && character.group_id !== "";
 }
@@ -237,7 +280,9 @@ export function groupVirtualCharacter(group: GroupInfo): CharacterItem {
 }
 
 export const chatTargets = computed<CharacterItem[]>(() => [
-  ...characters().filter((character) => !isRoxyCharacter(character)),
+  ...characters().filter(
+    (character) => !isBuiltinAssistantCharacter(character),
+  ),
   ...groups().map(groupVirtualCharacter),
 ]);
 
@@ -517,8 +562,8 @@ export async function createCustomChat(options: CustomChatOptions): Promise<bool
 }
 
 export async function startNewChatFor(character: CharacterItem) {
-  if (isRoxyCharacter(character)) {
-    await openRoxyAssistant();
+  if (isBuiltinAssistantCharacter(character)) {
+    await openActiveBuiltinAssistant();
     return;
   }
   try {
@@ -573,18 +618,74 @@ export async function selectCharacter(character: CharacterItem) {
   }
 }
 
-export async function openRoxyAssistant() {
-  const roxy = roxyCharacter() ?? (await ensureRoxyCharacter());
-  if (!roxy) return;
-  await ensureRoxySprites(roxy);
-  const setup = await ensureRoxySetup();
-  openChatPane();
-  goToChat();
-  await selectCharacter(roxy);
-  const chat = currentChat();
-  if (chat) {
-    await ensureRoxyChatConfigured(roxy, chat.file_name, setup);
+export async function openBuiltinAssistant(mode: BuiltinAssistantDef) {
+  try {
+    chatError.set("");
+    const shell = await ensureBuiltinAssistantShell();
+    if (!shell) return;
+    const setup = await ensureBuiltinAssistantSetup(mode);
+    const character = await applyBuiltinAssistantModeAvatar(mode, shell);
+    await ensureBuiltinAssistantModeSprites(mode, character);
+    builtinAssistantModeKey.set(mode.key);
+    const file = await ensureBuiltinAssistantModeChat(mode, character, setup);
+    if (selected()?.avatar !== character.avatar) {
+      selected.set(character);
+      currentChat.set(null);
+      contextStats.set(null);
+      deletedMessage.set(null);
+      streamingText.set("");
+      chatSearchSeq += 1;
+      chatSearchResults.set([]);
+    }
+    await refreshChatList(character);
+    await reloadChat(character, file);
+    await ensureBuiltinAssistantChatConfigured(mode, character, file, setup);
+    openChatPane();
+    goToChat();
+  } catch (error) {
+    chatError.set(`打开内置助手失败：${messageOf(error)}`);
   }
+}
+
+export async function resetBuiltinAssistantChat(): Promise<boolean> {
+  const character = selected();
+  const chat = currentChat();
+  const mode = activeBuiltinAssistantMode();
+  if (
+    !character ||
+    !chat ||
+    !mode ||
+    !isBuiltinAssistantCharacter(character) ||
+    sending()
+  ) {
+    return false;
+  }
+  try {
+    chatError.set("");
+    notice.set("");
+    streamingText.set("");
+    chatSearchSeq += 1;
+    chatSearchResults.set([]);
+    await Tavern.deleteChat(characterId(character), chat.file_name);
+    const setup = await ensureBuiltinAssistantSetup(mode);
+    const file = await ensureBuiltinAssistantModeChat(mode, character, setup);
+    await refreshChatList(character);
+    await reloadChat(character, file);
+    notice.set(`${mode.name} 的对话已重置`);
+    return true;
+  } catch (error) {
+    chatError.set(`重置对话失败：${messageOf(error)}`);
+    return false;
+  }
+}
+
+export async function openActiveBuiltinAssistant() {
+  await openBuiltinAssistant(builtinAssistantDefaultMode());
+}
+
+export async function openRoxyAssistant() {
+  const mode = builtinAssistantByKey("roxy") ?? ROXY_ASSISTANT;
+  await openBuiltinAssistant(mode);
 }
 
 export async function openChat(chat: ChatItem, target?: CharacterItem) {
@@ -616,9 +717,9 @@ export async function deleteChat(
   file: string,
   mode: DeleteChatMode = "simple",
 ) {
-  if (isRoxyCharacter(character)) {
+  if (isBuiltinAssistantCharacter(character)) {
     chatError.set("");
-    notice.set("Roxy 的内置对话会永久保留，不能删除。");
+    notice.set(`${builtinAssistantName(character)} 的内置对话会永久保留，不能删除。`);
     return;
   }
   try {
@@ -656,8 +757,8 @@ export async function renameChat(
   file: string,
   newName: string,
 ): Promise<boolean> {
-  if (isRoxyCharacter(character)) {
-    notice.set("Roxy 的内置对话不支持重命名。");
+  if (isBuiltinAssistantCharacter(character)) {
+    notice.set(`${builtinAssistantName(character)} 的内置对话不支持重命名。`);
     return false;
   }
   try {
@@ -799,8 +900,8 @@ export async function branchChat(
   newName = "",
 ) {
   if (sending()) return;
-  if (isRoxyCharacter(character)) {
-    notice.set("Roxy 的内置对话不支持分支。");
+  if (isBuiltinAssistantCharacter(character)) {
+    notice.set(`${builtinAssistantName(character)} 的内置对话不支持分支。`);
     return;
   }
   try {
@@ -998,7 +1099,10 @@ async function refreshCharactersInternal(selectAvatar?: string) {
       }
     }
   }
-  if (!target) target = list.find((item) => !isRoxyCharacter(item)) ?? list[0];
+  if (!target) {
+    target =
+      list.find((item) => !isBuiltinAssistantCharacter(item)) ?? list[0];
+  }
   if (target) {
     if (!selected() || selected()!.avatar !== target.avatar) {
       await selectCharacter(target);
@@ -1021,27 +1125,152 @@ export async function importPromptPreset(
   ) as PromptPreset;
 }
 
-interface RoxySetup {
+interface BuiltinAssistantSetup {
   presetId: string | null;
 }
 
-async function applyRoxyAvatar(character: CharacterItem): Promise<CharacterItem> {
+export function builtinAssistantDefaultMode(): BuiltinAssistantDef {
+  return builtinAssistantByKey(builtinAssistantModeKey()) ?? ROXY_ASSISTANT;
+}
+
+function assistantFieldsMatch(
+  character: CharacterItem,
+  fields: CharacterFields,
+): boolean {
+  return (
+    character.name === fields.name &&
+    character.description === fields.description &&
+    character.personality === fields.personality &&
+    character.scenario === fields.scenario &&
+    character.first_mes === fields.first_mes &&
+    character.mes_example === fields.mes_example &&
+    character.system_prompt === fields.system_prompt &&
+    character.post_history_instructions === fields.post_history_instructions &&
+    character.creator_notes === fields.creator_notes &&
+    JSON.stringify(character.tags ?? []) === JSON.stringify(fields.tags)
+  );
+}
+
+async function saveBuiltinAssistantBook(character: CharacterItem): Promise<void> {
+  try {
+    await Tavern.saveCharacterBook(
+      characterId(character),
+      JSON.stringify(ROXY_CHARACTER_BOOK),
+    );
+  } catch {
+    // Keep the card update even if the manual sync fails.
+  }
+}
+
+async function ensureBuiltinAssistantShell(): Promise<CharacterItem | null> {
+  try {
+    const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
+    let shell = list.find(isBuiltinAssistantShellCharacter) ?? null;
+    if (!shell) {
+      const legacyRoxy = list.find(isRoxyCharacter) ?? null;
+      if (legacyRoxy) {
+        try {
+          const cardJson = await Tavern.buildCharacterCard(
+            JSON.stringify(BUILTIN_ASSISTANT_FIELDS),
+            JSON.stringify(BUILTIN_ASSISTANT_CARD_BASE),
+          );
+          shell = JSON.parse(
+            await Tavern.updateCharacter(characterId(legacyRoxy), cardJson),
+          ) as CharacterItem;
+          await saveBuiltinAssistantBook(shell);
+        } catch {
+          shell = null;
+        }
+      }
+    }
+    if (!shell) {
+      const cardJson = await Tavern.buildCharacterCard(
+        JSON.stringify(BUILTIN_ASSISTANT_FIELDS),
+        JSON.stringify(BUILTIN_ASSISTANT_CARD_BASE),
+      );
+      shell = JSON.parse(await Tavern.createCharacter(cardJson)) as CharacterItem;
+    } else if (!assistantFieldsMatch(shell, BUILTIN_ASSISTANT_FIELDS)) {
+      try {
+        const cardJson = await Tavern.buildCharacterCard(
+          JSON.stringify(BUILTIN_ASSISTANT_FIELDS),
+          JSON.stringify(BUILTIN_ASSISTANT_CARD_BASE),
+        );
+        shell = JSON.parse(
+          await Tavern.updateCharacter(characterId(shell), cardJson),
+        ) as CharacterItem;
+        await saveBuiltinAssistantBook(shell);
+      } catch {
+        // Keep existing card if update fails.
+      }
+    } else {
+      await saveBuiltinAssistantBook(shell);
+    }
+    for (const character of list) {
+      if (!isBuiltinAssistantCharacter(character)) continue;
+      if (shell && characterId(character) === characterId(shell)) continue;
+      try {
+        await Tavern.deleteCharacter(characterId(character));
+      } catch {
+        // Legacy cleanup is best effort.
+      }
+    }
+    try {
+      const books = JSON.parse(await Tavern.listWorldBooks()) as WorldBookItem[];
+      const legacyBook = books.find(
+        (book) =>
+          book.file_id === NYX_MANUAL_NAME || book.name === NYX_MANUAL_NAME,
+      );
+      if (legacyBook) {
+        await Tavern.deleteWorldBook(legacyBook.file_id);
+      }
+    } catch {
+      // Legacy manual cleanup is best effort.
+    }
+    const refreshed = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
+    characters.set(refreshed);
+    if (shell) {
+      return (
+        refreshed.find(
+          (character) => characterId(character) === characterId(shell!),
+        ) ?? shell
+      );
+    }
+    return null;
+  } catch (error) {
+    chatError.set(`初始化内置助手失败：${messageOf(error)}`);
+    return null;
+  }
+}
+
+async function applyBuiltinAssistantModeAvatar(
+  mode: BuiltinAssistantDef,
+  character: CharacterItem,
+): Promise<CharacterItem> {
   try {
     const id = characterId(character);
     const updated = JSON.parse(
       await Tavern.setCharacterAvatar(
         id,
-        decodeRoxyAsset(ROXY_AVATAR_BASE64),
+        mode.decodeAsset(mode.assetFiles["default"]),
       ),
     ) as CharacterItem;
     invalidateAvatarCache(id);
+    characters.update((list) =>
+      list.map((item) => (item.avatar === updated.avatar ? updated : item)),
+    );
+    if (selected()?.avatar === updated.avatar) {
+      selected.set(updated);
+    }
     return updated;
   } catch {
     return character;
   }
 }
 
-async function ensureRoxySprites(character: CharacterItem): Promise<void> {
+async function ensureBuiltinAssistantModeSprites(
+  mode: BuiltinAssistantDef,
+  character: CharacterItem,
+): Promise<void> {
   try {
     const id = characterId(character);
     const raw = await Tavern.getCharacterSprites(id);
@@ -1049,66 +1278,185 @@ async function ensureRoxySprites(character: CharacterItem): Promise<void> {
       default?: { name?: string } | null;
       emotions?: Record<string, { name?: string } | undefined>;
     };
-    const entries = Object.entries(ROXY_ASSET_FILES);
-    const missing = entries.filter(([emotion]) => {
-      const record =
-        emotion === "default"
-          ? library.default
-          : library.emotions?.[emotion];
-      return record?.name !== `roxy-${emotion}.png`;
-    });
+    const missing = Object.entries(mode.assetFiles).filter(
+      ([emotion]) => {
+        const record =
+          emotion === "default"
+            ? library.default
+            : library.emotions?.[emotion];
+        return record?.name !== `${mode.assetPrefix}-${emotion}.png`;
+      },
+    );
     if (missing.length === 0) return;
     for (const [emotion, encoded] of missing) {
       await Tavern.importCharacterSprite(
         id,
         emotion,
-        `roxy-${emotion}.png`,
-        decodeRoxyAsset(encoded),
+        `${mode.assetPrefix}-${emotion}.png`,
+        mode.decodeAsset(encoded),
       );
     }
     await loadCharacterSprites(character);
   } catch {
-    // Visual assets are decorative; never block opening Roxy.
+    // Visual assets are decorative; never block opening an assistant.
   }
 }
 
-async function ensureRoxyCharacter(): Promise<CharacterItem> {
-  const list = JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
-  const existing = list.find((character) => isRoxyCharacter(character));
-  if (existing) return existing;
-  const cardJson = await Tavern.buildCharacterCard(
-    JSON.stringify(ROXY_FIELDS),
-    JSON.stringify(ROXY_CARD_BASE),
-  );
-  const created = JSON.parse(
-    await Tavern.createCharacter(cardJson),
-  ) as CharacterItem;
-  return applyRoxyAvatar(created);
+function builtinFallbackPromptLayers(): PromptLayer[] {
+  return [
+    "system_prompt",
+    "world_info",
+    "persona",
+    "description",
+    "personality",
+    "scenario",
+    "world_info_after",
+    "mes_example",
+    "dynamic_world_info",
+    "post_history",
+  ].map((id) => ({
+    id,
+    enabled: true,
+    role: "system",
+    content: null,
+    section:
+      id === "dynamic_world_info" || id === "post_history"
+        ? "tail"
+        : "prefix",
+    injection_position: null,
+    injection_depth: null,
+    injection_order: null,
+    outlet_name: null,
+  }));
 }
 
-async function ensureRoxyPreset(): Promise<string | null> {
+function builtinDefaultPromptLayers(): PromptLayer[] {
+  const defaults = promptDefaults()?.layers ?? [];
+  return defaults.length > 0 ? defaults : builtinFallbackPromptLayers();
+}
+
+function builtinSharedRulesLayer(): PromptLayer {
+  return {
+    id: "builtin_shared_rules",
+    enabled: true,
+    role: "system",
+    content: BUILTIN_ASSISTANT_SHARED_RULES,
+    section: "prefix",
+    injection_position: null,
+    injection_depth: null,
+    injection_order: null,
+    outlet_name: null,
+  };
+}
+
+function builtinPersonaLayer(
+  mode: BuiltinAssistantDef,
+  emotionTagsEnabled: boolean,
+): PromptLayer {
+  return {
+    id: "builtin_mode_persona",
+    enabled: true,
+    role: "system",
+    content: builtinAssistantPersonaPrompt(mode, emotionTagsEnabled),
+    section: "prefix",
+    injection_position: null,
+    injection_depth: null,
+    injection_order: null,
+    outlet_name: null,
+  };
+}
+
+const BUILTIN_SHARED_LAYER_IDS = [
+  "persona",
+  "world_info",
+  "world_info_after",
+  "dynamic_world_info",
+  "post_history",
+] as const;
+
+const BUILTIN_CHARACTER_LAYER_IDS = new Set([
+  "system_prompt",
+  "description",
+  "personality",
+  "scenario",
+  "mes_example",
+]);
+
+function builtinSharedPromptLayers(): PromptLayer[] {
+  const defaults = builtinDefaultPromptLayers();
+  const fallback = builtinFallbackPromptLayers();
+  return BUILTIN_SHARED_LAYER_IDS.map(
+    (id) =>
+      defaults.find((layer) => layer.id === id) ??
+      fallback.find((layer) => layer.id === id)!,
+  );
+}
+
+function withBuiltinAssistantLayers(
+  layers: PromptLayer[] | null,
+  mode: BuiltinAssistantDef,
+  emotionTagsEnabled: boolean,
+): PromptLayer[] {
+  const custom = (layers ?? []).filter(
+    (layer) =>
+      layer.id !== "builtin_mode_persona" &&
+      layer.id !== "builtin_shared_rules" &&
+      !BUILTIN_CHARACTER_LAYER_IDS.has(layer.id) &&
+      !(BUILTIN_SHARED_LAYER_IDS as readonly string[]).includes(layer.id),
+  );
+  return [
+    builtinSharedRulesLayer(),
+    builtinPersonaLayer(mode, emotionTagsEnabled),
+    ...custom,
+    ...builtinSharedPromptLayers(),
+  ];
+}
+
+async function ensureBuiltinAssistantPreset(
+  mode: BuiltinAssistantDef,
+): Promise<string | null> {
   const library = JSON.parse(
     await Tavern.listPromptPresets(),
   ) as PromptPresetLibrary;
   const record =
-    library.presets.find((preset) => preset.name === ROXY_PROMPT_PRESET_NAME) ??
-    null;
+    library.presets.find((preset) => preset.name === mode.presetName) ?? null;
+  const previousActive = library.active_id ?? null;
+  const emotionTagsEnabled = preferences().assistant_emotion_tags === true;
+  const postHistory = builtinAssistantPostHistory(mode, emotionTagsEnabled);
+  let imported: PromptPreset;
+  if (mode.presetSource) {
+    imported = JSON.parse(
+      await Tavern.importPromptPreset(mode.presetSource, mode.presetName),
+    ) as PromptPreset;
+    imported.layers = withBuiltinAssistantLayers(
+      imported.layers,
+      mode,
+      emotionTagsEnabled,
+    );
+  } else {
+    imported = {
+      name: mode.presetName,
+      layers: withBuiltinAssistantLayers(null, mode, emotionTagsEnabled),
+      disabled_layers: [],
+      post_history_instructions: null,
+      regex_scripts: record?.regex_scripts ?? [],
+    };
+  }
+  imported.name = mode.presetName;
+  imported.post_history_instructions = postHistory;
   const upToDate =
     record &&
-    record.layers == null &&
-    (record.disabled_layers ?? []).length === 0 &&
-    record.post_history_instructions === ROXY_PROMPT_POST_HISTORY;
+    JSON.stringify(record.layers ?? null) ===
+      JSON.stringify(imported.layers ?? null) &&
+    JSON.stringify(record.disabled_layers ?? []) ===
+      JSON.stringify(imported.disabled_layers ?? []) &&
+    (record.post_history_instructions ?? null) ===
+      (imported.post_history_instructions ?? null) &&
+    JSON.stringify(record.regex_scripts ?? []) ===
+      JSON.stringify(imported.regex_scripts ?? []);
   if (upToDate) return record.id;
-  const previousActive = library.active_id ?? null;
   const raw = await Tavern.savePromptPreset(
-    JSON.stringify({
-      ...(record ? { id: record.id } : {}),
-      name: ROXY_PROMPT_PRESET_NAME,
-      layers: null,
-      disabled_layers: [],
-      post_history_instructions: ROXY_PROMPT_POST_HISTORY,
-      regex_scripts: record?.regex_scripts ?? [],
-    }),
+    JSON.stringify({ ...imported, ...(record ? { id: record.id } : {}) }),
   );
   const saved = JSON.parse(raw) as PromptPresetRecord;
   if (previousActive !== saved.id) {
@@ -1118,75 +1466,88 @@ async function ensureRoxyPreset(): Promise<string | null> {
   return saved.id;
 }
 
-async function ensureRoxySetup(): Promise<RoxySetup> {
-  await ensureRoxyCharacter();
-  const presetId = await ensureRoxyPreset();
+export async function syncBuiltinAssistantPresets(): Promise<void> {
+  for (const mode of BUILTIN_ASSISTANTS) {
+    await ensureBuiltinAssistantPreset(mode);
+  }
+}
+
+async function ensureBuiltinAssistantSetup(
+  mode: BuiltinAssistantDef,
+): Promise<BuiltinAssistantSetup> {
+  const presetId = await ensureBuiltinAssistantPreset(mode);
   return { presetId };
 }
 
-function summarizeNames(names: string[], limit = 12): string {
-  if (names.length === 0) return "无";
-  const shown = names.slice(0, limit).join("、");
-  return names.length > limit
-    ? `${shown} 等 ${names.length} 个`
-    : shown;
-}
-
-async function buildRoxyEnvironmentNote(): Promise<string> {
-  const cfg = config();
-  const modelConfigured = cfg.base_url.trim() !== "" && cfg.model.trim() !== "";
-  const books = JSON.parse(await Tavern.listWorldBooks()) as WorldBookItem[];
-  const library = JSON.parse(
-    await Tavern.listPromptPresets(),
-  ) as PromptPresetLibrary;
-  const characterNames = characters()
-    .filter((character) => !isRoxyCharacter(character))
-    .map((character) => character.name);
-  const personaName =
-    cfg.personas?.find((persona) => persona.id === cfg.active_persona_id)?.name ||
-    cfg.user_name ||
-    "未设置";
-  const otherBooks = books
-    .filter((book) => !isRoxyManualBook(book.file_id))
-    .map((book) => book.name || book.file_id);
-  const presetNames = library.presets.map((preset) => preset.name);
-  return [
-    "【酒馆当前状态（自动生成，供回答时参考；如需最新状态可重新打开 Roxy）】",
-    `- 模型接口：${
-      modelConfigured
-        ? `已配置（${cfg.provider || "custom"} / ${cfg.model}）`
-        : "未配置（需要到“API 连接”设置）"
-    }`,
-    `- 当前全局人设：${personaName}`,
-    `- 角色卡：${characterNames.length} 个（${summarizeNames(characterNames)}）`,
-    `- 世界书：${books.length} 本（含 Roxy 内嵌世界书《${ROXY_MANUAL_NAME}》${otherBooks.length > 0 ? `；其他：${summarizeNames(otherBooks)}` : ""}）`,
-    `- 提示词预设：${library.presets.length} 个（${summarizeNames(presetNames)}）`,
-    `- 内置助手内嵌《${ROXY_MANUAL_NAME}》世界书，绑定《Roxy 助手》预设，并跟随用户当前全局人设。`,
-  ].join("\n");
-}
-
-async function ensureRoxyChatConfigured(
+async function ensureBuiltinAssistantChatConfigured(
+  mode: BuiltinAssistantDef,
   character: CharacterItem,
   file: string,
-  setup: RoxySetup,
+  setup: BuiltinAssistantSetup,
 ) {
   try {
-    const override = await buildRoxyEnvironmentNote();
     const raw = await Tavern.saveChatBindings(
       characterId(character),
       file,
       JSON.stringify({
         prompt_preset_id: setup.presetId,
         active_world_books: [],
-        prompt_override: override,
+        prompt_override: "",
       }),
     );
     const view = JSON.parse(raw) as ChatBindingsView;
     chatBindings.set(view);
     chatBindingsRevision.update((value) => value + 1);
   } catch (error) {
-    chatError.set(`初始化 Roxy 对话绑定失败：${messageOf(error)}`);
+    chatError.set(`初始化 ${mode.name} 模式对话绑定失败：${messageOf(error)}`);
   }
+}
+
+async function findBuiltinAssistantModeChat(
+  character: CharacterItem,
+  presetId: string | null,
+): Promise<string | null> {
+  if (!presetId) return null;
+  try {
+    const list = JSON.parse(
+      await Tavern.characterChats(characterId(character)),
+    ) as ChatItem[];
+    for (const chat of list) {
+      try {
+        const raw = await Tavern.getChatBindings(
+          characterId(character),
+          chat.file_name,
+        );
+        const bindings = JSON.parse(raw) as ChatBindingsView;
+        if (bindings.prompt_preset_id === presetId) return chat.file_name;
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function ensureBuiltinAssistantModeChat(
+  mode: BuiltinAssistantDef,
+  character: CharacterItem,
+  setup: BuiltinAssistantSetup,
+): Promise<string> {
+  let file = await findBuiltinAssistantModeChat(character, setup.presetId);
+  if (!file) {
+    const created = JSON.parse(
+      await Tavern.createChat(
+        characterId(character),
+        config().user_name,
+        mode.fields.first_mes ?? "",
+      ),
+    ) as ChatData;
+    file = created.file_name;
+  }
+  await ensureBuiltinAssistantChatConfigured(mode, character, file, setup);
+  return file;
 }
 
 export async function boot() {
@@ -1216,7 +1577,7 @@ export async function boot() {
       await Tavern.promptDefaults(),
     ) as PromptDefaults;
     promptDefaults.set(defaults);
-    await ensureRoxyCharacter();
+    await ensureBuiltinAssistantShell();
     const list = await refreshCharactersInternal();
     ready.set(true);
     if (list[0] && page() === "panel" && panelSection() === "characters") {
@@ -1258,8 +1619,11 @@ export async function showCharacterDetail(character: CharacterItem) {
   try {
     charactersError.set("");
     characterDetail.set(character);
-    if (isRoxyCharacter(character)) {
-      await ensureRoxySprites(character);
+    if (isBuiltinAssistantCharacter(character)) {
+      const mode = isBuiltinAssistantShellCharacter(character)
+        ? builtinAssistantDefaultMode()
+        : builtinAssistantForCharacter(character);
+      if (mode) await ensureBuiltinAssistantModeSprites(mode, character);
     }
     const full = JSON.parse(
       await Tavern.getCharacter(characterId(character)),
@@ -1314,8 +1678,10 @@ export async function updateCharacter(
   fields: CharacterFields,
   avatarBytes?: Uint8Array | null,
 ): Promise<boolean> {
-  if (isRoxyCharacter(character)) {
-    charactersError.set("Roxy 是内置助手，暂不支持修改。");
+  if (isBuiltinAssistantCharacter(character)) {
+    charactersError.set(
+      `${builtinAssistantName(character)} 是内置助手，暂不支持修改。`,
+    );
     return false;
   }
   try {
@@ -1385,8 +1751,8 @@ export async function exportCharacterPng(
 }
 
 export async function deleteCharacter(character: CharacterItem) {
-  if (isRoxyCharacter(character)) {
-    charactersError.set("Roxy 是内置助手，不能删除。");
+  if (isBuiltinAssistantCharacter(character)) {
+    charactersError.set(`${builtinAssistantName(character)} 是内置助手，不能删除。`);
     return;
   }
   try {
@@ -1419,6 +1785,10 @@ export async function deleteCharacter(character: CharacterItem) {
 }
 
 export async function startChatWith(character: CharacterItem) {
+  if (isBuiltinAssistantCharacter(character)) {
+    await openActiveBuiltinAssistant();
+    return;
+  }
   openChatPane();
   goToChat();
   if (selected()?.avatar !== character.avatar) {
@@ -1430,6 +1800,10 @@ export async function startChatWithGreeting(
   character: CharacterItem,
   greeting: string,
 ) {
+  if (isBuiltinAssistantCharacter(character)) {
+    await openActiveBuiltinAssistant();
+    return;
+  }
   openChatPane();
   goToChat();
   if (selected()?.avatar !== character.avatar) {
@@ -1512,15 +1886,52 @@ export async function toggleActiveWorldBook(fileId: string) {
   }
 }
 
-const ROXY_TOOL_LABELS: Record<string, string> = Object.fromEntries(
-  ROXY_TOOLS.map((tool) => [
-    tool.function.name,
-    tool.function.description.split(/[：:。]/)[0] || tool.function.name,
-  ]),
-);
+const ROXY_TOOL_LABELS: Record<string, string> = {
+  read: "读取工作区",
+  write: "写入工作区",
+  edit: "编辑工作区",
+  bash: "执行应用命令",
+};
 
 function roxyToolLabel(name: string): string {
   return ROXY_TOOL_LABELS[name] ?? name;
+}
+
+let nextGenerationStepId = 1;
+
+function roxyToolDetail(name: string, args: Record<string, unknown>): string {
+  if (name === "read" || name === "write" || name === "edit") {
+    const path = typeof args.path === "string" ? args.path : "";
+    if (name === "write") return `写入 ${path}`;
+    if (name === "edit") return `编辑 ${path}`;
+    return `读取 ${path}`;
+  }
+  if (name === "bash") {
+    const command = typeof args.command === "string" ? args.command.trim() : "";
+    return command.length > 80 ? `${command.slice(0, 80)}…` : command;
+  }
+  return JSON.stringify(args).slice(0, 80);
+}
+
+function pushGenerationStep(
+  label: string,
+  detail: string,
+): number {
+  const id = nextGenerationStepId++;
+  generationSteps.update((steps) => [
+    ...steps,
+    { id, label, detail, status: "running" },
+  ]);
+  return id;
+}
+
+function finishGenerationStep(
+  id: number,
+  status: "done" | "error",
+) {
+  generationSteps.update((steps) =>
+    steps.map((step) => (step.id === id ? { ...step, status } : step)),
+  );
 }
 
 async function pollGeneration(id: string, character: CharacterItem, file: string) {
@@ -1574,18 +1985,37 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const results: { tool_call_id: string; content: string }[] = [];
       for (const call of calls) {
-        generationStatus.set(`正在调用工具：${roxyToolLabel(call.name)}`);
-        let content: string;
+        let parsed: Record<string, unknown> = {};
         try {
-          const parsed = call.arguments.trim()
-            ? JSON.parse(call.arguments)
+          parsed = call.arguments.trim()
+            ? (JSON.parse(call.arguments) as Record<string, unknown>)
             : {};
-          content = await executeRoxyTool(call.name, parsed);
+        } catch {
+          parsed = {};
+        }
+        const label = roxyToolLabel(call.name);
+        const detail = roxyToolDetail(call.name, parsed);
+        const stepId = pushGenerationStep(label, detail);
+        generationStatus.set(`正在调用工具：${label} · ${detail}`);
+        let content: string;
+        let stepOk = true;
+        try {
+          content = await executeWorkspaceTool(call.name, parsed);
+          try {
+            const result = JSON.parse(content) as { ok?: unknown };
+            if (result && result.ok === false) stepOk = false;
+          } catch {
+            // Non-JSON text (such as read output) is a successful result.
+          }
         } catch (error) {
+          stepOk = false;
           content = JSON.stringify({ ok: false, error: messageOf(error) });
         }
+        finishGenerationStep(stepId, stepOk ? "done" : "error");
         results.push({ tool_call_id: call.id, content });
-        generationStatus.set("正在整理工具结果…");
+        generationStatus.set(
+          stepOk ? "正在整理工具结果…" : "工具执行失败，正在整理结果…",
+        );
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
       generationStatus.set("正在继续生成…");
@@ -1602,6 +2032,8 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
         streamId.set("");
         streamingText.set("");
         generationStatus.set("");
+        generationSteps.set([]);
+        generationStartedAt.set(0);
         if (action !== "impersonate" && nextChat) {
           currentChat.set(nextChat);
         }
@@ -1614,6 +2046,8 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
         streamId.set("");
         streamingText.set("");
         generationStatus.set("");
+        generationSteps.set([]);
+        generationStartedAt.set(0);
         chatError.set("");
         if (action !== "impersonate") {
           currentChat.set(nextChat);
@@ -1631,6 +2065,8 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
         streamId.set("");
         streamingText.set("");
         generationStatus.set("");
+        generationSteps.set([]);
+        generationStartedAt.set(0);
         chatError.set(
           snapshot.status === "cancelled"
             ? snapshot.error ?? "已取消生成"
@@ -1659,6 +2095,8 @@ async function runGeneration(
     sending.set(true);
     streamingText.set("");
     generationStatus.set("");
+    generationSteps.set([]);
+    generationStartedAt.set(Date.now());
   });
   chatError.set("");
   notice.set("");
@@ -1675,6 +2113,8 @@ async function runGeneration(
       streamId.set("");
       streamingText.set("");
       generationStatus.set("");
+      generationSteps.set([]);
+      generationStartedAt.set(0);
       chatError.set(messageOf(error));
     });
     if (!started && onStartFailure) onStartFailure();
@@ -2061,109 +2501,1007 @@ async function toolFindPersona(ref: string): Promise<Persona> {
   return found;
 }
 
-async function executeRoxyTool(name: string, argsValue: unknown): Promise<string> {
-  const args = toolObject(argsValue);
-  if (name === "get_app_state") {
-    const cfg = config();
-    const list = await toolCharacters();
-    const books = await toolWorldBooks();
-    const presets = await toolPromptPresetRecords();
-    const library = await toolPersonaLibrary();
-    return JSON.stringify({
-      model_configured: cfg.base_url.trim() !== "" && cfg.model.trim() !== "",
-      provider: cfg.provider,
-      api_format: cfg.api_format,
-      model: cfg.model,
-      active_persona: library.personas.find((p) => p.id === library.active_id)?.name ?? null,
-      active_preset: presets.find((p) => p.id === config().active_prompt_preset_id)?.name ?? null,
-      active_world_books: cfg.active_world_books,
-      characters: list.map((c) => c.name),
-      world_books: books.map((b) => b.name || b.file_id),
-      prompt_presets: presets.map((p) => p.name),
-      personas: library.personas.map((p) => p.name),
-      selected_character: selected()?.name ?? null,
-      current_chat: currentChat()?.file_name ?? null,
-    });
+type WorkspaceResourceKind =
+  | "status"
+  | "config"
+  | "character"
+  | "worldbook"
+  | "preset"
+  | "persona"
+  | "chat";
+
+interface WorkspaceResourcePath {
+  kind: WorkspaceResourceKind;
+  path: string;
+  id?: string;
+  characterId?: string;
+  file?: string;
+}
+
+function workspaceHasOwn(object: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+function workspaceNormalizePath(raw: string): string {
+  const trimmed = toolText(raw).trim();
+  if (!trimmed) throw new Error("路径不能为空");
+  if (trimmed.includes("\0") || trimmed.includes("\\")) {
+    throw new Error("路径包含非法字符");
   }
-  if (name === "list_characters") {
-    const list = await toolCharacters();
-    const result = [];
-    for (const character of list) {
-      let chatCount = 0;
-      try {
-        chatCount = (JSON.parse(await Tavern.characterChats(characterId(character))) as ChatItem[]).length;
-      } catch {
-        chatCount = 0;
-      }
-      const book = character.character_book as Record<string, unknown> | null;
-      result.push({
-        name: character.name,
-        avatar_id: characterId(character),
-        creator: character.creator,
-        version: character.character_version,
-        tags: character.tags,
-        built_in: isRoxyCharacter(character),
-        linked_world: toolObject(character.extensions).world ?? null,
-        embedded_book_entries: Array.isArray(book?.entries) ? book!.entries.length : 0,
-        chat_count: chatCount,
-      });
+  let path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  path = path.replace(/\/+/g, "/");
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  for (const part of path.split("/")) {
+    if (part === "." || part === "..") throw new Error("路径不能包含 . 或 ..");
+  }
+  return path;
+}
+
+function workspaceJsonId(segment: string, label: string): string {
+  if (!segment.toLowerCase().endsWith(".json")) {
+    throw new Error(`${label}路径需要以 .json 结尾`);
+  }
+  const id = segment.slice(0, -5).trim();
+  if (!id) throw new Error(`${label}路径缺少 id`);
+  return id;
+}
+
+function parseWorkspaceResource(raw: string): WorkspaceResourcePath {
+  const path = workspaceNormalizePath(raw);
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length === 1 && parts[0] === "status.json") {
+    return { kind: "status", path };
+  }
+  if (
+    parts.length === 2 &&
+    parts[0] === "config" &&
+    parts[1].toLowerCase() === "app.json"
+  ) {
+    return { kind: "config", path };
+  }
+  if (parts.length === 2 && parts[0] === "characters") {
+    return {
+      kind: "character",
+      path,
+      id: workspaceJsonId(parts[1], "角色"),
+    };
+  }
+  if (parts.length === 2 && parts[0] === "worldbooks") {
+    return {
+      kind: "worldbook",
+      path,
+      id: workspaceJsonId(parts[1], "世界书"),
+    };
+  }
+  if (parts.length === 2 && parts[0] === "presets") {
+    return {
+      kind: "preset",
+      path,
+      id: workspaceJsonId(parts[1], "预设"),
+    };
+  }
+  if (parts.length === 2 && parts[0] === "personas") {
+    return {
+      kind: "persona",
+      path,
+      id: workspaceJsonId(parts[1], "人设"),
+    };
+  }
+  if (parts.length === 3 && parts[0] === "chats") {
+    if (!parts[2].toLowerCase().endsWith(".jsonl")) {
+      throw new Error("聊天文件路径需要以 .jsonl 结尾");
     }
-    return JSON.stringify({ characters: result });
+    return {
+      kind: "chat",
+      path,
+      characterId: parts[1],
+      file: parts[2],
+    };
   }
-  if (name === "get_character") {
-    const character = await toolFindCharacter(toolText(args.name));
-    return JSON.stringify({
-      name: character.name,
-      description: character.description,
-      personality: character.personality,
-      scenario: character.scenario,
-      first_mes: character.first_mes,
-      mes_example: character.mes_example,
-      system_prompt: character.system_prompt,
-      post_history_instructions: character.post_history_instructions,
-      creator_notes: character.creator_notes,
-      tags: character.tags,
-      alternate_greetings: character.alternate_greetings,
-      nickname: character.nickname,
-      creator: character.creator,
-      version: character.character_version,
-      character_book: character.character_book,
-      extensions: character.extensions,
-    });
-  }
-  if (name === "create_character") {
-    const rawName = toolText(args.name).trim();
-    if (!rawName) throw new Error("角色名称不能为空");
-    const fields = toolCharacterFields(args);
-    if (!fields.name.trim()) fields.name = rawName;
-    let cardJson: string;
-    if (Array.isArray(args.character_book_entries)) {
-      const book = toolCharacterBookFromArgs(args.character_book_entries, fields.name);
-      cardJson = await Tavern.buildCharacterCard(
-        JSON.stringify(fields),
-        JSON.stringify({ spec: "chara_card_v2", spec_version: "2.0", creator: "酒馆", character_version: "1.0", character_book: book }),
+  throw new Error(
+    `未知工作区路径「${path}」。用 bash 的 ls 查看目录，或 bash help 查看说明。`,
+  );
+}
+
+async function workspaceFindCharacterMaybe(
+  ref: string,
+): Promise<CharacterItem | null> {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) return null;
+  const all = await toolCharacters();
+  return (
+    all.find(
+      (character) =>
+        characterId(character).toLowerCase() === wanted ||
+        character.name.toLowerCase() === wanted,
+    ) ?? null
+  );
+}
+
+async function workspaceFindWorldBookMaybe(
+  ref: string,
+): Promise<WorldBookItem | null> {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) return null;
+  const books = await toolWorldBooks();
+  return (
+    books.find(
+      (book) =>
+        book.file_id.toLowerCase() === wanted ||
+        (book.name ?? "").toLowerCase() === wanted,
+    ) ?? null
+  );
+}
+
+async function workspaceFindPresetMaybe(
+  ref: string,
+): Promise<PromptPresetRecord | null> {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) return null;
+  const presets = await toolPromptPresetRecords();
+  return (
+    presets.find(
+      (preset) =>
+        preset.id.toLowerCase() === wanted ||
+        preset.name.toLowerCase() === wanted,
+    ) ?? null
+  );
+}
+
+async function workspaceFindPersonaMaybe(
+  ref: string,
+): Promise<Persona | null> {
+  const wanted = ref.trim().toLowerCase();
+  if (!wanted) return null;
+  const library = await toolPersonaLibrary();
+  return (
+    library.personas.find(
+      (persona) =>
+        persona.id.toLowerCase() === wanted ||
+        persona.name.toLowerCase() === wanted,
+    ) ?? null
+  );
+}
+
+async function workspaceChatTargets(): Promise<CharacterItem[]> {
+  const all = await toolCharacters();
+  const groupTargets = groups().map(groupVirtualCharacter);
+  return [...all, ...groupTargets];
+}
+
+async function workspaceFindChatTarget(
+  ref: string,
+): Promise<CharacterItem> {
+  const wanted = ref.trim().toLowerCase();
+  const targets = await workspaceChatTargets();
+  const found = targets.find(
+    (target) =>
+      characterId(target).toLowerCase() === wanted ||
+      target.name.toLowerCase() === wanted,
+  );
+  if (!found) throw new Error(`找不到会话所属角色「${ref}」`);
+  return found;
+}
+
+async function workspaceCharacterDoc(
+  character: CharacterItem,
+): Promise<Record<string, unknown>> {
+  let characterBook: unknown = null;
+  try {
+    const rawBook = await Tavern.getCharacterBook(characterId(character));
+    const view = JSON.parse(rawBook) as { book: unknown };
+    if (view.book !== null && view.book !== undefined) {
+      characterBook = JSON.parse(
+        await Tavern.parseCharacterBook(
+          JSON.stringify(view.book),
+          character.name,
+        ),
       );
-    } else {
-      cardJson = await Tavern.buildCharacterCard(JSON.stringify(fields), "");
     }
-    const created = JSON.parse(await Tavern.createCharacter(cardJson)) as CharacterItem;
-    await refreshCharactersInternal();
-    return JSON.stringify({ ok: true, created: { name: created.name, avatar_id: characterId(created) } });
+  } catch {
+    characterBook = null;
   }
-  if (name === "update_character") {
-    const character = await toolFindCharacter(toolText(args.name));
-    if (isRoxyCharacter(character)) throw new Error("Roxy 是内置助手，不能修改");
-    const patch = toolObject(args.patch);
-    const fields = toolCharacterFields({ ...patch, name: patch.name ?? character.name }, character);
-    const cardJson = await Tavern.buildCharacterCard(JSON.stringify(fields), JSON.stringify(character));
-    const updated = JSON.parse(await Tavern.updateCharacter(characterId(character), cardJson)) as CharacterItem;
-    await refreshCharactersInternal();
-    if (selected()?.avatar === updated.avatar) selected.set(updated);
-    return JSON.stringify({ ok: true, updated: updated.name });
+  return {
+    id: characterId(character),
+    name: character.name,
+    built_in: isBuiltinAssistantCharacter(character),
+    description: character.description,
+    personality: character.personality,
+    scenario: character.scenario,
+    first_mes: character.first_mes,
+    mes_example: character.mes_example,
+    system_prompt: character.system_prompt,
+    post_history_instructions: character.post_history_instructions,
+    creator_notes: character.creator_notes,
+    creator: character.creator,
+    character_version: character.character_version,
+    tags: character.tags,
+    alternate_greetings: character.alternate_greetings,
+    nickname: character.nickname ?? "",
+    source: character.source ?? [],
+    group_only_greetings: character.group_only_greetings ?? [],
+    extensions: character.extensions ?? {},
+    character_book: characterBook,
+  };
+}
+
+async function workspaceWorldBookDoc(
+  book: WorldBookItem,
+): Promise<Record<string, unknown>> {
+  const rawText = await Tavern.readWorldBook(book.file_id);
+  const raw = toolObject(JSON.parse(rawText));
+  const entries = JSON.parse(
+    await Tavern.parseWorldEntries(rawText),
+  ) as WorldEntryItem[];
+  return {
+    file_id: book.file_id,
+    name: book.name || book.file_id,
+    description: toolText(raw.description),
+    built_in: isBuiltinAssistantManualBook(book.file_id),
+    entries,
+  };
+}
+
+async function workspaceChatDoc(
+  target: CharacterItem,
+  file: string,
+): Promise<Record<string, unknown>> {
+  const id = characterId(target);
+  const raw = await Tavern.readChat(id, file);
+  const chat = JSON.parse(raw) as ChatData;
+  let bindings: unknown = null;
+  try {
+    bindings = JSON.parse(await Tavern.getChatBindings(id, file));
+  } catch {
+    bindings = null;
   }
-  if (name === "delete_character") {
-    const character = await toolFindCharacter(toolText(args.name));
-    if (isRoxyCharacter(character)) throw new Error("Roxy 是内置助手，不能删除");
+  return {
+    character: target.name,
+    character_id: id,
+    file: chat.file_name ?? file,
+    bindings,
+    messages: chat.messages.map((message, index) => ({
+      index,
+      name: message.name,
+      is_user: message.is_user,
+      is_system: message.is_system,
+      visibility: message.visibility,
+      mes:
+        message.mes.length > 4000
+          ? `${message.mes.slice(0, 4000)}…`
+          : message.mes,
+    })),
+  };
+}
+
+async function workspaceReadStatus(): Promise<Record<string, unknown>> {
+  const cfg = config();
+  const list = await toolCharacters();
+  const books = await toolWorldBooks();
+  const presets = await toolPromptPresetRecords();
+  const library = await toolPersonaLibrary();
+  const activePresetId = activePromptPresetId() ?? cfg.active_prompt_preset_id ?? null;
+  return {
+    model_configured: cfg.base_url.trim() !== "" && cfg.model.trim() !== "",
+    provider: cfg.provider,
+    api_format: cfg.api_format,
+    model: cfg.model,
+    active_persona:
+      library.personas.find((item) => item.id === library.active_id)?.name ??
+      null,
+    active_preset:
+      presets.find((item) => item.id === activePresetId)?.name ?? null,
+    active_world_books: cfg.active_world_books,
+    characters: list.map((character) => ({
+      id: characterId(character),
+      name: character.name,
+      built_in: isBuiltinAssistantCharacter(character),
+    })),
+    world_books: books.map((book) => ({
+      file_id: book.file_id,
+      name: book.name || book.file_id,
+      built_in: isBuiltinAssistantManualBook(book.file_id),
+    })),
+    prompt_presets: presets.map((preset) => ({
+      id: preset.id,
+      name: preset.name,
+      built_in: isBuiltinAssistantPresetName(preset.name),
+    })),
+    personas: library.personas.map((persona) => ({
+      id: persona.id,
+      name: persona.name,
+    })),
+    selected_character: selected()?.name ?? null,
+    current_chat: currentChat()?.file_name ?? null,
+    workspace: {
+      paths: [
+        "/status.json",
+        "/config/app.json",
+        "/characters/<id>.json",
+        "/worldbooks/<file_id>.json",
+        "/presets/<id>.json",
+        "/personas/<id>.json",
+        "/chats/<角色id>/<会话>.jsonl",
+      ],
+      tools: ["read", "write", "edit", "bash"],
+    },
+  };
+}
+
+async function workspaceReadConfig(): Promise<Record<string, unknown>> {
+  const cfg = config();
+  return {
+    provider: cfg.provider,
+    api_format: cfg.api_format,
+    base_url: cfg.base_url,
+    model: cfg.model,
+    has_key: cfg.has_key,
+    temperature: cfg.temperature,
+    max_tokens: cfg.max_tokens,
+    top_p: cfg.top_p,
+    context_window: cfg.context_window,
+    top_k: cfg.top_k,
+    active_persona_id: cfg.active_persona_id ?? null,
+    active_prompt_preset_id:
+      activePromptPresetId() ?? cfg.active_prompt_preset_id ?? null,
+    active_world_books: cfg.active_world_books,
+    world_info: cfg.world_info,
+    stop_strings: cfg.stop_strings,
+    global_variables: cfg.global_variables,
+  };
+}
+
+async function workspaceReadResource(
+  target: WorkspaceResourcePath,
+): Promise<Record<string, unknown>> {
+  if (target.kind === "status") return workspaceReadStatus();
+  if (target.kind === "config") return workspaceReadConfig();
+  if (target.kind === "character") {
+    const character = await workspaceFindCharacterMaybe(target.id ?? "");
+    if (!character) throw new Error(`找不到角色「${target.id}」`);
+    return workspaceCharacterDoc(character);
+  }
+  if (target.kind === "worldbook") {
+    const book = await workspaceFindWorldBookMaybe(target.id ?? "");
+    if (!book) throw new Error(`找不到世界书「${target.id}」`);
+    return workspaceWorldBookDoc(book);
+  }
+  if (target.kind === "preset") {
+    const preset = await workspaceFindPresetMaybe(target.id ?? "");
+    if (!preset) throw new Error(`找不到提示词预设「${target.id}」`);
+    return { ...preset };
+  }
+  if (target.kind === "persona") {
+    const persona = await workspaceFindPersonaMaybe(target.id ?? "");
+    if (!persona) throw new Error(`找不到人设「${target.id}」`);
+    return { ...persona };
+  }
+  const character = await workspaceFindChatTarget(target.characterId ?? "");
+  return workspaceChatDoc(character, target.file ?? "");
+}
+
+async function workspaceReadText(rawPath: string): Promise<string> {
+  const target = parseWorkspaceResource(rawPath);
+  const doc = await workspaceReadResource(target);
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+function workspaceWorldEntryDocument(
+  raw: Record<string, unknown>,
+  index: number,
+): Record<string, unknown> {
+  const document = toolWorldEntryDocument(raw, index);
+  document.useRegex = toolBool(raw.use_regex ?? raw.useRegex, false);
+  document.excludeRecursion = toolBool(
+    raw.exclude_recursion ?? raw.excludeRecursion,
+    false,
+  );
+  document.preventRecursion = toolBool(
+    raw.prevent_recursion ?? raw.preventRecursion,
+    false,
+  );
+  document.delayUntilRecursion = toolBool(
+    raw.delay_until_recursion ?? raw.delayUntilRecursion,
+    false,
+  );
+  document.selectiveLogic = toolNumber(
+    raw.selective_logic ?? raw.selectiveLogic,
+    0,
+  );
+  document.sticky = toolNumber(raw.sticky, 0);
+  document.cooldown = toolNumber(raw.cooldown, 0);
+  document.delay = toolNumber(raw.delay, 0);
+  document.outlet_name = toolText(raw.outlet ?? raw.outlet_name);
+  document.group = toolText(raw.group);
+  document.groupOverride = toolBool(
+    raw.group_override ?? raw.groupOverride,
+    false,
+  );
+  document.groupWeight = toolNumber(
+    raw.group_weight ?? raw.groupWeight,
+    100,
+  );
+  return document;
+}
+
+async function workspaceWriteCharacter(
+  target: WorkspaceResourcePath,
+  doc: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const existing = await workspaceFindCharacterMaybe(target.id ?? "");
+  if (existing && isBuiltinAssistantCharacter(existing)) {
+    throw new Error(`${existing.name} 是内置助手，只读`);
+  }
+  const fields = toolCharacterFields(doc, existing ?? undefined);
+  fields.name = fields.name.trim() || existing?.name || target.id || "";
+  if (!fields.name.trim()) throw new Error("角色名称不能为空");
+  if (!existing && !fields.first_mes.trim()) {
+    throw new Error("新角色至少需要 name 和 first_mes");
+  }
+  let updated: CharacterItem;
+  if (existing) {
+    const cardJson = await Tavern.buildCharacterCard(
+      JSON.stringify(fields),
+      JSON.stringify(existing),
+    );
+    updated = JSON.parse(
+      await Tavern.updateCharacter(characterId(existing), cardJson),
+    ) as CharacterItem;
+  } else {
+    if (fields.name === BUILTIN_ASSISTANT_NAME) {
+      throw new Error(`${BUILTIN_ASSISTANT_NAME} 是内置助手，不能创建`);
+    }
+    const cardJson = await Tavern.buildCharacterCard(
+      JSON.stringify(fields),
+      "",
+    );
+    updated = JSON.parse(await Tavern.createCharacter(cardJson)) as CharacterItem;
+  }
+  if (
+    workspaceHasOwn(doc, "character_book") &&
+    doc.character_book !== null &&
+    doc.character_book !== undefined
+  ) {
+    const serialized = await Tavern.serializeCharacterBook(
+      JSON.stringify(doc.character_book),
+    );
+    updated = JSON.parse(
+      await Tavern.saveCharacterBook(characterId(updated), serialized),
+    ) as CharacterItem;
+  }
+  await refreshCharactersInternal(updated.avatar);
+  if (selected()?.avatar === updated.avatar) selected.set(updated);
+  if (characterDetail()?.avatar === updated.avatar) {
+    characterDetail.set(updated);
+  }
+  return {
+    path: `/characters/${characterId(updated)}.json`,
+    character: updated.name,
+  };
+}
+
+async function workspaceWriteWorldBook(
+  target: WorkspaceResourcePath,
+  doc: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const existing = await workspaceFindWorldBookMaybe(target.id ?? "");
+  if (
+    (existing && isBuiltinAssistantManualBook(existing.file_id)) ||
+    isBuiltinAssistantManualBook(target.id ?? "")
+  ) {
+    throw new Error("内置助手手册世界书只读");
+  }
+  if (!Array.isArray(doc.entries)) {
+    throw new Error("世界书文档需要 entries 数组");
+  }
+  let existingRaw: Record<string, unknown> = {};
+  if (existing) {
+    try {
+      existingRaw = toolObject(
+        JSON.parse(await Tavern.readWorldBook(existing.file_id)),
+      );
+    } catch {
+      existingRaw = {};
+    }
+  }
+  const entries: Record<string, unknown> = {};
+  doc.entries.forEach((item, index) => {
+    const raw = toolObject(item);
+    const idValue = raw.id ?? raw.uid ?? index;
+    const key = String(idValue);
+    const entry = workspaceWorldEntryDocument(raw, index);
+    entry.uid = /^\d+$/.test(key) ? Number(key) : key;
+    entries[key] = entry;
+  });
+  const name =
+    toolText(doc.name ?? existing?.name ?? target.id).trim() ||
+    existing?.name ||
+    target.id ||
+    "世界书";
+  const document = {
+    ...existingRaw,
+    name,
+    description: toolText(doc.description ?? existingRaw.description),
+    entries,
+  };
+  const fileName = `${existing?.file_id ?? target.id ?? name}.json`;
+  const imported = JSON.parse(
+    await Tavern.importWorldBook(
+      fileName,
+      new TextEncoder().encode(JSON.stringify(document)),
+    ),
+  ) as { name: string };
+  const fileId = imported.name;
+  if (selectedBookName() === existing?.file_id || selectedBookName() === fileId) {
+    await loadWorldBooks(fileId);
+  } else {
+    await loadWorldBooks();
+  }
+  return {
+    path: `/worldbooks/${fileId}.json`,
+    file_id: fileId,
+    entries: doc.entries.length,
+  };
+}
+
+async function workspaceWritePreset(
+  target: WorkspaceResourcePath,
+  doc: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const existing = await workspaceFindPresetMaybe(target.id ?? "");
+  if (existing && isBuiltinAssistantPresetName(existing.name)) {
+    throw new Error(`《${existing.name}》是内置预设，只读`);
+  }
+  const name =
+    toolText(doc.name ?? existing?.name ?? target.id).trim() ||
+    existing?.name ||
+    target.id ||
+    "";
+  if (!name) throw new Error("预设名称不能为空");
+  if (isBuiltinAssistantPresetName(name)) {
+    throw new Error(`《${name}》是内置预设，只读`);
+  }
+  const payload: PromptPreset = {
+    ...(existing ?? {}),
+    id: existing?.id ?? null,
+    name,
+    layers:
+      doc.layers !== undefined
+        ? (doc.layers as PromptPreset["layers"])
+        : existing?.layers ?? null,
+    disabled_layers:
+      doc.disabled_layers !== undefined
+        ? toolList(doc.disabled_layers)
+        : existing?.disabled_layers ?? [],
+    post_history_instructions:
+      doc.post_history_instructions !== undefined
+        ? doc.post_history_instructions === null
+          ? null
+          : toolText(doc.post_history_instructions)
+        : existing?.post_history_instructions ?? null,
+    regex_scripts:
+      doc.regex_scripts !== undefined
+        ? (doc.regex_scripts as PromptPreset["regex_scripts"])
+        : existing?.regex_scripts ?? [],
+  };
+  const saved = await savePromptPreset(payload);
+  if (!saved?.id) throw new Error("保存提示词预设失败");
+  return {
+    path: `/presets/${saved.id}.json`,
+    id: saved.id,
+    name: saved.name,
+  };
+}
+
+async function workspaceWritePersona(
+  target: WorkspaceResourcePath,
+  doc: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const existing = await workspaceFindPersonaMaybe(target.id ?? "");
+  const before = new Set(
+    (await toolPersonaLibrary()).personas.map((persona) => persona.id),
+  );
+  const name =
+    toolText(doc.name ?? existing?.name ?? target.id).trim() ||
+    existing?.name ||
+    target.id ||
+    "User";
+  const input: Partial<Persona> & { user_name?: string; persona?: string } = {
+    ...(existing ? { id: existing.id } : {}),
+    name,
+    description:
+      doc.description !== undefined
+        ? toolText(doc.description)
+        : existing?.description ?? "",
+    avatar:
+      doc.avatar !== undefined
+        ? toolText(doc.avatar)
+        : existing?.avatar ?? "",
+    color:
+      doc.color !== undefined
+        ? toolText(doc.color)
+        : existing?.color ?? "#6366f1",
+    world_book:
+      doc.world_book !== undefined
+        ? toolText(doc.world_book)
+        : existing?.world_book ?? "",
+  };
+  const library = await savePersona(input);
+  let savedId = existing?.id ?? "";
+  if (!savedId) {
+    const created = library.personas.find(
+      (persona) => !before.has(persona.id),
+    );
+    savedId = created?.id ?? library.personas.find((p) => p.name === name)?.id ?? "";
+  }
+  if (!savedId) throw new Error("保存人设失败");
+  return { path: `/personas/${savedId}.json`, id: savedId };
+}
+
+async function workspaceApplyConfig(
+  doc: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const modelPatch: Record<string, unknown> = {};
+  for (const key of [
+    "provider",
+    "api_format",
+    "base_url",
+    "model",
+    "temperature",
+    "max_tokens",
+    "top_p",
+    "context_window",
+  ]) {
+    if (workspaceHasOwn(doc, key)) modelPatch[key] = doc[key];
+  }
+  let personaTarget: Persona | null = null;
+  if (workspaceHasOwn(doc, "active_persona_id")) {
+    if (typeof doc.active_persona_id === "string") {
+      personaTarget = await toolFindPersona(doc.active_persona_id);
+    }
+  }
+  let presetTarget: PromptPresetRecord | null = null;
+  if (workspaceHasOwn(doc, "active_prompt_preset_id")) {
+    if (typeof doc.active_prompt_preset_id === "string") {
+      presetTarget = await toolFindPreset(doc.active_prompt_preset_id);
+    }
+  }
+  let worldBookIds: string[] | null = null;
+  if (
+    workspaceHasOwn(doc, "active_world_books") &&
+    Array.isArray(doc.active_world_books)
+  ) {
+    const books = await toolWorldBooks();
+    worldBookIds = toolList(doc.active_world_books).map((item) => {
+      const found = books.find(
+        (book) => book.file_id === item || (book.name || book.file_id) === item,
+      );
+      if (!found) throw new Error(`找不到世界书「${item}」`);
+      return found.file_id;
+    });
+  }
+  if (Object.keys(modelPatch).length > 0) {
+    await saveModelSettings(modelPatch);
+  }
+  if (workspaceHasOwn(doc, "world_info")) {
+    await saveWorldInfoSettings(
+      toolObject(doc.world_info) as Partial<WorldInfoSettings>,
+    );
+  }
+  if (personaTarget) await setActivePersona(personaTarget.id);
+  if (presetTarget) await setActivePromptPreset(presetTarget.id);
+  if (worldBookIds) {
+    await saveOptions({ active_world_books: [...new Set(worldBookIds)] });
+  }
+  return workspaceReadConfig();
+}
+
+function workspaceCoerceDoc(content: unknown): Record<string, unknown> {
+  let parsed: unknown = content;
+  if (typeof content === "string") {
+    try {
+      parsed = JSON.parse(content);
+    } catch (error) {
+      throw new Error(`文档不是合法 JSON：${messageOf(error)}`);
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("文档内容需要是 JSON 对象");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+async function workspaceWriteResource(
+  rawPath: string,
+  content: unknown,
+): Promise<Record<string, unknown>> {
+  const target = parseWorkspaceResource(rawPath);
+  const doc = workspaceCoerceDoc(content);
+  if (target.kind === "status") {
+    throw new Error("/status.json 是只读状态文件");
+  }
+  if (target.kind === "config") {
+    await workspaceApplyConfig(doc);
+    return { path: target.path, updated: true };
+  }
+  if (target.kind === "character") {
+    return workspaceWriteCharacter(target, doc);
+  }
+  if (target.kind === "worldbook") {
+    return workspaceWriteWorldBook(target, doc);
+  }
+  if (target.kind === "preset") {
+    return workspaceWritePreset(target, doc);
+  }
+  if (target.kind === "persona") {
+    return workspaceWritePersona(target, doc);
+  }
+  throw new Error("聊天记录不可写；创建/重命名/绑定请用 bash 的 call");
+}
+
+function workspaceSliceLines(
+  text: string,
+  offset: unknown,
+  limit: unknown,
+): string {
+  const lines = text.split("\n");
+  const start =
+    offset === undefined || offset === null
+      ? 0
+      : Math.max(0, Math.floor(toolNumber(offset, 1)) - 1);
+  const end =
+    limit === undefined || limit === null
+      ? lines.length
+      : start + Math.max(0, Math.floor(toolNumber(limit, 200)));
+  return lines.slice(start, end).join("\n");
+}
+
+function workspaceTokenize(line: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let hasToken = false;
+  const push = () => {
+    if (hasToken) {
+      tokens.push(current);
+      current = "";
+      hasToken = false;
+    }
+  };
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote) {
+      if (char === quote) {
+        quote = null;
+      } else if (char === "\\" && index + 1 < line.length) {
+        index += 1;
+        current += line[index];
+      } else {
+        current += char;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      hasToken = true;
+    } else if (/\s/.test(char)) {
+      push();
+    } else if (char === "\\" && index + 1 < line.length) {
+      index += 1;
+      current += line[index];
+      hasToken = true;
+    } else {
+      current += char;
+      hasToken = true;
+    }
+  }
+  if (quote) throw new Error("命令中存在未闭合的引号");
+  push();
+  return tokens;
+}
+
+async function workspaceDirectoryList(rawPath: string): Promise<string> {
+  const path = workspaceNormalizePath(rawPath || "/");
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length === 0) {
+    return [
+      "status.json\t只读：应用状态",
+      "config/",
+      "characters/",
+      "worldbooks/",
+      "presets/",
+      "personas/",
+      "chats/",
+    ].join("\n");
+  }
+  if (parts.length === 1 && parts[0] === "config") {
+    return "app.json\t模型、激活项与世界书设置";
+  }
+  if (parts.length === 1 && parts[0] === "characters") {
+    const list = await toolCharacters();
+    if (list.length === 0) return "（空）";
+    return list
+      .map(
+        (character) =>
+          `${characterId(character)}.json\t${character.name}${
+            isBuiltinAssistantCharacter(character) ? " [内置·只读]" : ""
+          }`,
+      )
+      .join("\n");
+  }
+  if (parts.length === 1 && parts[0] === "worldbooks") {
+    const books = await toolWorldBooks();
+    if (books.length === 0) return "（空）";
+    const active = config().active_world_books;
+    return books
+      .map(
+        (book) =>
+          `${book.file_id}.json\t${book.name || book.file_id}${
+            isBuiltinAssistantManualBook(book.file_id) ? " [内置·只读]" : ""
+          }${active.includes(book.file_id) ? " [全局启用]" : ""}`,
+      )
+      .join("\n");
+  }
+  if (parts.length === 1 && parts[0] === "presets") {
+    const library = JSON.parse(await Tavern.listPromptPresets()) as PromptPresetLibrary;
+    if (library.presets.length === 0) return "（空）";
+    return library.presets
+      .map(
+        (preset) =>
+          `${preset.id}.json\t${preset.name}${
+            isBuiltinAssistantPresetName(preset.name) ? " [内置·只读]" : ""
+          }${preset.id === library.active_id ? " [全局激活]" : ""}`,
+      )
+      .join("\n");
+  }
+  if (parts.length === 1 && parts[0] === "personas") {
+    const library = await toolPersonaLibrary();
+    if (library.personas.length === 0) return "（空）";
+    return library.personas
+      .map(
+        (persona) =>
+          `${persona.id}.json\t${persona.name}${
+            persona.id === library.active_id ? " [全局激活]" : ""
+          }`,
+      )
+      .join("\n");
+  }
+  if (parts[0] === "chats" && parts.length === 1) {
+    const targets = await workspaceChatTargets();
+    if (targets.length === 0) return "（空）";
+    return targets
+      .map((target) => `${characterId(target)}/\t${target.name}`)
+      .join("\n");
+  }
+  if (parts[0] === "chats" && parts.length === 2) {
+    const target = await workspaceFindChatTarget(parts[1]);
+    let chats: ChatItem[] = [];
+    try {
+      chats = JSON.parse(
+        await Tavern.characterChats(characterId(target)),
+      ) as ChatItem[];
+    } catch {
+      chats = [];
+    }
+    if (chats.length === 0) return "（空）";
+    return chats
+      .map((chat) => {
+        const snippet = chat.last_message.replace(/\s+/g, " ").slice(0, 60);
+        return `${chat.file_name}\t${chat.chat_items} 条${
+          snippet ? `\t${snippet}` : ""
+        }`;
+      })
+      .join("\n");
+  }
+  if (parts[0] === "chats" && parts.length === 3) {
+    return `${parts[2]}`;
+  }
+  throw new Error(`不是可列出的目录：${path}`);
+}
+
+async function workspaceListFilesUnder(rawPath: string): Promise<string[]> {
+  const path = workspaceNormalizePath(rawPath || "/");
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length === 0) {
+    const result = ["/status.json", "/config/app.json"];
+    result.push(
+      ...(await workspaceListFilesUnder("/characters")),
+      ...(await workspaceListFilesUnder("/worldbooks")),
+      ...(await workspaceListFilesUnder("/presets")),
+      ...(await workspaceListFilesUnder("/personas")),
+      ...(await workspaceListFilesUnder("/chats")),
+    );
+    return result;
+  }
+  if (parts[0] === "characters") {
+    if (parts.length >= 2) return [path];
+    return (await toolCharacters()).map(
+      (character) => `/characters/${characterId(character)}.json`,
+    );
+  }
+  if (parts[0] === "worldbooks") {
+    if (parts.length >= 2) return [path];
+    return (await toolWorldBooks()).map(
+      (book) => `/worldbooks/${book.file_id}.json`,
+    );
+  }
+  if (parts[0] === "presets") {
+    if (parts.length >= 2) return [path];
+    return (await toolPromptPresetRecords()).map(
+      (preset) => `/presets/${preset.id}.json`,
+    );
+  }
+  if (parts[0] === "personas") {
+    if (parts.length >= 2) return [path];
+    return (await toolPersonaLibrary()).personas.map(
+      (persona) => `/personas/${persona.id}.json`,
+    );
+  }
+  if (parts[0] === "chats") {
+    if (parts.length === 3) return [path];
+    const targets =
+      parts.length === 2
+        ? [await workspaceFindChatTarget(parts[1])]
+        : await workspaceChatTargets();
+    const files: string[] = [];
+    for (const target of targets) {
+      try {
+        const chats = JSON.parse(
+          await Tavern.characterChats(characterId(target)),
+        ) as ChatItem[];
+        for (const chat of chats) {
+          files.push(`/chats/${characterId(target)}/${chat.file_name}`);
+        }
+      } catch {
+        // Ignore characters without chat directories.
+      }
+    }
+    return files;
+  }
+  if (path === "/config/app.json" || path === "/status.json") return [path];
+  return [path];
+}
+
+async function workspaceGrep(
+  pattern: string,
+  rawPath: string,
+): Promise<string> {
+  const needle = pattern.trim().toLowerCase();
+  if (!needle) throw new Error("grep 需要搜索文本");
+  const files = await workspaceListFilesUnder(rawPath || "/");
+  const matches: string[] = [];
+  const limit = 80;
+  for (const file of files) {
+    let text = "";
+    try {
+      text = await workspaceReadText(file);
+    } catch {
+      continue;
+    }
+    const lines = text.split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (!line.toLowerCase().includes(needle)) continue;
+      matches.push(`${file}:${index + 1}: ${line.trim().slice(0, 240)}`);
+      if (matches.length >= limit) return `${matches.join("\n")}\n…（仅显示前 ${limit} 条）`;
+    }
+  }
+  return matches.length > 0 ? matches.join("\n") : "无匹配";
+}
+
+async function workspaceDeleteResource(
+  rawPath: string,
+): Promise<Record<string, unknown>> {
+  const target = parseWorkspaceResource(rawPath);
+  if (target.kind === "status" || target.kind === "config") {
+    throw new Error("该文件不可删除");
+  }
+  if (target.kind === "character") {
+    const character = await workspaceFindCharacterMaybe(target.id ?? "");
+    if (!character) throw new Error(`找不到角色「${target.id}」`);
+    if (isBuiltinAssistantCharacter(character)) {
+      throw new Error(`${character.name} 是内置助手，不能删除`);
+    }
     const confirmed = await confirmDelete({
       title: "删除角色",
       description: `删除「${character.name}」及其聊天记录后无法恢复。`,
@@ -2172,105 +3510,20 @@ async function executeRoxyTool(name: string, argsValue: unknown): Promise<string
     if (!confirmed) throw new Error("用户取消删除");
     await Tavern.deleteCharacter(characterId(character));
     chatListCache.delete(character.avatar);
-    await refreshCharactersInternal();
-    return JSON.stringify({ ok: true, deleted: character.name });
-  }
-  if (name === "get_character_book") {
-    const character = await toolFindCharacter(toolText(args.name));
-    const view = JSON.parse(await Tavern.getCharacterBook(characterId(character))) as { book: unknown; world: string };
-    const draft = JSON.parse(await Tavern.parseCharacterBook(JSON.stringify(view.book ?? null), character.name));
-    return JSON.stringify({ character: character.name, world: view.world, book: draft });
-  }
-  if (name === "save_character_book") {
-    const character = await toolFindCharacter(toolText(args.name));
-    if (isRoxyCharacter(character)) throw new Error("Roxy 的内置世界书是只读的");
-    const view = JSON.parse(await Tavern.getCharacterBook(characterId(character))) as { book: unknown; world: string };
-    const current = toolObject(view.book);
-    const book = toolCharacterBookFromArgs(args.entries, character.name, current);
-    if (args.book_name !== undefined) book.name = toolText(args.book_name);
-    if (args.description !== undefined) book.description = toolText(args.description);
-    await Tavern.saveCharacterBook(characterId(character), JSON.stringify(book));
-    await refreshCharactersInternal();
-    return JSON.stringify({ ok: true, character: character.name, entries: Array.isArray(args.entries) ? args.entries.length : 0 });
-  }
-  if (name === "list_world_books") {
-    const books = await toolWorldBooks();
-    return JSON.stringify({
-      active: config().active_world_books,
-      books: books.map((book) => ({
-        file_id: book.file_id,
-        name: book.name || book.file_id,
-        built_in: isRoxyManualBook(book.file_id),
-      })),
-    });
-  }
-  if (name === "get_world_book") {
-    const book = await toolFindWorldBook(toolText(args.book));
-    const entries = await toolWorldEntries(book);
-    return JSON.stringify({ file_id: book.file_id, name: book.name || book.file_id, built_in: isRoxyManualBook(book.file_id), entries });
-  }
-  if (name === "create_world_book") {
-    const rawName = toolText(args.name).trim();
-    if (!rawName) throw new Error("世界书名称不能为空");
-    const existing = await toolWorldBooks();
-    const names = new Set(existing.map((book) => book.name || book.file_id));
-    let name = rawName;
-    let suffix = 2;
-    while (names.has(name)) {
-      name = `${rawName} ${suffix}`;
-      suffix += 1;
+    if (selected()?.avatar === character.avatar) {
+      selected.set(null);
+      chats.set([]);
+      currentChat.set(null);
     }
-    const list = Array.isArray(args.entries) ? args.entries : [];
-    const entries: Record<string, unknown> = {};
-    list.forEach((entry, index) => {
-      entries[String(index)] = toolWorldEntryDocument(toolObject(entry), index);
-    });
-    const imported = JSON.parse(await Tavern.importWorldBook(`${name}.json`, new TextEncoder().encode(JSON.stringify({ name, description: toolText(args.description), entries })))) as { name: string };
-    await loadWorldBooks();
-    return JSON.stringify({ ok: true, name, file_id: imported.name, entries: list.length });
+    await refreshCharactersInternal();
+    return { ok: true, deleted: target.path, name: character.name };
   }
-  if (name === "add_world_entry") {
-    const book = await toolFindWorldBook(toolText(args.book));
-    if (isRoxyManualBook(book.file_id)) throw new Error(`《${ROXY_MANUAL_NAME}》是内置世界书，不能修改`);
-    const patch = JSON.parse(await Tavern.normalizeWorldEntryDraft(JSON.stringify(toolObject(args.entry)))) as WorldEntryPatch;
-    await Tavern.addWorldEntry(book.file_id, JSON.stringify(patch));
-    if (selectedBookName() === book.file_id) await loadWorldBooks(book.file_id);
-    else await loadWorldBooks();
-    return JSON.stringify({ ok: true, book: book.name || book.file_id, comment: patch.comment });
-  }
-  if (name === "update_world_entry") {
-    const book = await toolFindWorldBook(toolText(args.book));
-    if (isRoxyManualBook(book.file_id)) throw new Error(`《${ROXY_MANUAL_NAME}》是内置世界书，不能修改`);
-    const entries = await toolWorldEntries(book);
-    const wanted = toolText(args.entry_id);
-    const existing = entries.find((entry) => entry.id === wanted || entry.comment === wanted);
-    if (!existing) throw new Error(`找不到世界书条目「${wanted}」`);
-    const merged = { ...existing, ...toolObject(args.patch), comment: toolObject(args.patch).comment ?? existing.comment, keys: toolObject(args.patch).keys ?? existing.keys, content: toolObject(args.patch).content ?? existing.content };
-    const patch = JSON.parse(await Tavern.normalizeWorldEntryDraft(JSON.stringify(merged))) as WorldEntryPatch;
-    await Tavern.saveWorldEntry(book.file_id, existing.id, JSON.stringify(patch));
-    await loadWorldBooks(book.file_id);
-    return JSON.stringify({ ok: true, book: book.name || book.file_id, entry_id: existing.id });
-  }
-  if (name === "delete_world_entry") {
-    const book = await toolFindWorldBook(toolText(args.book));
-    if (isRoxyManualBook(book.file_id)) throw new Error(`《${ROXY_MANUAL_NAME}》是内置世界书，不能修改`);
-    const entries = await toolWorldEntries(book);
-    const wanted = toolText(args.entry_id);
-    const existing = entries.find((entry) => entry.id === wanted || entry.comment === wanted);
-    if (!existing) throw new Error(`找不到世界书条目「${wanted}」`);
-    const confirmed = await confirmDelete({
-      title: "删除世界书条目",
-      description: `删除「${existing.comment || `条目 #${existing.id}`}」后无法恢复。`,
-      confirmLabel: "删除条目",
-    });
-    if (!confirmed) throw new Error("用户取消删除");
-    await Tavern.deleteWorldEntry(book.file_id, existing.id);
-    await loadWorldBooks(book.file_id);
-    return JSON.stringify({ ok: true, book: book.name || book.file_id, entry_id: existing.id });
-  }
-  if (name === "delete_world_book") {
-    const book = await toolFindWorldBook(toolText(args.book));
-    if (isRoxyManualBook(book.file_id)) throw new Error(`《${ROXY_MANUAL_NAME}》是内置世界书，不能删除`);
+  if (target.kind === "worldbook") {
+    const book = await workspaceFindWorldBookMaybe(target.id ?? "");
+    if (!book) throw new Error(`找不到世界书「${target.id}」`);
+    if (isBuiltinAssistantManualBook(book.file_id)) {
+      throw new Error("内置助手手册世界书不能删除");
+    }
     const confirmed = await confirmDelete({
       title: "删除世界书",
       description: `删除《${book.name || book.file_id}》后无法恢复。`,
@@ -2279,96 +3532,20 @@ async function executeRoxyTool(name: string, argsValue: unknown): Promise<string
     if (!confirmed) throw new Error("用户取消删除");
     await Tavern.deleteWorldBook(book.file_id);
     if (config().active_world_books.includes(book.file_id)) {
-      await saveOptions({ active_world_books: config().active_world_books.filter((item) => item !== book.file_id) });
+      await saveOptions({
+        active_world_books: config().active_world_books.filter(
+          (item) => item !== book.file_id,
+        ),
+      });
     }
     await loadWorldBooks();
-    return JSON.stringify({ ok: true, deleted: book.name || book.file_id });
+    return { ok: true, deleted: target.path, name: book.name || book.file_id };
   }
-  if (name === "set_active_world_books") {
-    const requested = toolList(args.books);
-    const books = await toolWorldBooks();
-    const ids = requested.map((item) => {
-      const found = books.find((book) => book.file_id === item || (book.name || book.file_id) === item);
-      if (!found) throw new Error(`找不到世界书「${item}」`);
-      return found.file_id;
-    });
-    await saveOptions({ active_world_books: [...new Set(ids)] });
-    return JSON.stringify({ ok: true, active_world_books: config().active_world_books });
-  }
-  if (name === "list_personas") {
-    return JSON.stringify(await toolPersonaLibrary());
-  }
-  if (name === "save_persona") {
-    const library = await savePersona({
-      ...(args.id ? { id: toolText(args.id) } : {}),
-      name: toolText(args.name),
-      description: args.description !== undefined ? toolText(args.description) : undefined,
-      avatar: args.avatar !== undefined ? toolText(args.avatar) : undefined,
-      color: args.color !== undefined ? toolText(args.color) : undefined,
-      world_book: args.world_book !== undefined ? toolText(args.world_book) : undefined,
-    } as Partial<Persona>);
-    return JSON.stringify({ ok: true, library });
-  }
-  if (name === "set_active_persona") {
-    const persona = await toolFindPersona(toolText(args.persona));
-    const library = await setActivePersona(persona.id);
-    return JSON.stringify({ ok: true, library });
-  }
-  if (name === "delete_persona") {
-    const persona = await toolFindPersona(toolText(args.persona));
-    const confirmed = await confirmDelete({
-      title: "删除人设",
-      description: `删除人设「${persona.name || persona.id}」后无法恢复。`,
-      confirmLabel: "删除人设",
-    });
-    if (!confirmed) throw new Error("用户取消删除");
-    const library = await deletePersona(persona.id);
-    return JSON.stringify({ ok: true, library });
-  }
-  if (name === "list_prompt_presets") {
-    const raw = JSON.parse(await Tavern.listPromptPresets()) as PromptPresetLibrary;
-    return JSON.stringify({
-      active_id: raw.active_id,
-      presets: raw.presets.map((preset) => ({
-        id: preset.id,
-        name: preset.name,
-        built_in: preset.name === ROXY_PROMPT_PRESET_NAME,
-        layers: Array.isArray(preset.layers) ? preset.layers.length : null,
-        post_history_instructions: preset.post_history_instructions,
-        regex_scripts: preset.regex_scripts?.length ?? 0,
-      })),
-    });
-  }
-  if (name === "get_prompt_preset") {
-    return JSON.stringify(await toolFindPreset(toolText(args.preset)));
-  }
-  if (name === "save_prompt_preset") {
-    const existing = args.id ? await toolFindPreset(toolText(args.id)) : null;
-    if (existing?.name === ROXY_PROMPT_PRESET_NAME || toolText(args.name) === ROXY_PROMPT_PRESET_NAME) {
-      throw new Error(`《${ROXY_PROMPT_PRESET_NAME}》是内置预设，不能修改`);
-    }
-    const payload: PromptPreset = {
-      ...(existing ?? {}),
-      id: existing?.id ?? null,
-      name: toolText(args.name, existing?.name ?? ""),
-      layers: args.layers !== undefined ? (args.layers as PromptPreset["layers"]) : existing?.layers ?? null,
-      disabled_layers: args.disabled_layers !== undefined ? toolList(args.disabled_layers) : existing?.disabled_layers ?? [],
-      post_history_instructions: args.post_history_instructions !== undefined ? toolText(args.post_history_instructions) : existing?.post_history_instructions ?? null,
-      regex_scripts: args.regex_scripts !== undefined ? (args.regex_scripts as PromptPreset["regex_scripts"]) : existing?.regex_scripts ?? [],
-    };
-    if (!payload.name.trim()) throw new Error("预设名称不能为空");
-    const saved = await savePromptPreset(payload);
-    return JSON.stringify({ ok: true, id: saved?.id ?? null, name: saved?.name ?? payload.name });
-  }
-  if (name === "set_active_prompt_preset") {
-    const preset = await toolFindPreset(toolText(args.preset));
-    const saved = await setActivePromptPreset(preset.id);
-    return JSON.stringify({ ok: true, active: saved?.name ?? null });
-  }
-  if (name === "delete_prompt_preset") {
-    const preset = await toolFindPreset(toolText(args.preset));
-    if (preset.name === ROXY_PROMPT_PRESET_NAME) {
-      throw new Error(`《${ROXY_PROMPT_PRESET_NAME}》是内置预设，不能删除`);
+  if (target.kind === "preset") {
+    const preset = await workspaceFindPresetMaybe(target.id ?? "");
+    if (!preset) throw new Error(`找不到提示词预设「${target.id}」`);
+    if (isBuiltinAssistantPresetName(preset.name)) {
+      throw new Error(`《${preset.name}》是内置预设，不能删除`);
     }
     const confirmed = await confirmDelete({
       title: "删除提示词预设",
@@ -2376,149 +3553,263 @@ async function executeRoxyTool(name: string, argsValue: unknown): Promise<string
       confirmLabel: "删除预设",
     });
     if (!confirmed) throw new Error("用户取消删除");
-    const library = await deletePromptPreset(preset.id);
-    return JSON.stringify({ ok: true, library });
+    await deletePromptPreset(preset.id);
+    return { ok: true, deleted: target.path, name: preset.name };
   }
-  if (name === "list_chats") {
-    const filter = toolText(args.character).trim().toLowerCase();
-    const all = await toolCharacters();
-    const groupTargets = groups().map(groupVirtualCharacter);
-    const targets = filter
-      ? [...all, ...groupTargets].filter(
-          (target) =>
-            target.name.toLowerCase() === filter ||
-            characterId(target).toLowerCase() === filter,
-        )
-      : [...all, ...groupTargets];
-    const result = [];
-    for (const target of targets) {
-      try {
-        const items = JSON.parse(await Tavern.characterChats(characterId(target))) as ChatItem[];
-        for (const item of items) {
-          result.push({
-            character: target.name,
-            character_id: characterId(target),
-            file: item.file_name,
-            messages: item.chat_items,
-            last_message: item.last_message,
-            last_date: item.last_message_date,
-          });
-        }
-      } catch {
-        // Ignore targets without a chat directory.
-      }
-    }
-    return JSON.stringify({ chats: result });
-  }
-  if (name === "read_chat") {
-    const character = await toolFindCharacter(toolText(args.character));
-    const chat = JSON.parse(await Tavern.readChat(characterId(character), toolText(args.file))) as ChatData;
-    return JSON.stringify({
-      character: character.name,
-      file: chat.file_name,
-      messages: chat.messages.map((message, index) => ({
-        index,
-        name: message.name,
-        is_user: message.is_user,
-        is_system: message.is_system,
-        mes: message.mes.length > 2000 ? `${message.mes.slice(0, 2000)}…` : message.mes,
-      })),
-    });
-  }
-  if (name === "create_chat") {
-    const character = await toolFindCharacter(toolText(args.character));
-    if (isRoxyCharacter(character)) throw new Error("Roxy 只有唯一永久会话，不能新建");
-    const initial = args.first_message !== undefined ? toolText(args.first_message) : character.first_mes;
-    const created = JSON.parse(await Tavern.createChat(characterId(character), config().user_name, initial)) as ChatData;
-    const bindings: Record<string, unknown> = {};
-    if (typeof args.persona_id === "string") bindings.persona_id = args.persona_id;
-    if (typeof args.prompt_preset_id === "string") bindings.prompt_preset_id = args.prompt_preset_id;
-    if (Array.isArray(args.active_world_books)) bindings.active_world_books = toolList(args.active_world_books);
-    if (Object.keys(bindings).length > 0) {
-      await Tavern.saveChatBindings(characterId(character), created.file_name, JSON.stringify(bindings));
-    }
-    await refreshChatList(character);
-    return JSON.stringify({ ok: true, character: character.name, file: created.file_name });
-  }
-  if (name === "rename_chat") {
-    const character = await toolFindCharacter(toolText(args.character));
-    if (isRoxyCharacter(character)) throw new Error("Roxy 的内置会话不支持重命名");
-    const renamed = await Tavern.renameChat(characterId(character), toolText(args.file), toolText(args.new_name));
-    await refreshChatList(character);
-    return JSON.stringify({ ok: true, file: renamed });
-  }
-  if (name === "delete_chat") {
-    const character = await toolFindCharacter(toolText(args.character));
-    if (isRoxyCharacter(character)) throw new Error("Roxy 的内置会话不能删除");
-    const file = toolText(args.file);
+  if (target.kind === "persona") {
+    const persona = await workspaceFindPersonaMaybe(target.id ?? "");
+    if (!persona) throw new Error(`找不到人设「${target.id}」`);
     const confirmed = await confirmDelete({
-      title: "删除聊天",
-      description: `删除「${character.name}」的会话「${file}」后无法恢复。`,
-      confirmLabel: "删除聊天",
+      title: "删除人设",
+      description: `删除人设「${persona.name || persona.id}」后无法恢复。`,
+      confirmLabel: "删除人设",
     });
     if (!confirmed) throw new Error("用户取消删除");
-    await Tavern.deleteChat(characterId(character), file);
-    await refreshChatList(character);
-    if (selected()?.avatar === character.avatar && currentChat()?.file_name === file) {
-      currentChat.set(null);
-    }
-    return JSON.stringify({ ok: true, deleted: file });
+    await deletePersona(persona.id);
+    return { ok: true, deleted: target.path, name: persona.name || persona.id };
   }
-  if (name === "get_chat_bindings") {
+  const character = await workspaceFindChatTarget(target.characterId ?? "");
+  if (isBuiltinAssistantCharacter(character)) {
+    throw new Error(`${character.name} 的内置会话不能删除`);
+  }
+  const file = target.file ?? "";
+  const confirmed = await confirmDelete({
+    title: "删除聊天",
+    description: `删除「${character.name}」的会话「${file}」后无法恢复。`,
+    confirmLabel: "删除聊天",
+  });
+  if (!confirmed) throw new Error("用户取消删除");
+  await Tavern.deleteChat(characterId(character), file);
+  await refreshChatList(character);
+  if (
+    selected()?.avatar === character.avatar &&
+    currentChat()?.file_name === file
+  ) {
+    currentChat.set(null);
+  }
+  return { ok: true, deleted: target.path };
+}
+
+async function workspaceCallAction(
+  action: string,
+  rawArgs: unknown,
+): Promise<string> {
+  const args = toolObject(rawArgs);
+  if (action === "chat.create") {
     const character = await toolFindCharacter(toolText(args.character));
-    const raw = await Tavern.getChatBindings(characterId(character), toolText(args.file));
-    return raw;
+    if (isBuiltinAssistantCharacter(character)) {
+      throw new Error(`${character.name} 只有唯一永久会话，不能新建`);
+    }
+    const initial =
+      args.first_message !== undefined
+        ? toolText(args.first_message)
+        : character.first_mes;
+    const created = JSON.parse(
+      await Tavern.createChat(characterId(character), config().user_name, initial),
+    ) as ChatData;
+    const bindings: Record<string, unknown> = {};
+    if (typeof args.persona_id === "string") bindings.persona_id = args.persona_id;
+    if (typeof args.prompt_preset_id === "string") {
+      bindings.prompt_preset_id = args.prompt_preset_id;
+    }
+    if (Array.isArray(args.active_world_books)) {
+      bindings.active_world_books = toolList(args.active_world_books);
+    }
+    if (Object.keys(bindings).length > 0) {
+      await Tavern.saveChatBindings(
+        characterId(character),
+        created.file_name,
+        JSON.stringify(bindings),
+      );
+    }
+    await refreshChatList(character);
+    return JSON.stringify({
+      ok: true,
+      character: character.name,
+      file: created.file_name,
+      path: `/chats/${characterId(character)}/${created.file_name}`,
+    });
   }
-  if (name === "set_chat_bindings") {
+  if (action === "chat.rename") {
+    const character = await toolFindCharacter(toolText(args.character));
+    if (isBuiltinAssistantCharacter(character)) {
+      throw new Error(`${character.name} 的内置会话不支持重命名`);
+    }
+    const file = toolText(args.file);
+    const newName = toolText(args.new_name ?? args.name);
+    const renamed = await Tavern.renameChat(
+      characterId(character),
+      file,
+      newName,
+    );
+    await refreshChatList(character);
+    return JSON.stringify({
+      ok: true,
+      character: character.name,
+      file: renamed,
+      path: `/chats/${characterId(character)}/${renamed}`,
+    });
+  }
+  if (action === "chat.bindings.set") {
     const character = await toolFindCharacter(toolText(args.character));
     const file = toolText(args.file);
     const patch: Record<string, unknown> = {};
-    for (const key of ["prompt_preset_id", "persona_id", "chat_lore", "active_world_books", "prompt_override"]) {
-      if (Object.prototype.hasOwnProperty.call(args, key)) patch[key] = args[key];
+    for (const key of [
+      "prompt_preset_id",
+      "persona_id",
+      "chat_lore",
+      "active_world_books",
+      "prompt_override",
+    ]) {
+      if (workspaceHasOwn(args, key)) patch[key] = args[key];
     }
-    const raw = await Tavern.saveChatBindings(characterId(character), file, JSON.stringify(patch));
+    const raw = await Tavern.saveChatBindings(
+      characterId(character),
+      file,
+      JSON.stringify(patch),
+    );
     const view = JSON.parse(raw) as ChatBindingsView;
-    if (selected()?.avatar === character.avatar && currentChat()?.file_name === file) {
+    if (
+      selected()?.avatar === character.avatar &&
+      currentChat()?.file_name === file
+    ) {
       chatBindings.set(view);
       chatBindingsRevision.update((value) => value + 1);
     }
-    return JSON.stringify(view);
+    return JSON.stringify({ ok: true, ...view });
   }
-  if (name === "get_config") {
-    const cfg = config();
-    return JSON.stringify({
-      provider: cfg.provider,
-      api_format: cfg.api_format,
-      base_url: cfg.base_url,
-      model: cfg.model,
-      has_key: cfg.has_key,
-      context_window: cfg.context_window,
-      temperature: cfg.temperature,
-      max_tokens: cfg.max_tokens,
-      top_p: cfg.top_p,
-      top_k: cfg.top_k,
-      active_persona_id: cfg.active_persona_id,
-      active_prompt_preset_id: cfg.active_prompt_preset_id,
-      active_world_books: cfg.active_world_books,
-      world_info: cfg.world_info,
-      stop_strings: cfg.stop_strings,
-      global_variables: cfg.global_variables,
-    });
+  throw new Error(
+    `未知 call 动作「${action}」。支持：chat.create、chat.rename、chat.bindings.set`,
+  );
+}
+
+function workspaceHelpText(): string {
+  return [
+    "应用虚拟工作区（不是 OS shell）。",
+    "路径：",
+    "  /status.json 只读状态",
+    "  /config/app.json 模型、激活人设/预设、世界书与扫描设置",
+    "  /characters/<id>.json  角色卡与内嵌世界书",
+    "  /worldbooks/<file_id>.json  独立世界书",
+    "  /presets/<id>.json  提示词预设",
+    "  /personas/<id>.json  用户人设",
+    "  /chats/<角色id>/<会话>.jsonl  会话记录与绑定（只读）",
+    "命令：",
+    "  ls [路径]                 列出目录",
+    "  cat <路径>                读取完整文件",
+    "  grep <文本> [路径]        搜索文本",
+    "  rm <路径>                 删除资源（会要求用户确认）",
+    "  call <动作> <JSON>        聊天动作：chat.create / chat.rename / chat.bindings.set",
+    "  help                      显示本说明",
+    "示例：",
+    "  ls /characters",
+    "  call chat.create {\"character\":\"Seraphina\",\"first_message\":\"你好\"}",
+  ].join("\n");
+}
+
+async function workspaceBash(command: string): Promise<string> {
+  const text = command.trim();
+  if (!text) throw new Error("命令不能为空");
+  const outputs: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    outputs.push(await workspaceExecLine(line));
   }
-  if (name === "update_model_config") {
-    const patch: Record<string, unknown> = {};
-    for (const key of ["provider", "api_format", "base_url", "model", "temperature", "max_tokens", "top_p", "context_window"]) {
-      if (Object.prototype.hasOwnProperty.call(args, key)) patch[key] = args[key];
+  return outputs.join("\n");
+}
+
+async function workspaceExecLine(line: string): Promise<string> {
+  if (line === "help" || line.startsWith("help ")) {
+    return workspaceHelpText();
+  }
+  if (line === "call" || line.startsWith("call ")) {
+    const rest = line.slice(4).trim();
+    if (!rest) throw new Error("用法：call <动作> <JSON>");
+    const space = rest.search(/\s/);
+    const action = space < 0 ? rest : rest.slice(0, space);
+    const jsonText = space < 0 ? "{}" : rest.slice(space + 1).trim() || "{}";
+    let args: unknown;
+    try {
+      args = JSON.parse(jsonText);
+    } catch (error) {
+      throw new Error(`call 参数需要合法 JSON：${messageOf(error)}`);
     }
-    const updated = await saveModelSettings(patch);
-    return JSON.stringify({ ok: true, provider: updated.provider, api_format: updated.api_format, base_url: updated.base_url, model: updated.model });
+    return workspaceCallAction(action, args);
   }
-  if (name === "update_world_info_settings") {
-    const saved = await saveWorldInfoSettings(toolObject(args.patch) as Partial<WorldInfoSettings>);
-    return JSON.stringify({ ok: true, world_info: saved });
+  const tokens = workspaceTokenize(line);
+  const command = tokens[0];
+  if (command === "ls") {
+    return workspaceDirectoryList(tokens.slice(1).join(" ") || "/");
+  }
+  if (command === "cat") {
+    if (tokens.length < 2) throw new Error("用法：cat <路径>");
+    return workspaceReadText(tokens.slice(1).join(" "));
+  }
+  if (command === "grep") {
+    if (tokens.length < 2) throw new Error("用法：grep <文本> [路径]");
+    return workspaceGrep(
+      tokens[1],
+      tokens.slice(2).join(" ") || "/",
+    );
+  }
+  if (command === "rm") {
+    if (tokens.length < 2) throw new Error("用法：rm <路径>");
+    return JSON.stringify(
+      await workspaceDeleteResource(tokens.slice(1).join(" ")),
+    );
+  }
+  throw new Error(`未知命令「${command ?? ""}」。可用 bash help 查看命令。`);
+}
+
+async function executeWorkspaceTool(
+  name: string,
+  argsValue: unknown,
+): Promise<string> {
+  const args = toolObject(argsValue);
+  if (name === "read") {
+    const path = toolText(args.path);
+    const text = await workspaceReadText(path);
+    if (args.offset !== undefined || args.limit !== undefined) {
+      return workspaceSliceLines(text, args.offset, args.limit);
+    }
+    return text;
+  }
+  if (name === "write") {
+    const result = await workspaceWriteResource(
+      toolText(args.path),
+      args.content,
+    );
+    return JSON.stringify({ ok: true, ...result });
+  }
+  if (name === "edit") {
+    const path = toolText(args.path);
+    const target = parseWorkspaceResource(path);
+    if (target.kind === "status" || target.kind === "chat") {
+      throw new Error("该文件为只读，不能编辑");
+    }
+    const oldText = typeof args.old === "string" ? args.old : "";
+    const newText = typeof args.new === "string" ? args.new : "";
+    if (!oldText) throw new Error("edit 的 old 不能为空");
+    const current = await workspaceReadText(path);
+    const first = current.indexOf(oldText);
+    if (first < 0) {
+      throw new Error("old 未匹配到文件内容，请先 read 最新内容");
+    }
+    if (current.indexOf(oldText, first + oldText.length) >= 0) {
+      throw new Error("old 匹配到多处，请提供更长的唯一片段");
+    }
+    const nextText =
+      current.slice(0, first) + newText + current.slice(first + oldText.length);
+    const result = await workspaceWriteResource(path, nextText);
+    return JSON.stringify({ ok: true, ...result });
+  }
+  if (name === "bash") {
+    return workspaceBash(toolText(args.command));
   }
   throw new Error(`未知工具：${name}`);
 }
+
 
 export async function sendMessage() {
   const character = selected();
@@ -2543,7 +3834,7 @@ export async function sendMessage() {
     () =>
       group
         ? Tavern.sendGroupMessage(group.id, file, text, "")
-        : isRoxyCharacter(character)
+        : isBuiltinAssistantCharacter(character)
           ? Tavern.sendMessageWithTools(
               characterId(character),
               file,
@@ -3157,8 +4448,9 @@ export async function loadPromptPresets(): Promise<PromptPresetLibrary> {
 export async function savePromptPreset(
   preset: PromptPreset | null,
 ): Promise<PromptPresetRecord | null> {
-  if (preset && preset.name === ROXY_PROMPT_PRESET_NAME) {
-    throw new Error("《Roxy 助手》是内置预设，不能修改。");
+  const builtinAssistant = builtinAssistantForPresetName(preset?.name);
+  if (builtinAssistant) {
+    throw new Error(`《${builtinAssistant.presetName}》是内置预设，不能修改。`);
   }
   const payload = preset === null ? "null" : JSON.stringify(preset);
   const raw = await Tavern.savePromptPreset(payload);
@@ -3191,8 +4483,9 @@ export async function deletePromptPreset(
   presetId: string,
 ): Promise<PromptPresetLibrary> {
   const target = promptPresets().find((preset) => preset.id === presetId);
-  if (target?.name === ROXY_PROMPT_PRESET_NAME) {
-    throw new Error("《Roxy 助手》是内置预设，不能删除。");
+  const builtinAssistant = builtinAssistantForPresetName(target?.name);
+  if (builtinAssistant) {
+    throw new Error(`《${builtinAssistant.presetName}》是内置预设，不能删除。`);
   }
   const raw = await Tavern.deletePromptPreset(presetId);
   const library = JSON.parse(raw) as PromptPresetLibrary;
@@ -3296,8 +4589,9 @@ export async function importWorldBook() {
 }
 
 export async function deleteWorldBook(book: WorldBookItem) {
-  if (isRoxyManualBook(book.file_id)) {
-    worldNotice.set(`《${ROXY_MANUAL_NAME}》是 Roxy 的内置世界书，不能删除。`);
+  if (isBuiltinAssistantManualBook(book.file_id)) {
+    const manualName = builtinAssistantForManual(book.file_id)?.manualName ?? "内置手册";
+    worldNotice.set(`《${manualName}》是内置世界书，不能删除。`);
     return;
   }
   try {
@@ -3325,8 +4619,9 @@ export async function saveWorldEntry(
   entryId: string,
   patch: WorldEntryPatch,
 ) {
-  if (isRoxyManualBook(fileId)) {
-    worldNotice.set(`《${ROXY_MANUAL_NAME}》是 Roxy 的内置世界书，不能修改。`);
+  if (isBuiltinAssistantManualBook(fileId)) {
+    const manualName = builtinAssistantForManual(fileId)?.manualName ?? "内置手册";
+    worldNotice.set(`《${manualName}》是内置世界书，不能修改。`);
     return;
   }
   try {
@@ -3340,8 +4635,9 @@ export async function saveWorldEntry(
 }
 
 export async function addWorldEntry(fileId: string, patch: WorldEntryPatch) {
-  if (isRoxyManualBook(fileId)) {
-    worldNotice.set(`《${ROXY_MANUAL_NAME}》是 Roxy 的内置世界书，不能修改。`);
+  if (isBuiltinAssistantManualBook(fileId)) {
+    const manualName = builtinAssistantForManual(fileId)?.manualName ?? "内置手册";
+    worldNotice.set(`《${manualName}》是内置世界书，不能修改。`);
     return;
   }
   try {
@@ -3355,8 +4651,9 @@ export async function addWorldEntry(fileId: string, patch: WorldEntryPatch) {
 }
 
 export async function deleteWorldEntry(fileId: string, entryId: string) {
-  if (isRoxyManualBook(fileId)) {
-    worldNotice.set(`《${ROXY_MANUAL_NAME}》是 Roxy 的内置世界书，不能修改。`);
+  if (isBuiltinAssistantManualBook(fileId)) {
+    const manualName = builtinAssistantForManual(fileId)?.manualName ?? "内置手册";
+    worldNotice.set(`《${manualName}》是内置世界书，不能修改。`);
     return;
   }
   try {
