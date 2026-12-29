@@ -2,10 +2,12 @@ import { computed } from "nsh";
 import { HeaderToolbar, type HeaderAction } from "../../headerActions";
 import { PANEL_ENTRIES } from "../../panelEntries";
 import {
+  activeBuiltinAssistantMode,
   builtinAssistantCharacter,
   config,
   currentChat,
   openActiveBuiltinAssistant,
+  openBuiltinAssistant,
   openPanelSection,
   page,
   selected,
@@ -14,6 +16,7 @@ import {
 import type { PanelSection } from "../../store";
 import { isCompact } from "../../adaptation";
 import { t } from "../../i18n";
+import { nextBuiltinAssistantMode } from "../../roxy";
 
 export function createChatHeaderActions(deps: {
   selectConversationContext: () => void;
@@ -55,7 +58,7 @@ export function createChatHeaderActions(deps: {
           {
             key: "assistant",
             testID: "assistant-entry",
-            label: "打开内置助手",
+            label: "打开内置角色",
             icon: "sparkles" as const,
             avatar: builtinAssistantCharacter()!,
             onPress: () => void openActiveBuiltinAssistant(),
@@ -65,7 +68,24 @@ export function createChatHeaderActions(deps: {
     ...(isCompact() ? globalOverlayActions() : []),
   ];
 
+  const assistantModeActions = (): HeaderAction[] => {
+    const current = activeBuiltinAssistantMode();
+    const next = current ? nextBuiltinAssistantMode(current) : null;
+    if (!next) return [];
+    return [
+      {
+        key: "assistant-mode",
+        testID: `assistant-mode-${next.key}`,
+        label: `切换到 ${next.name} 模式`,
+        icon: "switch" as const,
+        disabled: sending(),
+        onPress: () => void openBuiltinAssistant(next),
+      },
+    ];
+  };
+
   const chatHeaderActions = (): HeaderAction[] => [
+    ...assistantModeActions(),
     ...(!modelReady()
       ? [
           {

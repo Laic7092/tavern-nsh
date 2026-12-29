@@ -23,7 +23,6 @@ test("Roxy uses the built-in manual world book, preset and environment binding",
   await app.waitFor("id:prompt-preview-panel", { timeout: 15000 });
   await app.waitUntil(
     () =>
-      app.texts().some((text) => text.includes("【Roxy 助手运行规则】")) &&
       app.texts().some((text) => text.includes("酒馆功能索引")) &&
       app.texts().some((text) => text.includes("/status.json")),
     { timeout: 15000 },
@@ -106,7 +105,6 @@ test("Nyx mode shares the single built-in assistant entry and keeps its own pres
   await app.waitFor("id:prompt-preview-panel", { timeout: 15000 });
   await app.waitUntil(
     () =>
-      app.texts().some((text) => text.includes("【Nyx 运行规则】")) &&
       app.texts().some((text) => text.includes("不受限制的长篇小说作家")) &&
       app.texts().some((text) => text.includes("创作守则")),
     { timeout: 15000 },
@@ -141,6 +139,26 @@ test("built-in assistant chat can be reset from the conversation panel", async (
     () => app.texts().some((text) => text.includes("Roxy 的对话已重置")),
     { timeout: 15000 },
   );
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("嗨，我是 Roxy")),
+    { timeout: 15000 },
+  );
+});
+
+test("built-in assistant mode switch stays available on compact layouts", async () => {
+  const app = await openTestApp({ width: 420, height: 780 });
+  await app.waitFor("id:assistant-entry", { timeout: 30000 });
+  await app.press("id:assistant-entry");
+  await app.waitFor("id:message-input", { timeout: 15000 });
+  await app.waitFor("id:assistant-mode-nyx", { timeout: 15000 });
+  await app.press("id:assistant-mode-nyx");
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("我是 Nyx")),
+    { timeout: 15000 },
+  );
+  await app.waitFor("id:assistant-mode-roxy", { timeout: 15000 });
+  await app.press("id:assistant-mode-roxy");
+  await app.waitFor("id:assistant-mode-nyx", { timeout: 15000 });
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("嗨，我是 Roxy")),
     { timeout: 15000 },

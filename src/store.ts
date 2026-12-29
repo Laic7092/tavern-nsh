@@ -18,13 +18,13 @@ import {
   BUILTIN_ASSISTANT_NAME,
   BUILTIN_ASSISTANT_SHARED_RULES,
   BUILTIN_ASSISTANTS,
+  BUILTIN_EMOTION_TAG_RULE,
+  NYX_TOOL_RULES,
   type BuiltinAssistantDef,
   builtinAssistantByKey,
   builtinAssistantForCharacter,
   builtinAssistantForManual,
   builtinAssistantForPresetName,
-  builtinAssistantPersonaPrompt,
-  builtinAssistantPostHistory,
   isBuiltinAssistantCharacter,
   isBuiltinAssistantManualBook,
   isBuiltinAssistantPresetName,
@@ -1335,29 +1335,20 @@ function builtinDefaultPromptLayers(): PromptLayer[] {
   return defaults.length > 0 ? defaults : builtinFallbackPromptLayers();
 }
 
-function builtinSharedRulesLayer(): PromptLayer {
+function builtinSharedRulesLayer(
+  mode: BuiltinAssistantDef,
+  emotionTagsEnabled: boolean,
+): PromptLayer {
+  const base =
+    mode.key === "nyx" ? NYX_TOOL_RULES : BUILTIN_ASSISTANT_SHARED_RULES;
+  const content = emotionTagsEnabled
+    ? `${base}\n${BUILTIN_EMOTION_TAG_RULE}`
+    : base;
   return {
     id: "builtin_shared_rules",
     enabled: true,
     role: "system",
-    content: BUILTIN_ASSISTANT_SHARED_RULES,
-    section: "prefix",
-    injection_position: null,
-    injection_depth: null,
-    injection_order: null,
-    outlet_name: null,
-  };
-}
-
-function builtinPersonaLayer(
-  mode: BuiltinAssistantDef,
-  emotionTagsEnabled: boolean,
-): PromptLayer {
-  return {
-    id: "builtin_mode_persona",
-    enabled: true,
-    role: "system",
-    content: builtinAssistantPersonaPrompt(mode, emotionTagsEnabled),
+    content,
     section: "prefix",
     injection_position: null,
     injection_depth: null,
@@ -1404,9 +1395,15 @@ function withBuiltinAssistantLayers(
       !BUILTIN_CHARACTER_LAYER_IDS.has(layer.id) &&
       !(BUILTIN_SHARED_LAYER_IDS as readonly string[]).includes(layer.id),
   );
+  if (mode.key === "nyx") {
+    return [
+      ...custom,
+      builtinSharedRulesLayer(mode, emotionTagsEnabled),
+      ...builtinSharedPromptLayers(),
+    ];
+  }
   return [
-    builtinSharedRulesLayer(),
-    builtinPersonaLayer(mode, emotionTagsEnabled),
+    builtinSharedRulesLayer(mode, emotionTagsEnabled),
     ...custom,
     ...builtinSharedPromptLayers(),
   ];
@@ -1422,7 +1419,6 @@ async function ensureBuiltinAssistantPreset(
     library.presets.find((preset) => preset.name === mode.presetName) ?? null;
   const previousActive = library.active_id ?? null;
   const emotionTagsEnabled = preferences().assistant_emotion_tags === true;
-  const postHistory = builtinAssistantPostHistory(mode, emotionTagsEnabled);
   let imported: PromptPreset;
   if (mode.presetSource) {
     imported = JSON.parse(
@@ -1443,7 +1439,7 @@ async function ensureBuiltinAssistantPreset(
     };
   }
   imported.name = mode.presetName;
-  imported.post_history_instructions = postHistory;
+  imported.post_history_instructions = null;
   const upToDate =
     record &&
     JSON.stringify(record.layers ?? null) ===

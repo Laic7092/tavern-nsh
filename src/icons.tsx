@@ -61,6 +61,10 @@ export const ICONS = {
     symbol: "arrow.clockwise",
     path: '<path d="M19 12a7 7 0 1 1-2-4.9"/><path d="M19 5v4h-4"/>',
   },
+  switch: {
+    symbol: "arrow.left.arrow.right",
+    path: '<path d="M8 3L4 7l4 4"/><path d="M4 7h16"/><path d="M16 21l4-4-4-4"/><path d="M20 17H4"/>',
+  },
   builtin: {
     symbol: "wand.and.stars",
     path: '<path d="M5 19L16 8M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
