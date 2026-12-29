@@ -10,10 +10,19 @@ export interface ChatRow {
   current: boolean;
 }
 
-export interface MessageRowData {
-  message: ChatMessage;
-  index: number;
-  isLast: boolean;
+export type {
+  MessageReasoningRowData,
+  MessageRowData,
+  MessageTextRowData,
+  MessageToolRowData,
+} from "../../chatTranscript";
+
+export function isBlockEntry(message: ChatMessage): boolean {
+  return (
+    message.entry_type === "tool_call" ||
+    message.entry_type === "tool_result" ||
+    message.entry_type === "reasoning"
+  );
 }
 
 export type SidebarListRow =

@@ -82,6 +82,8 @@ struct GenerationSnapshot {
     error: Option<String>,
     chat: Option<String>,
     tool_calls: Option<String>,
+    events: Vec<Value>,
+    appended: Option<Vec<Value>>,
 }
 
 #[derive(Clone)]
@@ -123,14 +125,15 @@ struct PendingToolTurn {
     state: Arc<AppState>,
     character: String,
     file: String,
+    assistant_name: String,
     config: LlmConfig,
     api_key: String,
     session_id: String,
     messages: Vec<Value>,
-    target: GenerationTarget,
     generation_action: Option<String>,
     tools: Vec<Value>,
     cancel: Arc<AtomicBool>,
+    turn_entries: Vec<Value>,
 }
 
 fn tool_turns() -> &'static Mutex<HashMap<String, PendingToolTurn>> {
@@ -187,6 +190,9 @@ struct GenerationChunk {
     error: Option<String>,
     chat: Option<String>,
     tool_calls: Option<String>,
+    events: Vec<Value>,
+    event_offset: usize,
+    appended: Option<Vec<Value>>,
 }
 
 fn next_id() -> String {
@@ -1219,13 +1225,309 @@ async fn commit_generated_reply_with_tokens(
     }
 }
 
-fn generation_snapshot_text(stream_id: &str) -> String {
-    generation_map()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(stream_id)
-        .map(|snapshot| snapshot.text.clone())
-        .unwrap_or_default()
+fn assistant_text_entry(name: &str, text: &str) -> Value {
+    json!({
+        "name": name,
+        "is_user": false,
+        "is_system": false,
+        "send_date": "",
+        "mes": text,
+        "extra": {},
+    })
+}
+
+fn reasoning_entry(name: &str, text: &str, streaming: bool) -> Value {
+    let mut entry = json!({
+        "entry_type": "reasoning",
+        "name": name,
+        "is_user": false,
+        "is_system": false,
+        "send_date": "",
+        "mes": text,
+        "extra": {},
+    });
+    if streaming {
+        entry["streaming"] = json!(true);
+    }
+    entry
+}
+
+fn text_block_entries(name: &str, text: &str) -> Vec<Value> {
+    crate::model::split_text_blocks(text)
+        .into_iter()
+        .map(|block| {
+            if block.reasoning {
+                reasoning_entry(name, &block.text, false)
+            } else {
+                assistant_text_entry(name, &block.text)
+            }
+        })
+        .collect()
+}
+
+fn tool_call_entry(call: &provider::ToolCall) -> Value {
+    json!({
+        "entry_type": "tool_call",
+        "tool_call_id": call.id,
+        "tool_name": call.name,
+        "arguments": call.arguments,
+        "name": "",
+        "is_user": false,
+        "is_system": false,
+        "send_date": "",
+        "mes": "",
+        "extra": {},
+    })
+}
+
+fn tool_result_ok(content: &str) -> bool {
+    serde_json::from_str::<Value>(content)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("ok")
+                .and_then(Value::as_bool)
+        })
+        .unwrap_or(true)
+}
+
+fn tool_result_entry(tool_call_id: &str, tool_name: &str, content: &str) -> Value {
+    json!({
+        "entry_type": "tool_result",
+        "tool_call_id": tool_call_id,
+        "tool_name": tool_name,
+        "content": content,
+        "ok": tool_result_ok(content),
+        "name": "",
+        "is_user": false,
+        "is_system": false,
+        "send_date": "",
+        "mes": "",
+        "extra": {},
+    })
+}
+
+fn attach_outcome_meta(entry: &mut Value, outcome: &provider::StreamOutcome) {
+    let Some(object) = entry.as_object_mut() else {
+        return;
+    };
+    let extra = object.entry("extra".to_string()).or_insert_with(|| json!({}));
+    if !extra.is_object() {
+        *extra = json!({});
+    }
+    let extra = extra.as_object_mut().expect("extra object");
+    if let Some(tokens) = token_probability_values(&outcome.logprobs) {
+        extra.insert("token_probabilities".to_string(), tokens);
+    }
+    if let Some(usage) = provider_usage_value(&outcome.usage) {
+        extra.insert("usage".to_string(), usage);
+    }
+}
+
+fn transcript_entries_have_content(entries: &[Value]) -> bool {
+    entries.iter().any(|entry| {
+        matches!(
+            entry.get("entry_type").and_then(Value::as_str),
+            Some("tool_call") | Some("tool_result")
+        ) || entry
+            .get("mes")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    })
+}
+
+fn push_generation_events(stream_id: &str, events: Vec<Value>) {
+    if events.is_empty() {
+        return;
+    }
+    update_generation(stream_id, |snapshot| {
+        snapshot.events.extend(events);
+    });
+}
+
+struct LiveBlockParser {
+    stream_id: String,
+    name: String,
+    buffer: String,
+    in_reasoning: bool,
+    current_kind: Option<bool>,
+    pending_ws: String,
+    next_block_id: usize,
+    ended: bool,
+}
+
+impl LiveBlockParser {
+    fn new(stream_id: String, name: String) -> Self {
+        Self {
+            stream_id,
+            name,
+            buffer: String::new(),
+            in_reasoning: false,
+            current_kind: None,
+            pending_ws: String::new(),
+            next_block_id: 1,
+            ended: false,
+        }
+    }
+
+    fn emit(&self, events: Vec<Value>) {
+        push_generation_events(&self.stream_id, events);
+    }
+
+    fn start_block(&mut self, reasoning: bool, events: &mut Vec<Value>) -> String {
+        let id = format!("b{}", self.next_block_id);
+        self.next_block_id += 1;
+        self.current_kind = Some(reasoning);
+        events.push(json!({
+            "kind": "block_start",
+            "id": id,
+            "entry_type": if reasoning { "reasoning" } else { "message" },
+            "name": self.name,
+        }));
+        id
+    }
+
+    fn append_text(&mut self, text: &str, events: &mut Vec<Value>) {
+        if text.is_empty() {
+            return;
+        }
+        let kind = self.in_reasoning;
+        if self.current_kind != Some(kind) {
+            let Some(first_non_ws) = text.char_indices().find(|(_, ch)| !ch.is_whitespace()) else {
+                self.pending_ws.push_str(text);
+                return;
+            };
+            let (byte_index, _) = first_non_ws;
+            self.pending_ws.push_str(&text[..byte_index]);
+            let block_id = self.start_block(kind, events);
+            let mut delta = std::mem::take(&mut self.pending_ws);
+            delta.push_str(&text[byte_index..]);
+            events.push(json!({
+                "kind": "block_delta",
+                "id": block_id,
+                "delta": delta,
+            }));
+            return;
+        }
+        let id = format!("b{}", self.next_block_id.saturating_sub(1));
+        events.push(json!({
+            "kind": "block_delta",
+            "id": id,
+            "delta": text,
+        }));
+    }
+
+    fn end_current(&mut self, events: &mut Vec<Value>) {
+        if self.current_kind.is_some() {
+            let id = format!("b{}", self.next_block_id.saturating_sub(1));
+            self.current_kind = None;
+            events.push(json!({
+                "kind": "block_end",
+                "id": id,
+            }));
+        }
+        self.pending_ws.clear();
+    }
+
+    fn handle_tag(&mut self, closing: bool, tag: &str, events: &mut Vec<Value>) {
+        if closing {
+            if self.in_reasoning {
+                self.end_current(events);
+                self.in_reasoning = false;
+            } else {
+                self.append_text(tag, events);
+            }
+        } else if !self.in_reasoning {
+            self.end_current(events);
+            self.in_reasoning = true;
+        } else {
+            self.append_text(tag, events);
+        }
+    }
+
+    fn match_tag(buffer: &str) -> Option<(usize, bool)> {
+        const OPEN: [&str; 4] = [
+            concat!("<", "think>"),
+            concat!("<", "thinking>"),
+            concat!("<", "reasoning>"),
+            concat!("<", "thought>"),
+        ];
+        const CLOSE: [&str; 4] = [
+            concat!("</", "think>"),
+            concat!("</", "thinking>"),
+            concat!("</", "reasoning>"),
+            concat!("</", "thought>"),
+        ];
+        let head: String = buffer.chars().take(12).collect::<String>().to_ascii_lowercase();
+        for tag in OPEN.iter() {
+            if head.starts_with(tag) {
+                return Some((tag.len(), false));
+            }
+        }
+        for tag in CLOSE.iter() {
+            if head.starts_with(tag) {
+                return Some((tag.len(), true));
+            }
+        }
+        None
+    }
+
+    fn is_tag_prefix(buffer: &str) -> bool {
+        const TAGS: [&str; 8] = [
+            concat!("<", "think>"),
+            concat!("<", "thinking>"),
+            concat!("<", "reasoning>"),
+            concat!("<", "thought>"),
+            concat!("</", "think>"),
+            concat!("</", "thinking>"),
+            concat!("</", "reasoning>"),
+            concat!("</", "thought>"),
+        ];
+        let head: String = buffer.chars().take(12).collect::<String>().to_ascii_lowercase();
+        TAGS.iter().any(|tag| tag.starts_with(&head))
+    }
+
+    fn push(&mut self, delta: &str) {
+        self.buffer.push_str(delta);
+        let mut events = Vec::new();
+        loop {
+            let Some(index) = self.buffer.find('<') else {
+                let text = std::mem::take(&mut self.buffer);
+                self.append_text(&text, &mut events);
+                break;
+            };
+            if index > 0 {
+                let text: String = self.buffer.drain(..index).collect();
+                self.append_text(&text, &mut events);
+                continue;
+            }
+            if let Some((len, closing)) = Self::match_tag(&self.buffer) {
+                let tag: String = self.buffer.drain(..len).collect();
+                self.handle_tag(closing, &tag, &mut events);
+                continue;
+            }
+            if Self::is_tag_prefix(&self.buffer) {
+                break;
+            }
+            self.buffer.remove(0);
+            self.append_text("<", &mut events);
+        }
+        self.emit(events);
+    }
+
+    fn finish(&mut self) {
+        if self.ended {
+            return;
+        }
+        self.ended = true;
+        let mut events = Vec::new();
+        if !self.buffer.is_empty() {
+            let text = std::mem::take(&mut self.buffer);
+            self.append_text(&text, &mut events);
+        }
+        self.end_current(&mut events);
+        self.emit(events);
+    }
 }
 
 fn cleanup_tool_maps(stream_id: &str) {
@@ -1239,8 +1541,56 @@ fn cleanup_tool_maps(stream_id: &str) {
         .remove(stream_id);
 }
 
+async fn commit_tool_turn_entries(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    entries: &[Value],
+    generation_action: Option<&str>,
+) -> Result<Vec<Value>, String> {
+    let mut prepared = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let mut value = entry.clone();
+        let entry_type = value
+            .get("entry_type")
+            .and_then(Value::as_str)
+            .unwrap_or("message")
+            .to_string();
+        if matches!(entry_type.as_str(), "tool_call" | "tool_result" | "reasoning") {
+            if let Some(object) = value.as_object_mut() {
+                object.remove("streaming");
+            }
+            prepared.push(value);
+            continue;
+        }
+        if let Some(object) = value.as_object_mut() {
+            object.remove("streaming");
+            if object
+                .get("entry_type")
+                .and_then(Value::as_str)
+                == Some("message")
+            {
+                object.remove("entry_type");
+            }
+            let mes = object
+                .get("mes")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let transformed =
+                regex_scripts::apply_for_target(&state.root, &mes, "ai").await;
+            object.insert("mes".to_string(), json!(transformed));
+        }
+        chat_store::set_generation_action(&mut value, generation_action);
+        prepared.push(value);
+    }
+    chat_store::append_transcript_entries_projected(state, character, file, &prepared).await
+}
+
 fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
     tokio::spawn(async move {
+        let mut parser =
+            LiveBlockParser::new(stream_id.clone(), pending.assistant_name.clone());
         let outcome = provider::stream_completion(
             &pending.config,
             &pending.api_key,
@@ -1248,22 +1598,28 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
             Some(&pending.tools),
             Some(&pending.session_id),
             pending.cancel.clone(),
-            |delta| {
-                update_generation(&stream_id, |snapshot| {
-                    snapshot.text.push_str(delta);
-                });
-            },
+            |delta| parser.push(delta),
         )
         .await;
+        parser.finish();
         match outcome {
             Err(error) => {
                 cleanup_tool_maps(&stream_id);
                 finish_generation(&stream_id, "error", Some(error), None);
             }
             Ok(outcome) if outcome.cancelled => {
-                let total = generation_snapshot_text(&stream_id);
+                let mut entries = pending.turn_entries.clone();
+                let mut text_entries = text_block_entries(
+                    &pending.assistant_name,
+                    &outcome.text,
+                );
+                if let Some(last) = text_entries.last_mut() {
+                    attach_outcome_meta(last, &outcome);
+                }
+                entries.extend(text_entries);
+                let has_content = transcript_entries_have_content(&entries);
                 cleanup_tool_maps(&stream_id);
-                if total.trim().is_empty() {
+                if !has_content {
                     finish_generation(
                         &stream_id,
                         "cancelled",
@@ -1271,23 +1627,21 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                         None,
                     );
                 } else {
-                    match commit_generated_reply_with_tokens(
+                    match commit_tool_turn_entries(
                         &pending.state,
                         &pending.character,
                         &pending.file,
-                        &pending.target,
-                        &total,
+                        &entries,
                         pending.generation_action.as_deref(),
-                        &outcome.logprobs,
-                        &outcome.usage,
                     )
                     .await
                     {
-                        Ok(chat) => finish_generation(
+                        Ok(appended) => finish_generation_with_commit(
                             &stream_id,
                             "cancelled",
                             Some("已取消生成，已保留部分回复".to_string()),
-                            Some(chat),
+                            None,
+                            Some(appended),
                         ),
                         Err(error) => finish_generation(
                             &stream_id,
@@ -1320,15 +1674,26 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                     })
                     .collect();
                 let mut updated = pending;
+                let text_entries = text_block_entries(
+                    &updated.assistant_name,
+                    &outcome.text,
+                );
+                updated.turn_entries.extend(text_entries);
+                let mut events = Vec::new();
+                for call in &outcome.tool_calls {
+                    let entry = tool_call_entry(call);
+                    updated.turn_entries.push(entry.clone());
+                    events.push(json!({
+                        "kind": "entry_add",
+                        "id": format!("tool:{}", call.id),
+                        "entry": entry,
+                    }));
+                }
                 updated.messages.push(json!({
                     "role": "assistant",
                     "content": assistant_content,
                     "tool_calls": tool_calls_json,
                 }));
-                tool_turns()
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .insert(stream_id.clone(), updated);
                 let descriptors: Vec<Value> = outcome
                     .tool_calls
                     .iter()
@@ -1341,17 +1706,32 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                     })
                     .collect();
                 let descriptor_text =
-                    serde_json::to_string(&descriptors).unwrap_or_else(|_| "[]".to_string());
+                    serde_json::to_string(&descriptors)
+                        .unwrap_or_else(|_| "[]".to_string());
+                tool_turns()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert(stream_id.clone(), updated);
                 update_generation(&stream_id, |snapshot| {
                     snapshot.status = "tool_call".to_string();
                     snapshot.error = None;
                     snapshot.tool_calls = Some(descriptor_text);
+                    snapshot.events.extend(events);
                 });
             }
             Ok(outcome) => {
-                let total = generation_snapshot_text(&stream_id);
+                let mut entries = pending.turn_entries.clone();
+                let mut text_entries = text_block_entries(
+                    &pending.assistant_name,
+                    &outcome.text,
+                );
+                if let Some(last) = text_entries.last_mut() {
+                    attach_outcome_meta(last, &outcome);
+                }
+                entries.extend(text_entries);
+                let has_content = transcript_entries_have_content(&entries);
                 cleanup_tool_maps(&stream_id);
-                if total.trim().is_empty() {
+                if !has_content {
                     finish_generation(
                         &stream_id,
                         "error",
@@ -1359,19 +1739,22 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                         None,
                     );
                 } else {
-                    match commit_generated_reply_with_tokens(
+                    match commit_tool_turn_entries(
                         &pending.state,
                         &pending.character,
                         &pending.file,
-                        &pending.target,
-                        &total,
+                        &entries,
                         pending.generation_action.as_deref(),
-                        &outcome.logprobs,
-                        &outcome.usage,
                     )
                     .await
                     {
-                        Ok(chat) => finish_generation(&stream_id, "done", None, Some(chat)),
+                        Ok(appended) => finish_generation_with_commit(
+                            &stream_id,
+                            "done",
+                            None,
+                            None,
+                            Some(appended),
+                        ),
                         Err(error) => finish_generation(
                             &stream_id,
                             "error",
@@ -1408,6 +1791,7 @@ async fn start_generation_inner(
         wire_messages.push(json!({ "role": "system", "content": instruction }));
     }
     let tools = tools.filter(|items| !items.is_empty());
+    let assistant_name = resolved.character.name.clone();
     let session_id = chat_store::chat_session_id(&state, &character, &file).await?;
     let _request = provider::build_wire_request_with_tools(
         &config,
@@ -1429,6 +1813,8 @@ async fn start_generation_inner(
                 error: None,
                 chat: None,
                 tool_calls: None,
+                events: Vec::new(),
+                appended: None,
             },
         );
     }
@@ -1442,14 +1828,15 @@ async fn start_generation_inner(
             state,
             character,
             file,
+            assistant_name,
             config,
             api_key,
             session_id,
             messages: wire_messages,
-            target,
             generation_action,
             tools,
             cancel,
+            turn_entries: Vec::new(),
         };
         tool_turns()
             .lock()
@@ -1661,10 +2048,21 @@ async fn summarize_chat_impl(
 }
 
 fn finish_generation(stream_id: &str, status: &str, error: Option<String>, chat: Option<String>) {
+    finish_generation_with_commit(stream_id, status, error, chat, None);
+}
+
+fn finish_generation_with_commit(
+    stream_id: &str,
+    status: &str,
+    error: Option<String>,
+    chat: Option<String>,
+    appended: Option<Vec<Value>>,
+) {
     update_generation(stream_id, |state| {
         state.status = status.to_string();
         state.error = error;
         state.chat = chat;
+        state.appended = appended;
     });
 }
 
@@ -2534,14 +2932,13 @@ impl Tavern {
         }
         let chat = chat_store::read_chat_value(&kernel, &character, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        if messages.is_empty() {
+        let Some(last_index) = crate::model::last_prompt_visible_index(&messages) else {
             return Err("没有可重新生成的消息".to_string());
-        }
+        };
         let resolved =
             resolve_prompt_target(&kernel, config, &character, &file, None).await?;
-        let last_is_assistant = !messages.last().expect("checked nonempty").is_user;
+        let last_is_assistant = !messages[last_index].is_user;
         let (history, target) = if last_is_assistant {
-            let last_index = messages.len() - 1;
             (
                 messages[..last_index].to_vec(),
                 GenerationTarget::Swipe {
@@ -2839,10 +3236,10 @@ impl Tavern {
         let group = groups::load_group(&kernel, &group_id).await?;
         let chat = chat_store::read_chat_value(&kernel, &group_id, &file).await?;
         let messages = chat_store::messages_from_chat_value(&chat);
-        if messages.is_empty() {
+        let Some(last_index) = crate::model::last_prompt_visible_index(&messages) else {
             return Err("没有可重新生成的消息".to_string());
-        }
-        let last_is_assistant = !messages.last().expect("checked nonempty").is_user;
+        };
+        let last_is_assistant = !messages[last_index].is_user;
         let last_assistant = messages
             .iter()
             .rev()
@@ -2878,7 +3275,6 @@ impl Tavern {
             name: member.name.clone(),
         };
         let (history, target) = if last_is_assistant {
-            let last_index = messages.len() - 1;
             (
                 messages[..last_index].to_vec(),
                 GenerationTarget::Swipe {
@@ -3475,6 +3871,7 @@ impl Tavern {
             let pending = map
                 .get_mut(&stream_id)
                 .ok_or_else(|| "工具调用会话不存在或已结束".to_string())?;
+            let mut result_entries = Vec::new();
             for item in items {
                 let id = item
                     .get("tool_call_id")
@@ -3487,18 +3884,51 @@ impl Tavern {
                     .get("content")
                     .and_then(Value::as_str)
                     .unwrap_or("");
+                let tool_name = pending
+                    .turn_entries
+                    .iter()
+                    .rev()
+                    .find(|entry| {
+                        entry.get("entry_type").and_then(Value::as_str)
+                            == Some("tool_call")
+                            && entry.get("tool_call_id").and_then(Value::as_str)
+                                == Some(id)
+                    })
+                    .and_then(|entry| entry.get("tool_name").and_then(Value::as_str))
+                    .unwrap_or("")
+                    .to_string();
+                let entry = tool_result_entry(id, &tool_name, content);
+                pending.turn_entries.push(entry.clone());
+                result_entries.push(entry);
                 pending.messages.push(json!({
                     "role": "tool",
                     "tool_call_id": id,
                     "content": content,
                 }));
             }
-            pending.clone()
+            (pending.clone(), result_entries)
         };
+        let (pending, result_entries) = pending;
+        let result_events: Vec<Value> = result_entries
+            .into_iter()
+            .map(|entry| {
+                let id = entry
+                    .get("tool_call_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                json!({
+                    "kind": "entry_add",
+                    "id": format!("result:{id}"),
+                    "entry": entry,
+                })
+            })
+            .collect();
         update_generation(&stream_id, |snapshot| {
             snapshot.status = "running".to_string();
             snapshot.error = None;
             snapshot.tool_calls = None;
+            snapshot.events.extend(result_events);
         });
         spawn_tool_round(stream_id, pending);
         Ok("{}".to_string())
@@ -3514,7 +3944,11 @@ impl Tavern {
         serde_json::to_string(snapshot).map_err(|error| error.to_string())
     }
 
-    pub async fn next_generation_chunk(stream_id: String, offset: usize) -> Result<String, String> {
+    pub async fn next_generation_chunk(
+        stream_id: String,
+        offset: usize,
+        event_offset: usize,
+    ) -> Result<String, String> {
         loop {
             let notified = generation_notify().notified();
             tokio::pin!(notified);
@@ -3530,7 +3964,13 @@ impl Tavern {
                 if offset > len {
                     return Err("generation offset out of range".to_string());
                 }
-                if len > offset || snapshot.status != "running" {
+                if event_offset > snapshot.events.len() {
+                    return Err("generation event offset out of range".to_string());
+                }
+                if len > offset
+                    || snapshot.events.len() > event_offset
+                    || snapshot.status != "running"
+                {
                     Some(GenerationChunk {
                         delta: snapshot.text[offset..].to_string(),
                         offset: len,
@@ -3538,6 +3978,9 @@ impl Tavern {
                         error: snapshot.error.clone(),
                         chat: snapshot.chat.clone(),
                         tool_calls: snapshot.tool_calls.clone(),
+                        events: snapshot.events[event_offset..].to_vec(),
+                        event_offset: snapshot.events.len(),
+                        appended: snapshot.appended.clone(),
                     })
                 } else {
                     None
@@ -4501,6 +4944,62 @@ impl Tavern {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_block_parser_emits_incremental_block_events() {
+        let id = format!("parser-test-{}", next_id());
+        generation_map()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(
+                id.clone(),
+                GenerationSnapshot {
+                    text: String::new(),
+                    status: "running".to_string(),
+                    error: None,
+                    chat: None,
+                    tool_calls: None,
+                    events: Vec::new(),
+                    appended: None,
+                },
+            );
+        let mut parser = LiveBlockParser::new(id.clone(), "Roxy".to_string());
+        for chunk in ["先想", "<thi", "nking>步骤", "一</thinking>回", "答"] {
+            parser.push(chunk);
+        }
+        parser.finish();
+        let events = {
+            let mut map = generation_map()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let events = map.get(&id).expect("snapshot").events.clone();
+            map.remove(&id);
+            events
+        };
+        let mut blocks: Vec<(String, String)> = Vec::new();
+        for event in events {
+            match event["kind"].as_str().unwrap_or("") {
+                "block_start" => blocks.push((
+                    event["entry_type"].as_str().unwrap_or("").to_string(),
+                    String::new(),
+                )),
+                "block_delta" => {
+                    if let Some(last) = blocks.last_mut() {
+                        last.1.push_str(event["delta"].as_str().unwrap_or(""));
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            blocks,
+            vec![
+                ("message".to_string(), "先想".to_string()),
+                ("reasoning".to_string(), "步骤一".to_string()),
+                ("message".to_string(), "回答".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn swipe_candidates_support_insert_switch_and_delete() {

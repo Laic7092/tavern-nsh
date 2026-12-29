@@ -185,6 +185,9 @@ fn message_text_preview(line: &str) -> String {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return String::new();
     };
+    if crate::model::is_message_block_entry(&value) {
+        return String::new();
+    }
     let text = value
         .get("mes")
         .and_then(Value::as_str)
@@ -322,9 +325,13 @@ fn build_checkpoint(
     } else {
         trimmed_name.to_string()
     };
-    let preview = message_lines
-        .get(include_count.saturating_sub(1))
-        .map(|line| message_text_preview(line))
+    let preview = message_lines[..include_count]
+        .iter()
+        .rev()
+        .find_map(|line| {
+            let preview = message_text_preview(line);
+            (!preview.trim().is_empty()).then_some(preview)
+        })
         .unwrap_or_default();
     let last_index = if include_count == 0 {
         -1

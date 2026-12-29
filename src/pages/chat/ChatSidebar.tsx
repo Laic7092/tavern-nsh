@@ -41,9 +41,8 @@ export function ChatSidebar() {
               testID="assistant-entry"
               role="button"
               accessibilityLabel="打开内置助手"
-              disabled={sending()}
               onPress={() => void openActiveBuiltinAssistant()}
-              class="h-8 w-8 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
+              class="h-8 w-8 items-center justify-center rounded-full active:opacity-70"
             >
               <CharacterAvatar
                 character={builtinAssistantCharacter()!}
@@ -92,7 +91,6 @@ export function ChatSidebar() {
               testID="import-chat"
               label={t("chat.import")}
               tone="ghost"
-              disabled={sending()}
               class="h-7 px-2"
               onPress={() => {
                 session.ui.editingIndex.set(-1);
@@ -160,7 +158,6 @@ export function ChatSidebar() {
                           <View
                             testID={`chat-row-${chatRow().chat.file_name}`}
                             role="button"
-                            disabled={sending()}
                             accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
                             accessibilityState={{
                               selected: !isCompact() && chatRow().current,
@@ -168,7 +165,7 @@ export function ChatSidebar() {
                             onPress={() =>
                               session.actions.pickChat(chatRow().character, chatRow().chat)
                             }
-                            class="flex-1 gap-0.5 disabled:opacity-50"
+                            class="flex-1 gap-0.5"
                           >
                             <Text
                               class={`text-sm text-card-foreground ${

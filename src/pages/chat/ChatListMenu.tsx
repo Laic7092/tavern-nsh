@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
-import { currentChat, selected, sending } from "../../store";
+import { currentChat, hasActiveChatRun, selected } from "../../store";
 import type { CharacterItem, ChatItem } from "../../types";
 import { useChat } from "./context";
 
@@ -12,7 +12,7 @@ export function chatContextMenu(
     const session = useChat();
     const menuItemClass =
       "rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80";
-    const disabled = sending();
+    const running = hasActiveChatRun(character, chat.file_name);
     const isCurrent =
       selected()?.avatar === character.avatar &&
       currentChat()?.file_name === chat.file_name;
@@ -22,15 +22,15 @@ export function chatContextMenu(
         trigger={trigger}
         popupClass="min-w-48 rounded-xl bg-card p-1.5 shadow-lg"
         items={[
-          { id: "open", label: "打开聊天", disabled: disabled || isCurrent },
-          { id: "rename", label: "重命名…", disabled },
-          { id: "duplicate", label: "复制为新聊天", disabled },
+          { id: "open", label: "打开聊天", disabled: isCurrent },
+          { id: "rename", label: "重命名…", disabled: running },
+          { id: "duplicate", label: "复制为新聊天", disabled: running },
           { id: "export-json", label: "导出 JSONL" },
           { id: "export-txt", label: "导出 TXT" },
           {
             id: "delete",
             label: "删除聊天…",
-            disabled,
+            disabled: running,
             destructive: true,
           },
         ]}
@@ -38,7 +38,7 @@ export function chatContextMenu(
       >
         <MenuItem
           testID={`chat-menu-open-${chat.file_name}`}
-          disabled={disabled || isCurrent}
+          disabled={isCurrent}
           onSelect={() => session.actions.pickChat(character, chat)}
           class={menuItemClass}
         >
@@ -46,7 +46,7 @@ export function chatContextMenu(
         </MenuItem>
         <MenuItem
           testID={`chat-menu-rename-${chat.file_name}`}
-          disabled={disabled}
+          disabled={running}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "rename")}
           class={menuItemClass}
         >
@@ -54,7 +54,7 @@ export function chatContextMenu(
         </MenuItem>
         <MenuItem
           testID={`chat-menu-duplicate-${chat.file_name}`}
-          disabled={disabled}
+          disabled={running}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "duplicate")}
           class={menuItemClass}
         >
@@ -77,7 +77,7 @@ export function chatContextMenu(
         <MenuSeparator class="my-1 h-px bg-border" />
         <MenuItem
           testID={`chat-menu-delete-${chat.file_name}`}
-          disabled={disabled}
+          disabled={running}
           destructive
           onSelect={() => session.actions.runChatMenuAction(character, chat, "delete")}
           class={`${menuItemClass} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}

@@ -146,6 +146,9 @@ pub async fn list_chats(state: &AppState, character: &str) -> Result<Vec<Value>,
             let Ok(value) = serde_json::from_str::<Value>(line) else {
                 continue;
             };
+            if crate::model::is_message_block_entry(&value) {
+                continue;
+            }
             count += 1;
             if let Some(text) = value.get("mes").and_then(Value::as_str) {
                 last_message = crate::macros::expand_names(text, header_user, header_char);
@@ -173,6 +176,73 @@ pub async fn character_chats_json(state: &AppState, character: &str) -> Result<S
     serde_json::to_string(&list_chats(state, character).await?).map_err(|error| error.to_string())
 }
 
+fn project_message_value(message: &mut Value, text_total: usize, text_index: &mut usize) {
+    let entry_type = crate::model::message_entry_type_from_value(message).to_string();
+    let is_block_entry = matches!(entry_type.as_str(), "tool_call" | "tool_result" | "reasoning");
+    let visibility = crate::model::message_visibility_from_value(message);
+    let prompt_visible = !is_block_entry && crate::model::is_message_prompt_visible(message);
+    let display_visible =
+        is_block_entry || crate::model::is_message_display_visible(message);
+    if let Some(object) = message.as_object_mut() {
+        object.insert("entry_type".to_string(), json!(entry_type));
+        object.insert("visibility".to_string(), json!(visibility));
+        object.insert("prompt_visible".to_string(), json!(prompt_visible));
+        object.insert("display_visible".to_string(), json!(display_visible));
+        let is_assistant = !is_block_entry
+            && !object
+                .get("is_user")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            && !object
+                .get("is_system")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        if is_assistant {
+            let mes = object
+                .get("mes")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let (clean, reasoning) = crate::model::split_reasoning(&mes);
+            if let Some(reasoning) = reasoning {
+                object.insert("mes".to_string(), json!(clean));
+                let extra = object.entry("extra".to_string()).or_insert_with(|| json!({}));
+                if !extra.is_object() {
+                    *extra = json!({});
+                }
+                if let Some(extra_object) = extra.as_object_mut() {
+                    extra_object.insert("reasoning".to_string(), json!(reasoning));
+                }
+            }
+        }
+    }
+    let entry_type = message
+        .get("entry_type")
+        .and_then(Value::as_str)
+        .unwrap_or("message");
+    let is_block_entry = matches!(entry_type, "tool_call" | "tool_result" | "reasoning");
+    let is_user = message
+        .get("is_user")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let placement = if is_block_entry {
+        0
+    } else {
+        crate::regex_scripts::placement_for_is_user(is_user)
+    };
+    let depth = if is_block_entry {
+        0
+    } else {
+        let depth = crate::regex_scripts::depth_for_index(*text_index, text_total);
+        *text_index += 1;
+        depth
+    };
+    if let Some(object) = message.as_object_mut() {
+        object.insert("display_placement".to_string(), json!(placement));
+        object.insert("display_depth".to_string(), json!(depth));
+    }
+}
+
 pub async fn read_chat_value(
     state: &AppState,
     character: &str,
@@ -194,59 +264,20 @@ pub async fn read_chat_value(
         if line.trim().is_empty() {
             continue;
         }
-        let mut message: Value =
+        let message: Value =
             serde_json::from_str(line).map_err(|error| format!("聊天文件格式无效：{error}"))?;
         if !message.is_object() {
             return Err("聊天文件格式无效".to_string());
         }
-        let visibility = crate::model::message_visibility_from_value(&message);
-        let prompt_visible = crate::model::is_message_prompt_visible(&message);
-        let display_visible = crate::model::is_message_display_visible(&message);
-        if let Some(object) = message.as_object_mut() {
-            object.insert("visibility".to_string(), json!(visibility));
-            object.insert("prompt_visible".to_string(), json!(prompt_visible));
-            object.insert("display_visible".to_string(), json!(display_visible));
-            let is_assistant = !object
-                .get("is_user")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-                && !object
-                    .get("is_system")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-            if is_assistant {
-                let mes = object
-                    .get("mes")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let (clean, reasoning) = crate::model::split_reasoning(&mes);
-                if let Some(reasoning) = reasoning {
-                    object.insert("mes".to_string(), json!(clean));
-                    let extra = object.entry("extra".to_string()).or_insert_with(|| json!({}));
-                    if !extra.is_object() {
-                        *extra = json!({});
-                    }
-                    if let Some(extra_object) = extra.as_object_mut() {
-                        extra_object.insert("reasoning".to_string(), json!(reasoning));
-                    }
-                }
-            }
-        }
         messages.push(message);
     }
-    let total_messages = messages.len();
-    for (index, message) in messages.iter_mut().enumerate() {
-        let is_user = message
-            .get("is_user")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let placement = crate::regex_scripts::placement_for_is_user(is_user);
-        let depth = crate::regex_scripts::depth_for_index(index, total_messages);
-        if let Some(object) = message.as_object_mut() {
-            object.insert("display_placement".to_string(), json!(placement));
-            object.insert("display_depth".to_string(), json!(depth));
-        }
+    let text_total = messages
+        .iter()
+        .filter(|message| !crate::model::is_message_block_entry(message))
+        .count();
+    let mut text_index = 0usize;
+    for message in messages.iter_mut() {
+        project_message_value(message, text_total, &mut text_index);
     }
     let file_name = path
         .file_name()
@@ -680,6 +711,71 @@ pub async fn add_message_with_attachments(
 }
 
 
+#[allow(dead_code)]
+pub async fn append_transcript_entries(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    entries: &[Value],
+) -> Result<Value, String> {
+    let path = chat_file_path(&state.root, character, file)?;
+    let mut lines = read_chat_lines(&path).await?;
+    if lines.is_empty() {
+        return Err("聊天文件为空".to_string());
+    }
+    for entry in entries {
+        if !entry.is_object() {
+            return Err("消息格式无效".to_string());
+        }
+        lines.push(serde_json::to_string(entry).map_err(|error| error.to_string())?);
+    }
+    write_chat_lines(&path, &lines).await?;
+    read_chat_value(state, character, file).await
+}
+
+pub async fn append_transcript_entries_projected(
+    state: &AppState,
+    character: &str,
+    file: &str,
+    entries: &[Value],
+) -> Result<Vec<Value>, String> {
+    let path = chat_file_path(&state.root, character, file)?;
+    let mut lines = read_chat_lines(&path).await?;
+    if lines.is_empty() {
+        return Err("聊天文件为空".to_string());
+    }
+    let mut existing_text_count = 0usize;
+    for line in lines.iter().skip(1) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Ok(value) = serde_json::from_str::<Value>(line) {
+            if !crate::model::is_message_block_entry(&value) {
+                existing_text_count += 1;
+            }
+        }
+    }
+    let mut new_values = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if !entry.is_object() {
+            return Err("消息格式无效".to_string());
+        }
+        new_values.push(entry.clone());
+        lines.push(serde_json::to_string(entry).map_err(|error| error.to_string())?);
+    }
+    write_chat_lines(&path, &lines).await?;
+    let new_text_count = new_values
+        .iter()
+        .filter(|value| !crate::model::is_message_block_entry(value))
+        .count();
+    let text_total = existing_text_count + new_text_count;
+    let mut text_index = existing_text_count;
+    for message in new_values.iter_mut() {
+        project_message_value(message, text_total, &mut text_index);
+    }
+    Ok(new_values)
+}
+
 async fn chat_tree_links(state: &AppState, character: &str) -> Result<Vec<ChatTreeLink>, String> {
     let dir = chat_dir(state, character)?;
     let mut entries = match tokio::fs::read_dir(&dir).await {
@@ -1037,6 +1133,100 @@ mod tests {
         assert_eq!(chat["messages"][1]["display_depth"], 1);
         assert_eq!(chat["messages"][2]["display_depth"], 0);
         assert_eq!(chat["continuation_target_index"], 1);
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn transcript_entries_project_tool_steps_without_prompt_history() {
+        let root = temp_root();
+        let state = AppState::new(root.clone());
+        state.initialize().await.expect("initialize");
+        let character = "default_Seraphina";
+        let created = create_chat(&state, character, "User", "开场")
+            .await
+            .expect("create");
+        let created_json: Value = serde_json::from_str(&created).expect("chat json");
+        let file = created_json["file_name"]
+            .as_str()
+            .expect("file name")
+            .to_string();
+        let entries = vec![
+            json!({
+                "entry_type": "reasoning",
+                "name": "酒馆助手",
+                "is_user": false,
+                "is_system": false,
+                "send_date": "",
+                "mes": "先检查状态",
+                "extra": {}
+            }),
+            json!({
+                "name": "酒馆助手",
+                "is_user": false,
+                "is_system": false,
+                "send_date": "",
+                "mes": "好，我会调工具",
+                "extra": {}
+            }),
+            json!({
+                "entry_type": "tool_call",
+                "tool_call_id": "call_1",
+                "tool_name": "read",
+                "arguments": "{\"path\":\"/status.json\"}",
+                "name": "",
+                "is_user": false,
+                "is_system": false,
+                "send_date": "",
+                "mes": "",
+                "extra": {}
+            }),
+            json!({
+                "entry_type": "tool_result",
+                "tool_call_id": "call_1",
+                "tool_name": "read",
+                "content": "{\"ok\":true}",
+                "ok": true,
+                "name": "",
+                "is_user": false,
+                "is_system": false,
+                "send_date": "",
+                "mes": "",
+                "extra": {}
+            }),
+            json!({
+                "name": "酒馆助手",
+                "is_user": false,
+                "is_system": false,
+                "send_date": "",
+                "mes": "工具结果读完了",
+                "extra": {}
+            }),
+        ];
+        let chat = append_transcript_entries(&state, character, &file, &entries)
+            .await
+            .expect("append entries");
+        let messages = chat["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 6);
+        assert_eq!(messages[1]["entry_type"], "reasoning");
+        assert_eq!(messages[1]["prompt_visible"], false);
+        assert_eq!(messages[1]["display_visible"], true);
+        assert_eq!(messages[2]["entry_type"], "message");
+        assert_eq!(messages[3]["entry_type"], "tool_call");
+        assert_eq!(messages[3]["prompt_visible"], false);
+        assert_eq!(messages[4]["entry_type"], "tool_result");
+        assert_eq!(messages[4]["prompt_visible"], false);
+        assert_eq!(messages[5]["entry_type"], "message");
+        assert_eq!(messages[5]["display_depth"], 0);
+        let dto = messages_from_chat_value(&chat);
+        assert!(dto[1].is_block_entry());
+        assert!(!dto[1].is_prompt_visible());
+        assert!(dto[3].is_tool_entry());
+        assert!(!dto[3].is_prompt_visible());
+        assert_eq!(crate::model::last_prompt_visible_index(&dto), Some(5));
+        assert_eq!(crate::model::continue_target_index(&dto), Some(5));
+        let listed = list_chats(&state, character).await.expect("list");
+        assert_eq!(listed[0]["chat_items"], 3);
+        assert_eq!(listed[0]["last_message"], "工具结果读完了");
         let _ = tokio::fs::remove_dir_all(root).await;
     }
 

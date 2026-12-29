@@ -17,6 +17,7 @@ import type { PanelSection } from "../../store";
 import { isCompact } from "../../adaptation";
 import { t } from "../../i18n";
 import { nextBuiltinAssistantMode } from "../../roxy";
+import { isBlockEntry } from "./chatModel";
 
 export function createChatHeaderActions(deps: {
   selectConversationContext: () => void;
@@ -25,7 +26,9 @@ export function createChatHeaderActions(deps: {
 
   const canRegenerate = computed(() => {
     const chat = currentChat();
-    const messages = chat?.messages ?? [];
+    const messages = (chat?.messages ?? []).filter(
+      (message) => !isBlockEntry(message),
+    );
     return (
       !sending() &&
       messages.length > 0 &&
@@ -78,7 +81,6 @@ export function createChatHeaderActions(deps: {
         testID: `assistant-mode-${next.key}`,
         label: `切换到 ${next.name} 模式`,
         icon: "switch" as const,
-        disabled: sending(),
         onPress: () => void openBuiltinAssistant(next),
       },
     ];

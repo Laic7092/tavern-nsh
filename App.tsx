@@ -2,7 +2,7 @@ import { appStack, boot, closeOverlay, openPanelSection, sending, notice } from 
 import type { AppRoute } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, View } from "nsh";
 import type { JSX } from "nsh";
-import { NavStack } from "nsh/base";
+import { NavPage, NavStack } from "nsh/base";
 import { ChatPage } from "./src/pages/ChatPage";
 import { PanelPage } from "./src/pages/PanelPage";
 import { ActionButton, ToastHost } from "./src/components/ui";
@@ -56,11 +56,19 @@ function Surface(props: { title: string; testID?: string; maxWidth?: number; chi
 }
 
 function routeView(route: AppRoute) {
-  if (route.kind === "chat") return <ChatPage />;
+  // The app stack only owns route transitions (push/pop and iOS swipe back).
+  // Each route renders its own page frame and native header, so the outer
+  // stack page must not add another system header or back button row.
   return (
-    <Surface title={t("shell.panel")}>
-      <PanelPage />
-    </Surface>
+    <NavPage headerVisible={false}>
+      {route.kind === "chat" ? (
+        <ChatPage />
+      ) : (
+        <Surface title={t("shell.panel")}>
+          <PanelPage />
+        </Surface>
+      )}
+    </NavPage>
   );
 }
 
@@ -118,8 +126,9 @@ function App() {
       class="flex-1 bg-background"
       style={{
         flexDirection: "column",
-        paddingTop:
-          usesRootSafeArea() && !isCompact() ? insets().top : 0,
+        // The app stack only hosts transitions; every route owns its own
+        // native header, so the root clears the status bar inset itself.
+        paddingTop: insets().top,
         paddingLeft: usesRootSafeArea() ? insets().left : 0,
         paddingRight: usesRootSafeArea() ? insets().right : 0,
         paddingBottom:

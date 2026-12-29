@@ -1,4 +1,4 @@
-import { batch, Clipboard, computed, host, signal } from "nsh";
+import { batch, Clipboard, computed, host, signal, type Signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { pickImport } from "./filePicker";
@@ -12,6 +12,16 @@ import { loadPreferences, preferences } from "./preferences";
 import { messageOf } from "./errors";
 import { confirmDelete } from "./components/ui";
 import { ROXY_TOOLS } from "./roxyTools";
+import {
+  appendLiveTranscriptRow,
+  createLiveMessageRow,
+  createLiveReasoningRow,
+  createLiveToolRow,
+  type MessageRowData,
+  type ReasoningRowHandle,
+  type TextRowHandle,
+  type ToolRowHandle,
+} from "./chatTranscript";
 import {
   BUILTIN_ASSISTANT_CARD_BASE,
   BUILTIN_ASSISTANT_FIELDS,
@@ -35,7 +45,7 @@ import {
   ROXY_CHARACTER_BOOK,
 } from "./roxy";
 export { messageOf };
-import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatBindingsView, ChatCheckpointItem, ChatData, ChatItem, ConnectionProfile, ContextStats, DeletedMessageSnapshot, GenerationChunk, GroupInfo, ImportCharacterResult, LlmConfigInfo, MessageAttachment, MessageVisibility, ModelSettingsPatch, Persona, PersonaLibrary, PromptDefaults, PromptLayer, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
+import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatBindingsView, ChatCheckpointItem, ChatData, ChatItem, ChatMessage, ConnectionProfile, ContextStats, DeletedMessageSnapshot, GenerationChunk, GenerationEvent, GroupInfo, ImportCharacterResult, LlmConfigInfo, MessageAttachment, MessageVisibility, ModelSettingsPatch, Persona, PersonaLibrary, PromptDefaults, PromptLayer, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type PanelSection =
   | "ai-config"
@@ -180,26 +190,104 @@ export const activeBuiltinAssistantMode = computed<BuiltinAssistantDef | null>(
 export const chats = signal<ChatItem[]>([]);
 export const currentChat = signal<ChatData | null>(null);
 export const draft = signal("");
-export const sending = signal(false);
-export const streamingText = signal("");
-export const generationStatus = signal("");
-export interface GenerationActivityStep {
-  id: number;
-  label: string;
-  detail: string;
-  status: "running" | "done" | "error";
-}
-export const generationSteps = signal<GenerationActivityStep[]>([]);
-export const generationStartedAt = signal(0);
-export const streamId = signal("");
 export type GenerationAction =
   | "send"
   | "regenerate"
   | "continue"
   | "impersonate"
   | "nudge";
-export const generationAction = signal<GenerationAction | "">("");
-export const generationTargetIndex = signal(-1);
+export interface ChatRunState {
+  key: string;
+  character: CharacterItem;
+  file: string;
+  streamId: Signal<string>;
+  action: GenerationAction | "";
+  targetIndex: Signal<number>;
+  active: Signal<boolean>;
+  text: Signal<string>;
+  status: Signal<string>;
+  startedAt: number;
+  /** Live transcript rows owned by this run, in chronological order. */
+  liveRows: MessageRowData[];
+  /** Active streaming block id -> row handle. */
+  blockRows: Map<string, MessageRowData>;
+  /** Tool call id -> tool row handle. */
+  toolRows: Map<string, ToolRowHandle>;
+  /** Next persisted transcript entry index occupied by live entries. */
+  entryIndex: number;
+}
+
+const chatRunMap = new Map<string, ChatRunState>();
+const runsVersion = signal(0);
+
+function notifyRunsChanged() {
+  runsVersion.update((value) => value + 1);
+}
+
+export function chatRunKey(character: CharacterItem, file: string): string {
+  return `${character.avatar}:${file}`;
+}
+
+export function runForChat(
+  character: CharacterItem,
+  file: string,
+): ChatRunState | null {
+  return chatRunMap.get(chatRunKey(character, file)) ?? null;
+}
+
+export function hasActiveChatRun(
+  character: CharacterItem,
+  file: string,
+): boolean {
+  runsVersion();
+  return chatRunMap.has(chatRunKey(character, file));
+}
+
+export function liveRowsForCurrentChat(
+  character: CharacterItem,
+  file: string,
+): MessageRowData[] {
+  return runForChat(character, file)?.liveRows ?? [];
+}
+
+function setChatRun(character: CharacterItem, file: string, run: ChatRunState) {
+  chatRunMap.set(chatRunKey(character, file), run);
+  notifyRunsChanged();
+}
+
+function removeChatRun(character: CharacterItem, file: string) {
+  const key = chatRunKey(character, file);
+  if (chatRunMap.delete(key)) notifyRunsChanged();
+}
+
+function isCurrentChat(character: CharacterItem, file: string): boolean {
+  return (
+    selected()?.avatar === character.avatar &&
+    currentChat()?.file_name === file
+  );
+}
+
+const currentChatRun = computed<ChatRunState | null>(() => {
+  runsVersion();
+  const character = selected();
+  const chat = currentChat();
+  if (!character || !chat) return null;
+  return chatRunMap.get(chatRunKey(character, chat.file_name)) ?? null;
+});
+
+export const sending = computed(() => currentChatRun()?.active() === true);
+export const streamingText = computed(() => currentChatRun()?.text() ?? "");
+export const generationStatus = computed(() => currentChatRun()?.status() ?? "");
+export const generationStartedAt = computed(
+  () => currentChatRun()?.startedAt ?? 0,
+);
+export const streamId = computed(() => currentChatRun()?.streamId() ?? "");
+export const generationAction = computed<GenerationAction | "">(
+  () => currentChatRun()?.action ?? "",
+);
+export const generationTargetIndex = computed(
+  () => currentChatRun()?.targetIndex() ?? -1,
+);
 export const importing = signal(false);
 export const notice = signal("");
 export const chatError = signal("");
@@ -286,12 +374,73 @@ export const chatTargets = computed<CharacterItem[]>(() => [
   ...groups().map(groupVirtualCharacter),
 ]);
 
+function sameMessageContent(
+  left: ChatData["messages"][number],
+  right: ChatData["messages"][number],
+): boolean {
+  if (left === right) return true;
+  return (
+    left.name === right.name &&
+    left.is_user === right.is_user &&
+    left.is_system === right.is_system &&
+    left.mes === right.mes &&
+    left.send_date === right.send_date &&
+    left.visibility === right.visibility &&
+    left.prompt_visible === right.prompt_visible &&
+    left.display_visible === right.display_visible &&
+    left.display_placement === right.display_placement &&
+    left.display_depth === right.display_depth &&
+    left.entry_type === right.entry_type &&
+    left.tool_call_id === right.tool_call_id &&
+    left.tool_name === right.tool_name &&
+    left.arguments === right.arguments &&
+    left.content === right.content &&
+    left.ok === right.ok &&
+    left.streaming === right.streaming &&
+    JSON.stringify(left.extra ?? null) === JSON.stringify(right.extra ?? null)
+  );
+}
+
+/** Reloading a chat replaces the whole JSON object; keep unchanged message
+ * objects so existing rows stay stable while a reply streams in. */
+function setCurrentChat(next: ChatData) {
+  const previous = currentChat();
+  if (!previous) {
+    currentChat.set(next);
+    return;
+  }
+  const previousMessages = previous.messages ?? [];
+  const messages = next.messages.map((message, index) => {
+    const old = previousMessages[index];
+    return old && sameMessageContent(old, message) ? old : message;
+  });
+  currentChat.set({ ...next, messages });
+}
+
+/** Loads a chat for a background run. Only updates the UI if that chat is
+ * still the one the user is looking at. */
+async function reloadChatForRun(
+  character: CharacterItem,
+  file: string,
+): Promise<ChatData> {
+  const chat = JSON.parse(
+    await Tavern.readChat(characterId(character), file),
+  ) as ChatData;
+  if (isCurrentChat(character, file)) {
+    deletedMessage.set(null);
+    contextStats.set(null);
+    chatBindings.set(null);
+    setCurrentChat(chat);
+  }
+  return chat;
+}
+
 async function reloadChat(character: CharacterItem, file: string) {
   const chat = JSON.parse(await Tavern.readChat(characterId(character), file)) as ChatData;
   deletedMessage.set(null);
   contextStats.set(null);
   chatBindings.set(null);
-  currentChat.set(chat);
+  setCurrentChat(chat);
 }
 
 const chatListCache = new Map<string, ChatItem[]>();
@@ -426,7 +575,7 @@ export async function sendGroupTurn(groupId: string) {
     character,
     chat.file_name,
     () => Tavern.sendGroupTurn(groupId, chat.file_name, ""),
-    () => reloadChat(character, chat.file_name),
+    () => reloadChatForRun(character, chat.file_name),
     "send",
   );
 }
@@ -443,7 +592,6 @@ export async function startGroupChat(group: GroupInfo) {
     contextStats.set(null);
     deletedMessage.set(null);
     chatBindings.set(null);
-    streamingText.set("");
     await refreshChatList(target);
     await createNewChat(target);
   } catch (error) {
@@ -510,7 +658,6 @@ export async function createNewChat(character?: CharacterItem, firstMessage?: st
     contextStats.set(null);
     chatBindings.set(null);
     currentChat.set(chat);
-    streamingText.set("");
     await refreshChatList(target);
   } catch (error) {
     chatError.set(`创建聊天失败：${messageOf(error)}`);
@@ -530,7 +677,6 @@ export async function createCustomChat(options: CustomChatOptions): Promise<bool
   try {
     chatError.set("");
     notice.set("");
-    streamingText.set("");
     deletedMessage.set(null);
     contextStats.set(null);
     chatBindings.set(null);
@@ -569,7 +715,6 @@ export async function startNewChatFor(character: CharacterItem) {
   try {
     chatError.set("");
     notice.set("");
-    streamingText.set("");
     deletedMessage.set(null);
     contextStats.set(null);
     if (selected()?.avatar !== character.avatar) {
@@ -588,7 +733,6 @@ export async function startNewChatFor(character: CharacterItem) {
 export async function selectCharacter(character: CharacterItem) {
   try {
     chatError.set("");
-    streamingText.set("");
     selected.set(character);
     currentChat.set(null);
     contextStats.set(null);
@@ -633,7 +777,6 @@ export async function openBuiltinAssistant(mode: BuiltinAssistantDef) {
       currentChat.set(null);
       contextStats.set(null);
       deletedMessage.set(null);
-      streamingText.set("");
       chatSearchSeq += 1;
       chatSearchResults.set([]);
     }
@@ -656,16 +799,16 @@ export async function resetBuiltinAssistantChat(): Promise<boolean> {
     !chat ||
     !mode ||
     !isBuiltinAssistantCharacter(character) ||
-    sending()
+    runForChat(character, chat.file_name)
   ) {
     return false;
   }
   try {
     chatError.set("");
     notice.set("");
-    streamingText.set("");
     chatSearchSeq += 1;
     chatSearchResults.set([]);
+    removeChatRun(character, chat.file_name);
     await Tavern.deleteChat(characterId(character), chat.file_name);
     const setup = await ensureBuiltinAssistantSetup(mode);
     const file = await ensureBuiltinAssistantModeChat(mode, character, setup);
@@ -690,10 +833,9 @@ export async function openRoxyAssistant() {
 
 export async function openChat(chat: ChatItem, target?: CharacterItem) {
   const character = target ?? selected();
-  if (!character || sending()) return;
+  if (!character) return;
   try {
     chatError.set("");
-    streamingText.set("");
     notice.set("");
     chatSearchSeq += 1;
     chatSearchResults.set([]);
@@ -722,6 +864,10 @@ export async function deleteChat(
     notice.set(`${builtinAssistantName(character)} 的内置对话会永久保留，不能删除。`);
     return;
   }
+  if (runForChat(character, file)) {
+    notice.set("该会话正在生成，请先停止再删除");
+    return;
+  }
   try {
     chatError.set("");
     if (mode === "simple") {
@@ -736,8 +882,8 @@ export async function deleteChat(
       deletedMessage.set(null);
       contextStats.set(null);
       currentChat.set(null);
-      streamingText.set("");
     }
+    removeChatRun(character, file);
     const list = await refreshChatList(character);
     if (isCurrent) {
       if (list.length === 0) {
@@ -796,6 +942,7 @@ export async function editMessage(
   index: number,
   content: string,
 ) {
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -817,7 +964,7 @@ export async function setMessageVisibility(
   index: number,
   visibility: MessageVisibility,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -843,6 +990,7 @@ export async function deleteMessage(
   file: string,
   index: number,
 ) {
+  if (runForChat(character, file)) return;
   const snapshot = currentChat()?.messages[index];
   const pending: DeletedMessageSnapshot | null = snapshot
     ? { character, file, index, message: snapshot }
@@ -899,7 +1047,7 @@ export async function branchChat(
   index: number,
   newName = "",
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   if (isBuiltinAssistantCharacter(character)) {
     notice.set(`${builtinAssistantName(character)} 的内置对话不支持分支。`);
     return;
@@ -985,7 +1133,7 @@ export async function switchSwipe(
   index: number,
   swipeId: number,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     const chat = JSON.parse(
@@ -1006,7 +1154,7 @@ export async function deleteSwipe(
   index: number,
   swipeId: number,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -1023,7 +1171,7 @@ export async function deleteSwipe(
 }
 
 export async function duplicateChat(character: CharacterItem, file: string) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -1886,81 +2034,224 @@ const ROXY_TOOL_LABELS: Record<string, string> = {
   read: "读取工作区",
   write: "写入工作区",
   edit: "编辑工作区",
-  bash: "执行应用命令",
+  workspace: "操作工作区",
 };
 
-function roxyToolLabel(name: string): string {
+export function roxyToolLabel(name: string): string {
   return ROXY_TOOL_LABELS[name] ?? name;
 }
 
-let nextGenerationStepId = 1;
-
-function roxyToolDetail(name: string, args: Record<string, unknown>): string {
+export function roxyToolDetail(
+  name: string,
+  args: Record<string, unknown>,
+): string {
   if (name === "read" || name === "write" || name === "edit") {
     const path = typeof args.path === "string" ? args.path : "";
     if (name === "write") return `写入 ${path}`;
     if (name === "edit") return `编辑 ${path}`;
     return `读取 ${path}`;
   }
-  if (name === "bash") {
-    const command = typeof args.command === "string" ? args.command.trim() : "";
-    return command.length > 80 ? `${command.slice(0, 80)}…` : command;
+  if (name === "workspace") {
+    const action = toolText(args.action).trim().toLowerCase();
+    if (action === "grep") {
+      const path = toolText(args.path);
+      return `搜索 ${toolText(args.pattern)}${path ? ` @ ${path}` : ""}`;
+    }
+    if (action === "rm") return `删除 ${toolText(args.path)}`;
+    if (action === "chat") return `会话操作 ${toolText(args.chat_action)}`;
+    return `列出 ${toolText(args.path) || "/"}`;
   }
   return JSON.stringify(args).slice(0, 80);
 }
 
-function pushGenerationStep(
-  label: string,
-  detail: string,
-): number {
-  const id = nextGenerationStepId++;
-  generationSteps.update((steps) => [
-    ...steps,
-    { id, label, detail, status: "running" },
-  ]);
-  return id;
+function isReadOnlyToolCall(
+  name: string,
+  args: Record<string, unknown>,
+): boolean {
+  if (name === "read") return true;
+  if (name !== "workspace") return false;
+  const action = toolText(args.action).trim().toLowerCase();
+  return action === "ls" || action === "grep";
 }
 
-function finishGenerationStep(
-  id: number,
-  status: "done" | "error",
-) {
-  generationSteps.update((steps) =>
-    steps.map((step) => (step.id === id ? { ...step, status } : step)),
+function toolCallCacheKey(name: string, args: Record<string, unknown>): string {
+  const pairs = Object.keys(args)
+    .sort()
+    .map((key) => [key, args[key]]);
+  return `${name}:${JSON.stringify(pairs)}`;
+}
+
+function normalizeLiveEntry(raw: unknown): ChatMessage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const entry = raw as Partial<ChatMessage>;
+  return {
+    name: typeof entry.name === "string" ? entry.name : "",
+    is_user: entry.is_user === true,
+    is_system: entry.is_system === true,
+    mes: typeof entry.mes === "string" ? entry.mes : "",
+    send_date: entry.send_date,
+    extra:
+      entry.extra && typeof entry.extra === "object"
+        ? entry.extra
+        : {},
+    entry_type: entry.entry_type ?? "message",
+    tool_call_id:
+      typeof entry.tool_call_id === "string"
+        ? entry.tool_call_id
+        : undefined,
+    tool_name:
+      typeof entry.tool_name === "string" ? entry.tool_name : undefined,
+    arguments:
+      typeof entry.arguments === "string" ? entry.arguments : undefined,
+    content:
+      typeof entry.content === "string" ? entry.content : undefined,
+    ok: typeof entry.ok === "boolean" ? entry.ok : undefined,
+    streaming: entry.streaming === true,
+    visibility: entry.visibility ?? "visible",
+    prompt_visible: entry.prompt_visible ?? true,
+    display_visible: entry.display_visible ?? true,
+    display_placement: entry.display_placement ?? 0,
+    display_depth: entry.display_depth ?? 0,
+  };
+}
+
+function normalizeLiveEntries(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: ChatMessage[] = [];
+  for (const item of raw) {
+    const entry = normalizeLiveEntry(item);
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
+function isBlockMessage(message: ChatMessage): boolean {
+  return (
+    message.entry_type === "tool_call" ||
+    message.entry_type === "tool_result" ||
+    message.entry_type === "reasoning"
   );
 }
 
-async function pollGeneration(id: string, character: CharacterItem, file: string) {
-  const action = generationAction();
+function continuationTargetOf(messages: ChatMessage[]): number | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (isBlockMessage(messages[index])) continue;
+    return messages[index].is_user ? null : index;
+  }
+  return null;
+}
+
+function applyGenerationEvents(run: ChatRunState, events: GenerationEvent[]) {
+  for (const event of events) {
+    if (event.kind === "block_start") {
+      if (run.entryIndex < 0) {
+        run.entryIndex = run.targetIndex() >= 0 ? run.targetIndex() : 0;
+      }
+      const index = run.entryIndex;
+      run.entryIndex += 1;
+      const row =
+        event.entry_type === "reasoning"
+          ? createLiveReasoningRow(index, event.name ?? "")
+          : createLiveMessageRow(index, event.name ?? "");
+      run.blockRows.set(event.id ?? `b:${index}`, row);
+      run.liveRows.push(row);
+      appendLiveTranscriptRow(run.key, row);
+      continue;
+    }
+    if (event.kind === "block_delta") {
+      const row = run.blockRows.get(event.id ?? "");
+      if (row && row.kind !== "tool") {
+        (row as TextRowHandle | ReasoningRowHandle).appendText(
+          event.delta ?? "",
+        );
+      }
+      continue;
+    }
+    if (event.kind === "block_end") {
+      const row = run.blockRows.get(event.id ?? "");
+      if (row && row.kind !== "tool") {
+        (row as TextRowHandle | ReasoningRowHandle).setStreaming(false);
+      }
+      run.blockRows.delete(event.id ?? "");
+      continue;
+    }
+    if (event.kind === "entry_add" && event.entry) {
+      if (run.entryIndex < 0) {
+        run.entryIndex = run.targetIndex() >= 0 ? run.targetIndex() : 0;
+      }
+      const entry = normalizeLiveEntry(event.entry);
+      if (!entry) continue;
+      if (entry.entry_type === "tool_call") {
+        const index = run.entryIndex;
+        run.entryIndex += 1;
+        const row = createLiveToolRow(index, entry);
+        run.toolRows.set(entry.tool_call_id ?? event.id ?? "", row);
+        run.liveRows.push(row);
+        appendLiveTranscriptRow(run.key, row);
+      } else if (entry.entry_type === "tool_result") {
+        run.entryIndex += 1;
+        const row = run.toolRows.get(entry.tool_call_id ?? "");
+        if (row) row.setResult(entry);
+      }
+    }
+  }
+}
+
+async function pollGeneration(
+  id: string,
+  character: CharacterItem,
+  file: string,
+) {
+  const run = runForChat(character, file);
+  if (!run) return;
+  const action = run.action;
   let offset = 0;
-  let pending = "";
+  let eventOffset = 0;
+  let pendingDelta = "";
+  let pendingEvents: GenerationEvent[] = [];
   let scheduled = false;
+  const toolCache = new Map<string, string>();
+  let toolRounds = 0;
   const flush = () => {
     scheduled = false;
-    if (!pending) return;
-    const delta = pending;
-    pending = "";
+    if (pendingDelta === "" && pendingEvents.length === 0) return;
+    const delta = pendingDelta;
+    const events = pendingEvents;
+    pendingDelta = "";
+    pendingEvents = [];
     batch(() => {
-      streamingText.update((current) => current + delta);
-      if (action === "impersonate") {
+      if ((delta || events.length > 0) && run.status() !== "") {
+        run.status.set("");
+      }
+      if (delta) {
+        run.text.update((text) => text + delta);
+      }
+      if (events.length > 0) applyGenerationEvents(run, events);
+      if (action === "impersonate" && delta) {
         draft.update((current) => current + delta);
       }
     });
   };
-  const queueDelta = (delta: string) => {
-    pending += delta;
+  const schedule = () => {
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(flush);
   };
   while (true) {
     const snapshot = JSON.parse(
-      await Tavern.nextGenerationChunk(id, offset),
+      await Tavern.nextGenerationChunk(id, offset, eventOffset),
     ) as GenerationChunk;
     offset = snapshot.offset;
+    if (snapshot.event_offset !== undefined) {
+      eventOffset = snapshot.event_offset;
+    }
+    if (snapshot.events && snapshot.events.length > 0) {
+      pendingEvents.push(...snapshot.events);
+      schedule();
+    }
     if (snapshot.delta) {
-      generationStatus.set("");
-      queueDelta(snapshot.delta);
+      pendingDelta += snapshot.delta;
+      schedule();
     }
     if (snapshot.status === "running") continue;
     if (snapshot.status === "tool_call") {
@@ -1972,81 +2263,150 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
             arguments: string;
           }[])
         : [];
-      generationStatus.set(
+      run.status.set(
         calls.length > 0
           ? `正在调用工具：${calls.map((call) => roxyToolLabel(call.name)).join("、")}`
           : "正在处理工具调用…",
       );
       // Let the UI paint the tool status before running actions (some open dialogs).
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+      toolRounds += 1;
+      if (toolRounds > 15) {
+        throw new Error("工具调用轮数已达上限（12 轮），已停止本轮生成");
+      }
       const results: { tool_call_id: string; content: string }[] = [];
       for (const call of calls) {
         let parsed: Record<string, unknown> = {};
+        let parseError = "";
         try {
-          parsed = call.arguments.trim()
-            ? (JSON.parse(call.arguments) as Record<string, unknown>)
-            : {};
-        } catch {
-          parsed = {};
+          const rawArgs = (call.arguments ?? "").trim();
+          const value: unknown = rawArgs ? JSON.parse(rawArgs) : {};
+          if (!value || typeof value !== "object" || Array.isArray(value)) {
+            throw new Error("参数必须是 JSON 对象");
+          }
+          parsed = value as Record<string, unknown>;
+        } catch (error) {
+          parseError = `工具参数不是合法 JSON：${messageOf(error)}`;
         }
         const label = roxyToolLabel(call.name);
-        const detail = roxyToolDetail(call.name, parsed);
-        const stepId = pushGenerationStep(label, detail);
-        generationStatus.set(`正在调用工具：${label} · ${detail}`);
+        const detail = parseError
+          ? "参数格式错误"
+          : roxyToolDetail(call.name, parsed);
+        run.status.set(`正在调用工具：${label} · ${detail}`);
         let content: string;
         let stepOk = true;
-        try {
-          content = await executeWorkspaceTool(call.name, parsed);
-          try {
-            const result = JSON.parse(content) as { ok?: unknown };
-            if (result && result.ok === false) stepOk = false;
-          } catch {
-            // Non-JSON text (such as read output) is a successful result.
-          }
-        } catch (error) {
+        if (toolRounds > 12) {
           stepOk = false;
-          content = JSON.stringify({ ok: false, error: messageOf(error) });
+          content = JSON.stringify({
+            ok: false,
+            error:
+              "本轮工具调用次数已达上限（12 轮），请根据已有结果直接回答用户，不要继续调用工具。",
+          });
+        } else if (parseError) {
+          stepOk = false;
+          content = JSON.stringify({ ok: false, error: parseError });
+        } else {
+          const readOnly = isReadOnlyToolCall(call.name, parsed);
+          const cacheKey = toolCallCacheKey(call.name, parsed);
+          if (readOnly && toolCache.has(cacheKey)) {
+            content = JSON.stringify({
+              ok: true,
+              unchanged: true,
+              note: "内容与本次对话中上次读取结果相同，请参考上一条工具结果。",
+              path: typeof parsed.path === "string" ? parsed.path : undefined,
+            });
+          } else {
+            try {
+              content = await executeWorkspaceTool(call.name, parsed);
+              try {
+                const result = JSON.parse(content) as { ok?: unknown };
+                if (result && result.ok === false) stepOk = false;
+              } catch {
+                // Non-JSON text (such as read output) is a successful result.
+              }
+            } catch (error) {
+              stepOk = false;
+              content = JSON.stringify({ ok: false, error: messageOf(error) });
+            }
+            if (!readOnly) {
+              toolCache.clear();
+            } else if (stepOk) {
+              toolCache.set(cacheKey, content);
+            }
+          }
         }
-        finishGenerationStep(stepId, stepOk ? "done" : "error");
         results.push({ tool_call_id: call.id, content });
-        generationStatus.set(
-          stepOk ? "正在整理工具结果…" : "工具执行失败，正在整理结果…",
+        run.status.set(
+          stepOk
+            ? "正在整理工具结果…"
+            : "工具执行失败，正在整理结果…",
         );
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        );
       }
-      generationStatus.set("正在继续生成…");
+      run.status.set("");
       await Tavern.continueToolGeneration(id, JSON.stringify(results));
       continue;
     }
     flush();
     if (snapshot.status === "done") {
+      const appended = snapshot.appended
+        ? normalizeLiveEntries(snapshot.appended)
+        : null;
       const nextChat = snapshot.chat
         ? (JSON.parse(snapshot.chat) as ChatData)
         : null;
+      const stillCurrent = isCurrentChat(character, file);
       batch(() => {
-        sending.set(false);
-        streamId.set("");
-        streamingText.set("");
-        generationStatus.set("");
-        generationSteps.set([]);
-        generationStartedAt.set(0);
-        if (action !== "impersonate" && nextChat) {
-          currentChat.set(nextChat);
+        removeChatRun(character, file);
+        if (action !== "impersonate" && stillCurrent) {
+          if (appended) {
+            const existing = currentChat();
+            if (existing && existing.file_name === file) {
+              const messages = [...existing.messages, ...appended];
+              setCurrentChat({
+                ...existing,
+                messages,
+                continuation_target_index: continuationTargetOf(messages),
+              });
+            }
+          } else if (nextChat) {
+            setCurrentChat(nextChat);
+          }
         }
       });
       if (action !== "impersonate") await refreshChatList(character);
-    } else if (snapshot.status === "cancelled" && snapshot.chat) {
-      const nextChat = JSON.parse(snapshot.chat) as ChatData;
+    } else if (
+      snapshot.status === "cancelled" &&
+      (snapshot.chat || snapshot.appended)
+    ) {
+      const appended = snapshot.appended
+        ? normalizeLiveEntries(snapshot.appended)
+        : null;
+      const nextChat = snapshot.chat
+        ? (JSON.parse(snapshot.chat) as ChatData)
+        : null;
+      const stillCurrent = isCurrentChat(character, file);
       batch(() => {
-        sending.set(false);
-        streamId.set("");
-        streamingText.set("");
-        generationStatus.set("");
-        generationSteps.set([]);
-        generationStartedAt.set(0);
-        chatError.set("");
-        if (action !== "impersonate") {
-          currentChat.set(nextChat);
+        removeChatRun(character, file);
+        if (action !== "impersonate" && stillCurrent) {
+          chatError.set("");
+          if (appended) {
+            const existing = currentChat();
+            if (existing && existing.file_name === file) {
+              const messages = [...existing.messages, ...appended];
+              setCurrentChat({
+                ...existing,
+                messages,
+                continuation_target_index: continuationTargetOf(messages),
+              });
+            }
+          } else if (nextChat) {
+            setCurrentChat(nextChat);
+          }
         }
       });
       if (action !== "impersonate") await refreshChatList(character);
@@ -2056,20 +2416,21 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
           : snapshot.error ?? "已取消生成，已保留部分回复",
       );
     } else {
+      const stillCurrent = isCurrentChat(character, file);
       batch(() => {
-        sending.set(false);
-        streamId.set("");
-        streamingText.set("");
-        generationStatus.set("");
-        generationSteps.set([]);
-        generationStartedAt.set(0);
-        chatError.set(
-          snapshot.status === "cancelled"
-            ? snapshot.error ?? "已取消生成"
-            : snapshot.error ?? "生成失败",
-        );
+        removeChatRun(character, file);
+        if (stillCurrent) {
+          chatError.set(
+            snapshot.status === "cancelled"
+              ? snapshot.error ?? "已取消生成"
+              : snapshot.error ?? "生成失败",
+          );
+        }
       });
-      await reloadChat(character, file);
+      if (action !== "impersonate") {
+        if (stillCurrent) await reloadChat(character, file);
+        else await refreshChatList(character);
+      }
     }
     return;
   }
@@ -2079,47 +2440,65 @@ async function runGeneration(
   character: CharacterItem,
   file: string,
   start: () => Promise<string>,
-  afterStart: (() => Promise<void>) | undefined,
+  afterStart: (() => Promise<ChatData | void>) | undefined,
   action: GenerationAction,
   targetIndex = -1,
   onStartFailure?: () => void,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
+  const run: ChatRunState = {
+    key: chatRunKey(character, file),
+    character,
+    file,
+    streamId: signal(""),
+    action,
+    targetIndex: signal(targetIndex),
+    active: signal(true),
+    text: signal(""),
+    status: signal(""),
+    startedAt: Date.now(),
+    liveRows: [],
+    blockRows: new Map(),
+    toolRows: new Map(),
+    entryIndex: targetIndex >= 0 ? targetIndex : -1,
+  };
   batch(() => {
-    generationAction.set(action);
-    generationTargetIndex.set(targetIndex);
-    sending.set(true);
-    streamingText.set("");
-    generationStatus.set("");
-    generationSteps.set([]);
-    generationStartedAt.set(Date.now());
+    setChatRun(character, file, run);
+    chatError.set("");
+    notice.set("");
   });
-  chatError.set("");
-  notice.set("");
   let started = false;
   try {
     const id = await start();
     started = true;
-    streamId.set(id);
-    if (afterStart) await afterStart();
+    run.streamId.set(id);
+    let reloaded: ChatData | null = null;
+    if (afterStart) {
+      const result = await afterStart();
+      if (result && typeof result === "object" && "messages" in result) {
+        reloaded = result as ChatData;
+      }
+    }
+    // Appended replies get a stable row index immediately after the start
+    // reload: live entries occupy the rows the final messages will land in.
+    if ((action === "send" || action === "nudge") && targetIndex < 0) {
+      const length = reloaded?.messages.length ?? 0;
+      run.targetIndex.set(length);
+      run.entryIndex = length;
+    }
     await pollGeneration(id, character, file);
   } catch (error) {
+    const stillCurrent = isCurrentChat(character, file);
     batch(() => {
-      sending.set(false);
-      streamId.set("");
-      streamingText.set("");
-      generationStatus.set("");
-      generationSteps.set([]);
-      generationStartedAt.set(0);
-      chatError.set(messageOf(error));
+      removeChatRun(character, file);
+      if (stillCurrent) chatError.set(messageOf(error));
     });
     if (!started && onStartFailure) onStartFailure();
-    await reloadChat(character, file);
+    if (stillCurrent) await reloadChat(character, file);
   } finally {
-    batch(() => {
-      generationAction.set("");
-      generationTargetIndex.set(-1);
-    });
+    if (runForChat(character, file) === run) {
+      removeChatRun(character, file);
+    }
   }
 }
 
@@ -2164,7 +2543,7 @@ export async function removeMessageAttachment(
   index: number,
   attachmentId: string,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -2190,7 +2569,7 @@ export async function addMessageAttachment(
   index: number,
   attachment: MessageAttachment,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -2215,7 +2594,7 @@ export async function translateMessage(
   file: string,
   index: number,
 ) {
-  if (sending() || translatingMessageIndex() >= 0) return;
+  if (runForChat(character, file) || translatingMessageIndex() >= 0) return;
   try {
     translatingMessageIndex.set(index);
     chatError.set("");
@@ -2244,7 +2623,7 @@ export async function clearMessageTranslation(
   file: string,
   index: number,
 ) {
-  if (sending()) return;
+  if (runForChat(character, file)) return;
   try {
     chatError.set("");
     notice.set("");
@@ -2305,6 +2684,38 @@ function toolNumber(value: unknown, fallback: number): number {
     if (Number.isFinite(parsed)) return parsed;
   }
   return fallback;
+}
+
+function resolveNamedItem<T>(
+  items: T[],
+  ref: string,
+  label: string,
+  ids: (item: T) => string[],
+  names: (item: T) => string[],
+): T | null {
+  const clean = ref.trim();
+  if (!clean) return null;
+  const wanted = clean.toLowerCase();
+  const idMatches = items.filter((item) =>
+    ids(item).some((id) => id && id.toLowerCase() === wanted),
+  );
+  if (idMatches.length === 1) return idMatches[0];
+  if (idMatches.length > 1) {
+    throw new Error(`${label} id「${clean}」匹配到多个资源，请检查数据`);
+  }
+  const nameMatches = items.filter((item) =>
+    names(item).some((name) => name && name.toLowerCase() === wanted),
+  );
+  if (nameMatches.length === 1) return nameMatches[0];
+  if (nameMatches.length > 1) {
+    const choices = nameMatches
+      .map((item) => ids(item).filter(Boolean)[0] ?? "?")
+      .join("、");
+    throw new Error(
+      `找到多个名为「${clean}」的${label}，请改用 id：${choices}`,
+    );
+  }
+  return null;
 }
 
 function toolCharacterFields(
@@ -2389,55 +2800,17 @@ function toolCharacterBookFromArgs(
   };
 }
 
-function toolWorldEntryDocument(
-  raw: Record<string, unknown>,
-  index: number,
-): Record<string, unknown> {
-  return {
-    uid: index,
-    key: raw.keys !== undefined ? toolList(raw.keys) : toolList(raw.key),
-    keysecondary:
-      raw.secondary_keys !== undefined
-        ? toolList(raw.secondary_keys)
-        : toolList(raw.keysecondary ?? raw.secondaryKeys),
-    comment: toolText(raw.comment ?? raw.name),
-    content: toolText(raw.content),
-    constant: toolBool(raw.constant, false),
-    selective: toolBool(raw.selective, false),
-    selectiveLogic: 0,
-    disable: raw.disabled !== undefined ? toolBool(raw.disabled, false) : toolBool(raw.disable, false),
-    order: toolNumber(raw.order ?? raw.insertion_order, 100),
-    position: toolNumber(raw.position, 0),
-    depth: toolNumber(raw.depth, 4),
-    probability: toolNumber(raw.probability, 100),
-    useProbability: true,
-    useRegex: false,
-    excludeRecursion: false,
-    preventRecursion: false,
-    delayUntilRecursion: false,
-    sticky: 0,
-    cooldown: 0,
-    delay: 0,
-    outlet_name: "",
-    group: "",
-    groupOverride: false,
-    groupWeight: 100,
-    role: 0,
-    ignoreBudget: false,
-  };
-}
-
 async function toolCharacters(): Promise<CharacterItem[]> {
   return JSON.parse(await Tavern.listCharacters()) as CharacterItem[];
 }
 
 async function toolFindCharacter(name: string): Promise<CharacterItem> {
-  const wanted = name.trim().toLowerCase();
-  const all = await toolCharacters();
-  const found = all.find(
-    (character) =>
-      character.name.toLowerCase() === wanted ||
-      characterId(character).toLowerCase() === wanted,
+  const found = resolveNamedItem(
+    await toolCharacters(),
+    name,
+    "角色",
+    (character) => [characterId(character)],
+    (character) => [character.name],
   );
   if (!found) throw new Error(`找不到角色「${name}」`);
   return found;
@@ -2448,13 +2821,12 @@ async function toolWorldBooks(): Promise<WorldBookItem[]> {
 }
 
 async function toolFindWorldBook(ref: string): Promise<WorldBookItem> {
-  const wanted = ref.trim().toLowerCase();
-  const books = await toolWorldBooks();
-  const found = books.find(
-    (book) =>
-      book.file_id.toLowerCase() === wanted ||
-      (book.name ?? "").toLowerCase() === wanted ||
-      `${(book.name ?? "").toLowerCase()}.json` === wanted,
+  const found = resolveNamedItem(
+    await toolWorldBooks(),
+    ref,
+    "世界书",
+    (book) => [book.file_id],
+    (book) => [book.name ?? "", book.name ? `${book.name}.json` : ""],
   );
   if (!found) throw new Error(`找不到世界书「${ref}」`);
   return found;
@@ -2470,12 +2842,12 @@ async function toolPromptPresetRecords(): Promise<PromptPresetRecord[]> {
 }
 
 async function toolFindPreset(ref: string): Promise<PromptPresetRecord> {
-  const wanted = ref.trim().toLowerCase();
-  const presets = await toolPromptPresetRecords();
-  const found = presets.find(
-    (preset) =>
-      preset.id.toLowerCase() === wanted ||
-      preset.name.toLowerCase() === wanted,
+  const found = resolveNamedItem(
+    await toolPromptPresetRecords(),
+    ref,
+    "提示词预设",
+    (preset) => [preset.id],
+    (preset) => [preset.name],
   );
   if (!found) throw new Error(`找不到提示词预设「${ref}」`);
   return found;
@@ -2486,12 +2858,12 @@ async function toolPersonaLibrary(): Promise<PersonaLibrary> {
 }
 
 async function toolFindPersona(ref: string): Promise<Persona> {
-  const wanted = ref.trim().toLowerCase();
-  const library = await toolPersonaLibrary();
-  const found = library.personas.find(
-    (persona) =>
-      persona.id.toLowerCase() === wanted ||
-      persona.name.toLowerCase() === wanted,
+  const found = resolveNamedItem(
+    (await toolPersonaLibrary()).personas,
+    ref,
+    "人设",
+    (persona) => [persona.id],
+    (persona) => [persona.name],
   );
   if (!found) throw new Error(`找不到人设「${ref}」`);
   return found;
@@ -2595,67 +2967,55 @@ function parseWorkspaceResource(raw: string): WorkspaceResourcePath {
     };
   }
   throw new Error(
-    `未知工作区路径「${path}」。用 bash 的 ls 查看目录，或 bash help 查看说明。`,
+    `未知工作区路径「${path}」。用 workspace 的 ls 查看目录。`,
   );
 }
 
 async function workspaceFindCharacterMaybe(
   ref: string,
 ): Promise<CharacterItem | null> {
-  const wanted = ref.trim().toLowerCase();
-  if (!wanted) return null;
-  const all = await toolCharacters();
-  return (
-    all.find(
-      (character) =>
-        characterId(character).toLowerCase() === wanted ||
-        character.name.toLowerCase() === wanted,
-    ) ?? null
+  return resolveNamedItem(
+    await toolCharacters(),
+    ref,
+    "角色",
+    (character) => [characterId(character)],
+    (character) => [character.name],
   );
 }
 
 async function workspaceFindWorldBookMaybe(
   ref: string,
 ): Promise<WorldBookItem | null> {
-  const wanted = ref.trim().toLowerCase();
-  if (!wanted) return null;
-  const books = await toolWorldBooks();
-  return (
-    books.find(
-      (book) =>
-        book.file_id.toLowerCase() === wanted ||
-        (book.name ?? "").toLowerCase() === wanted,
-    ) ?? null
+  return resolveNamedItem(
+    await toolWorldBooks(),
+    ref,
+    "世界书",
+    (book) => [book.file_id],
+    (book) => [book.name ?? ""],
   );
 }
 
 async function workspaceFindPresetMaybe(
   ref: string,
 ): Promise<PromptPresetRecord | null> {
-  const wanted = ref.trim().toLowerCase();
-  if (!wanted) return null;
-  const presets = await toolPromptPresetRecords();
-  return (
-    presets.find(
-      (preset) =>
-        preset.id.toLowerCase() === wanted ||
-        preset.name.toLowerCase() === wanted,
-    ) ?? null
+  return resolveNamedItem(
+    await toolPromptPresetRecords(),
+    ref,
+    "提示词预设",
+    (preset) => [preset.id],
+    (preset) => [preset.name],
   );
 }
 
 async function workspaceFindPersonaMaybe(
   ref: string,
 ): Promise<Persona | null> {
-  const wanted = ref.trim().toLowerCase();
-  if (!wanted) return null;
-  const library = await toolPersonaLibrary();
-  return (
-    library.personas.find(
-      (persona) =>
-        persona.id.toLowerCase() === wanted ||
-        persona.name.toLowerCase() === wanted,
-    ) ?? null
+  return resolveNamedItem(
+    (await toolPersonaLibrary()).personas,
+    ref,
+    "人设",
+    (persona) => [persona.id],
+    (persona) => [persona.name],
   );
 }
 
@@ -2668,12 +3028,12 @@ async function workspaceChatTargets(): Promise<CharacterItem[]> {
 async function workspaceFindChatTarget(
   ref: string,
 ): Promise<CharacterItem> {
-  const wanted = ref.trim().toLowerCase();
-  const targets = await workspaceChatTargets();
-  const found = targets.find(
-    (target) =>
-      characterId(target).toLowerCase() === wanted ||
-      target.name.toLowerCase() === wanted,
+  const found = resolveNamedItem(
+    await workspaceChatTargets(),
+    ref,
+    "会话所属角色",
+    (target) => [characterId(target)],
+    (target) => [target.name],
   );
   if (!found) throw new Error(`找不到会话所属角色「${ref}」`);
   return found;
@@ -2741,6 +3101,8 @@ async function workspaceWorldBookDoc(
 async function workspaceChatDoc(
   target: CharacterItem,
   file: string,
+  offset?: unknown,
+  limit?: unknown,
 ): Promise<Record<string, unknown>> {
   const id = characterId(target);
   const raw = await Tavern.readChat(id, file);
@@ -2751,25 +3113,61 @@ async function workspaceChatDoc(
   } catch {
     bindings = null;
   }
+  const total = chat.messages.length;
+  const explicitOffset =
+    offset === undefined || offset === null
+      ? null
+      : Math.max(0, Math.floor(toolNumber(offset, 0)));
+  const explicitLimit =
+    limit === undefined || limit === null
+      ? null
+      : Math.min(200, Math.max(0, Math.floor(toolNumber(limit, 20))));
+  let start: number;
+  let count: number;
+  if (explicitOffset !== null) {
+    start = explicitOffset;
+    count = explicitLimit ?? 20;
+  } else if (explicitLimit !== null) {
+    count = explicitLimit;
+    start = Math.max(0, total - count);
+  } else {
+    count = 20;
+    start = Math.max(0, total - count);
+  }
+  start = Math.min(start, total);
+  const end = Math.min(total, start + count);
+  const messages = chat.messages.slice(start, end).map((message, offsetIndex) => {
+    const truncated = message.mes.length > 4000;
+    return {
+      index: start + offsetIndex,
+      name: message.name,
+      is_user: message.is_user,
+      is_system: message.is_system,
+      visibility: message.visibility,
+      mes: truncated ? `${message.mes.slice(0, 4000)}…` : message.mes,
+      ...(truncated ? { mes_truncated: true } : {}),
+    };
+  });
   return {
     character: target.name,
     character_id: id,
     file: chat.file_name ?? file,
     bindings,
-    messages: chat.messages.map((message, index) => ({
-      index,
-      name: message.name,
-      is_user: message.is_user,
-      is_system: message.is_system,
-      visibility: message.visibility,
-      mes:
-        message.mes.length > 4000
-          ? `${message.mes.slice(0, 4000)}…`
-          : message.mes,
-    })),
+    messages_total: total,
+    messages_offset: start,
+    messages_shown: messages.length,
+    messages,
+    ...(end < total
+      ? {
+          messages_after: total - end,
+          hint: `还有 ${total - end} 条更新消息；用 offset=${end} 继续读取`,
+        }
+      : {}),
+    ...(start > 0
+      ? { messages_before: start, hint_older: "读取更早消息请传 offset（从 0 开始）" }
+      : {}),
   };
 }
-
 async function workspaceReadStatus(): Promise<Record<string, unknown>> {
   const cfg = config();
   const list = await toolCharacters();
@@ -2809,18 +3207,6 @@ async function workspaceReadStatus(): Promise<Record<string, unknown>> {
     })),
     selected_character: selected()?.name ?? null,
     current_chat: currentChat()?.file_name ?? null,
-    workspace: {
-      paths: [
-        "/status.json",
-        "/config/app.json",
-        "/characters/<id>.json",
-        "/worldbooks/<file_id>.json",
-        "/presets/<id>.json",
-        "/personas/<id>.json",
-        "/chats/<角色id>/<会话>.jsonl",
-      ],
-      tools: ["read", "write", "edit", "bash"],
-    },
   };
 }
 
@@ -2882,44 +3268,172 @@ async function workspaceReadText(rawPath: string): Promise<string> {
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
+const WORLD_VIEW_FIELDS = new Set([
+  "id",
+  "comment",
+  "keys",
+  "content",
+  "disabled",
+  "constant",
+  "order",
+  "position",
+  "depth",
+  "position_explicit",
+  "probability",
+  "secondary_keys",
+  "selective",
+  "selective_logic",
+  "case_sensitive",
+  "match_whole_words",
+  "use_regex",
+  "exclude_recursion",
+  "prevent_recursion",
+  "delay_until_recursion",
+  "sticky",
+  "cooldown",
+  "delay",
+  "outlet",
+  "scan_depth",
+  "group",
+  "group_override",
+  "group_weight",
+  "role",
+  "ignore_budget",
+  "use_probability",
+]);
+
+function workspaceExistingWorldEntries(
+  raw: Record<string, unknown>,
+): Map<string, Record<string, unknown>> {
+  const map = new Map<string, Record<string, unknown>>();
+  const entries = raw.entries;
+  const add = (key: string, value: unknown, fallback: number) => {
+    const entry = toolObject(value);
+    if (Object.keys(entry).length === 0) return;
+    const id = entry.id ?? entry.uid ?? key ?? fallback;
+    for (const alias of [String(id), String(entry.id ?? ""), String(entry.uid ?? ""), key]) {
+      if (alias && alias !== "undefined") map.set(alias, entry);
+    }
+  };
+  if (Array.isArray(entries)) {
+    entries.forEach((item, index) => add(String(index), item, index));
+  } else if (entries && typeof entries === "object") {
+    Object.entries(entries as Record<string, unknown>).forEach(([key, item], index) =>
+      add(key, item, index),
+    );
+  }
+  return map;
+}
+
 function workspaceWorldEntryDocument(
   raw: Record<string, unknown>,
   index: number,
+  existingValue?: Record<string, unknown>,
 ): Record<string, unknown> {
-  const document = toolWorldEntryDocument(raw, index);
-  document.useRegex = toolBool(raw.use_regex ?? raw.useRegex, false);
-  document.excludeRecursion = toolBool(
-    raw.exclude_recursion ?? raw.excludeRecursion,
-    false,
-  );
-  document.preventRecursion = toolBool(
-    raw.prevent_recursion ?? raw.preventRecursion,
-    false,
-  );
-  document.delayUntilRecursion = toolBool(
-    raw.delay_until_recursion ?? raw.delayUntilRecursion,
-    false,
-  );
-  document.selectiveLogic = toolNumber(
-    raw.selective_logic ?? raw.selectiveLogic,
-    0,
-  );
-  document.sticky = toolNumber(raw.sticky, 0);
-  document.cooldown = toolNumber(raw.cooldown, 0);
-  document.delay = toolNumber(raw.delay, 0);
-  document.outlet_name = toolText(raw.outlet ?? raw.outlet_name);
-  document.group = toolText(raw.group);
-  document.groupOverride = toolBool(
-    raw.group_override ?? raw.groupOverride,
-    false,
-  );
-  document.groupWeight = toolNumber(
-    raw.group_weight ?? raw.groupWeight,
-    100,
-  );
-  return document;
+  const existing = existingValue ? { ...existingValue } : {};
+  const output: Record<string, unknown> = { ...existing };
+  const assign = (primary: string, aliases: string[], value: unknown) => {
+    output[primary] = value;
+    for (const alias of aliases) {
+      if (alias in output) output[alias] = value;
+    }
+  };
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(raw, key);
+  const keys = has("keys") ? toolList(raw.keys) : toolList(raw.key ?? existing.key ?? existing.keys);
+  assign("key", ["keys"], keys);
+  const secondary = has("secondary_keys")
+    ? toolList(raw.secondary_keys)
+    : toolList(raw.keysecondary ?? raw.secondary_keys ?? existing.keysecondary ?? existing.secondary_keys ?? existing.secondaryKeys);
+  assign("keysecondary", ["secondary_keys", "secondaryKeys"], secondary);
+  assign("comment", ["name"], toolText(raw.comment ?? raw.name ?? existing.comment ?? existing.name));
+  output.content = toolText(raw.content ?? existing.content);
+  const disabled = has("disabled")
+    ? toolBool(raw.disabled, false)
+    : has("disable")
+      ? toolBool(raw.disable, false)
+      : toolBool(existing.disable ?? existing.disabled, false);
+  assign("disable", ["disabled"], disabled);
+  output.constant = toolBool(raw.constant ?? existing.constant, false);
+  output.selective = toolBool(raw.selective ?? existing.selective, false);
+  output.selectiveLogic = has("selective_logic")
+    ? toolNumber(raw.selective_logic, 0)
+    : toolNumber(existing.selectiveLogic ?? existing.selective_logic, 0);
+  output.order = has("order")
+    ? toolNumber(raw.order, 100)
+    : toolNumber(existing.order ?? existing.insertion_order, 100);
+  output.position = has("position")
+    ? toolNumber(raw.position, 0)
+    : toolNumber(existing.position, 0);
+  output.depth = has("depth")
+    ? toolNumber(raw.depth, 4)
+    : toolNumber(existing.depth, 4);
+  output.probability = has("probability")
+    ? toolNumber(raw.probability, 100)
+    : toolNumber(existing.probability, 100);
+  output.useProbability = has("use_probability")
+    ? toolBool(raw.use_probability, true)
+    : toolBool(existing.useProbability ?? existing.use_probability, true);
+  output.useRegex = has("use_regex")
+    ? toolBool(raw.use_regex, false)
+    : toolBool(raw.useRegex ?? existing.useRegex ?? existing.use_regex, false);
+  output.excludeRecursion = has("exclude_recursion")
+    ? toolBool(raw.exclude_recursion, false)
+    : toolBool(existing.excludeRecursion ?? existing.exclude_recursion, false);
+  output.preventRecursion = has("prevent_recursion")
+    ? toolBool(raw.prevent_recursion, false)
+    : toolBool(existing.preventRecursion ?? existing.prevent_recursion, false);
+  output.delayUntilRecursion = has("delay_until_recursion")
+    ? toolBool(raw.delay_until_recursion, false)
+    : toolBool(existing.delayUntilRecursion ?? existing.delay_until_recursion, false);
+  output.sticky = has("sticky")
+    ? toolNumber(raw.sticky, 0)
+    : toolNumber(existing.sticky, 0);
+  output.cooldown = has("cooldown")
+    ? toolNumber(raw.cooldown, 0)
+    : toolNumber(existing.cooldown, 0);
+  output.delay = has("delay")
+    ? toolNumber(raw.delay, 0)
+    : toolNumber(existing.delay, 0);
+  const outlet = has("outlet")
+    ? toolText(raw.outlet)
+    : toolText(existing.outlet_name ?? existing.outletName ?? existing.outlet);
+  assign("outlet_name", ["outletName"], outlet);
+  if ("outlet" in output) output.outlet = outlet;
+  const optionalBool = (primary: string, aliases: string[], valueKey: string) => {
+    const value = raw[valueKey];
+    if (typeof value !== "boolean") return;
+    output[primary] = value;
+    for (const alias of aliases) {
+      if (alias in output) output[alias] = value;
+    }
+  };
+  optionalBool("caseSensitive", ["case_sensitive"], "case_sensitive");
+  optionalBool("matchWholeWords", ["match_whole_words"], "match_whole_words");
+  if (typeof raw.scan_depth === "number") {
+    output.scan_depth = Math.floor(raw.scan_depth);
+    if ("scanDepth" in output) output.scanDepth = output.scan_depth;
+  }
+  output.group = has("group") ? toolText(raw.group) : toolText(existing.group);
+  output.groupOverride = has("group_override")
+    ? toolBool(raw.group_override, false)
+    : toolBool(existing.groupOverride ?? existing.group_override, false);
+  output.groupWeight = has("group_weight")
+    ? toolNumber(raw.group_weight, 100)
+    : toolNumber(existing.groupWeight ?? existing.group_weight, 100);
+  const role = has("role")
+    ? toolText(raw.role)
+    : toolText(existing.role);
+  output.role =
+    role === "user" ? 1 : role === "assistant" ? 2 : role === "1" || role === "2" ? Number(role) : 0;
+  output.ignoreBudget = has("ignore_budget")
+    ? toolBool(raw.ignore_budget, false)
+    : toolBool(existing.ignoreBudget ?? existing.ignore_budget, false);
+  for (const [key, value] of Object.entries(raw)) {
+    if (!WORLD_VIEW_FIELDS.has(key)) output[key] = value;
+  }
+  output.uid = index;
+  return output;
 }
-
 async function workspaceWriteCharacter(
   target: WorkspaceResourcePath,
   doc: Record<string, unknown>,
@@ -3001,11 +3515,15 @@ async function workspaceWriteWorldBook(
     }
   }
   const entries: Record<string, unknown> = {};
+  const existingEntries = workspaceExistingWorldEntries(existingRaw);
   doc.entries.forEach((item, index) => {
     const raw = toolObject(item);
     const idValue = raw.id ?? raw.uid ?? index;
     const key = String(idValue);
-    const entry = workspaceWorldEntryDocument(raw, index);
+    const existingEntry =
+      existingEntries.get(key) ??
+      existingEntries.get(String(index));
+    const entry = workspaceWorldEntryDocument(raw, index, existingEntry);
     entry.uid = /^\d+$/.test(key) ? Number(key) : key;
     entries[key] = entry;
   });
@@ -3232,7 +3750,7 @@ async function workspaceWriteResource(
   if (target.kind === "persona") {
     return workspaceWritePersona(target, doc);
   }
-  throw new Error("聊天记录不可写；创建/重命名/绑定请用 bash 的 call");
+  throw new Error("聊天记录不可写；创建/重命名/绑定请用 workspace 的 chat 动作");
 }
 
 function workspaceSliceLines(
@@ -3245,57 +3763,21 @@ function workspaceSliceLines(
     offset === undefined || offset === null
       ? 0
       : Math.max(0, Math.floor(toolNumber(offset, 1)) - 1);
-  const end =
-    limit === undefined || limit === null
-      ? lines.length
-      : start + Math.max(0, Math.floor(toolNumber(limit, 200)));
-  return lines.slice(start, end).join("\n");
-}
-
-function workspaceTokenize(line: string): string[] {
-  const tokens: string[] = [];
-  let current = "";
-  let quote: "'" | '"' | null = null;
-  let hasToken = false;
-  const push = () => {
-    if (hasToken) {
-      tokens.push(current);
-      current = "";
-      hasToken = false;
-    }
-  };
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    if (quote) {
-      if (char === quote) {
-        quote = null;
-      } else if (char === "\\" && index + 1 < line.length) {
-        index += 1;
-        current += line[index];
-      } else {
-        current += char;
-      }
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      hasToken = true;
-    } else if (/\s/.test(char)) {
-      push();
-    } else if (char === "\\" && index + 1 < line.length) {
-      index += 1;
-      current += line[index];
-      hasToken = true;
-    } else {
-      current += char;
-      hasToken = true;
-    }
+  if (start >= lines.length) {
+    return `（已超过文件末尾：共 ${lines.length} 行）`;
   }
-  if (quote) throw new Error("命令中存在未闭合的引号");
-  push();
-  return tokens;
+  const count =
+    limit === undefined || limit === null
+      ? 200
+      : Math.max(1, Math.min(1000, Math.floor(toolNumber(limit, 200))));
+  const end = Math.min(lines.length, start + count);
+  const output = lines.slice(start, end).join("\n");
+  if (start > 0 || end < lines.length) {
+    const next = end < lines.length ? `；继续读取用 offset=${end + 1}` : "";
+    return `${output}\n…（显示第 ${start + 1}-${end} 行，共 ${lines.length} 行${next}）`;
+  }
+  return output;
 }
-
 async function workspaceDirectoryList(rawPath: string): Promise<string> {
   const path = workspaceNormalizePath(rawPath || "/");
   const parts = path.split("/").filter(Boolean);
@@ -3395,17 +3877,22 @@ async function workspaceDirectoryList(rawPath: string): Promise<string> {
   throw new Error(`不是可列出的目录：${path}`);
 }
 
-async function workspaceListFilesUnder(rawPath: string): Promise<string[]> {
+async function workspaceListFilesUnder(
+  rawPath: string,
+  includeChats = true,
+): Promise<string[]> {
   const path = workspaceNormalizePath(rawPath || "/");
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 0) {
     const result = ["/status.json", "/config/app.json"];
     result.push(
-      ...(await workspaceListFilesUnder("/characters")),
-      ...(await workspaceListFilesUnder("/worldbooks")),
-      ...(await workspaceListFilesUnder("/presets")),
-      ...(await workspaceListFilesUnder("/personas")),
-      ...(await workspaceListFilesUnder("/chats")),
+      ...(await workspaceListFilesUnder("/characters", includeChats)),
+      ...(await workspaceListFilesUnder("/worldbooks", includeChats)),
+      ...(await workspaceListFilesUnder("/presets", includeChats)),
+      ...(await workspaceListFilesUnder("/personas", includeChats)),
+      ...(includeChats
+        ? await workspaceListFilesUnder("/chats", includeChats)
+        : []),
     );
     return result;
   }
@@ -3434,6 +3921,7 @@ async function workspaceListFilesUnder(rawPath: string): Promise<string[]> {
     );
   }
   if (parts[0] === "chats") {
+    if (!includeChats && parts.length < 2) return [];
     if (parts.length === 3) return [path];
     const targets =
       parts.length === 2
@@ -3464,7 +3952,9 @@ async function workspaceGrep(
 ): Promise<string> {
   const needle = pattern.trim().toLowerCase();
   if (!needle) throw new Error("grep 需要搜索文本");
-  const files = await workspaceListFilesUnder(rawPath || "/");
+  const path = workspaceNormalizePath(rawPath || "/");
+  const includeChats = path === "/chats" || path.startsWith("/chats/");
+  const files = await workspaceListFilesUnder(path, includeChats);
   const matches: string[] = [];
   const limit = 80;
   for (const file of files) {
@@ -3477,12 +3967,21 @@ async function workspaceGrep(
     const lines = text.split("\n");
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
-      if (!line.toLowerCase().includes(needle)) continue;
-      matches.push(`${file}:${index + 1}: ${line.trim().slice(0, 240)}`);
+      const lower = line.toLowerCase();
+      const pos = lower.indexOf(needle);
+      if (pos < 0) continue;
+      const start = Math.max(0, pos - 60);
+      const end = Math.min(line.length, pos + needle.length + 140);
+      const excerpt = `${start > 0 ? "…" : ""}${line.slice(start, end).trim()}${end < line.length ? "…" : ""}`;
+      matches.push(`${file}:${index + 1}: ${excerpt}`);
       if (matches.length >= limit) return `${matches.join("\n")}\n…（仅显示前 ${limit} 条）`;
     }
   }
-  return matches.length > 0 ? matches.join("\n") : "无匹配";
+  return matches.length > 0
+    ? matches.join("\n")
+    : includeChats
+      ? "无匹配"
+      : "无匹配（根目录默认不搜索 /chats，搜聊天请指定 /chats 路径）";
 }
 
 async function workspaceDeleteResource(
@@ -3679,85 +4178,6 @@ async function workspaceCallAction(
   );
 }
 
-function workspaceHelpText(): string {
-  return [
-    "应用虚拟工作区（不是 OS shell）。",
-    "路径：",
-    "  /status.json 只读状态",
-    "  /config/app.json 模型、激活人设/预设、世界书与扫描设置",
-    "  /characters/<id>.json  角色卡与内嵌世界书",
-    "  /worldbooks/<file_id>.json  独立世界书",
-    "  /presets/<id>.json  提示词预设",
-    "  /personas/<id>.json  用户人设",
-    "  /chats/<角色id>/<会话>.jsonl  会话记录与绑定（只读）",
-    "命令：",
-    "  ls [路径]                 列出目录",
-    "  cat <路径>                读取完整文件",
-    "  grep <文本> [路径]        搜索文本",
-    "  rm <路径>                 删除资源（会要求用户确认）",
-    "  call <动作> <JSON>        聊天动作：chat.create / chat.rename / chat.bindings.set",
-    "  help                      显示本说明",
-    "示例：",
-    "  ls /characters",
-    "  call chat.create {\"character\":\"Seraphina\",\"first_message\":\"你好\"}",
-  ].join("\n");
-}
-
-async function workspaceBash(command: string): Promise<string> {
-  const text = command.trim();
-  if (!text) throw new Error("命令不能为空");
-  const outputs: string[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    outputs.push(await workspaceExecLine(line));
-  }
-  return outputs.join("\n");
-}
-
-async function workspaceExecLine(line: string): Promise<string> {
-  if (line === "help" || line.startsWith("help ")) {
-    return workspaceHelpText();
-  }
-  if (line === "call" || line.startsWith("call ")) {
-    const rest = line.slice(4).trim();
-    if (!rest) throw new Error("用法：call <动作> <JSON>");
-    const space = rest.search(/\s/);
-    const action = space < 0 ? rest : rest.slice(0, space);
-    const jsonText = space < 0 ? "{}" : rest.slice(space + 1).trim() || "{}";
-    let args: unknown;
-    try {
-      args = JSON.parse(jsonText);
-    } catch (error) {
-      throw new Error(`call 参数需要合法 JSON：${messageOf(error)}`);
-    }
-    return workspaceCallAction(action, args);
-  }
-  const tokens = workspaceTokenize(line);
-  const command = tokens[0];
-  if (command === "ls") {
-    return workspaceDirectoryList(tokens.slice(1).join(" ") || "/");
-  }
-  if (command === "cat") {
-    if (tokens.length < 2) throw new Error("用法：cat <路径>");
-    return workspaceReadText(tokens.slice(1).join(" "));
-  }
-  if (command === "grep") {
-    if (tokens.length < 2) throw new Error("用法：grep <文本> [路径]");
-    return workspaceGrep(
-      tokens[1],
-      tokens.slice(2).join(" ") || "/",
-    );
-  }
-  if (command === "rm") {
-    if (tokens.length < 2) throw new Error("用法：rm <路径>");
-    return JSON.stringify(
-      await workspaceDeleteResource(tokens.slice(1).join(" ")),
-    );
-  }
-  throw new Error(`未知命令「${command ?? ""}」。可用 bash help 查看命令。`);
-}
-
 async function executeWorkspaceTool(
   name: string,
   argsValue: unknown,
@@ -3765,11 +4185,19 @@ async function executeWorkspaceTool(
   const args = toolObject(argsValue);
   if (name === "read") {
     const path = toolText(args.path);
-    const text = await workspaceReadText(path);
-    if (args.offset !== undefined || args.limit !== undefined) {
-      return workspaceSliceLines(text, args.offset, args.limit);
+    const target = parseWorkspaceResource(path);
+    if (target.kind === "chat") {
+      const character = await workspaceFindChatTarget(target.characterId ?? "");
+      const doc = await workspaceChatDoc(
+        character,
+        target.file ?? "",
+        args.offset,
+        args.limit,
+      );
+      return `${JSON.stringify(doc, null, 2)}\n`;
     }
-    return text;
+    const text = await workspaceReadText(path);
+    return workspaceSliceLines(text, args.offset, args.limit);
   }
   if (name === "write") {
     const result = await workspaceWriteResource(
@@ -3800,8 +4228,44 @@ async function executeWorkspaceTool(
     const result = await workspaceWriteResource(path, nextText);
     return JSON.stringify({ ok: true, ...result });
   }
-  if (name === "bash") {
-    return workspaceBash(toolText(args.command));
+  if (name === "workspace") {
+    const action = toolText(args.action).trim().toLowerCase();
+    if (action === "ls") {
+      return workspaceDirectoryList(toolText(args.path) || "/");
+    }
+    if (action === "grep") {
+      const pattern = toolText(args.pattern);
+      if (!pattern.trim()) throw new Error("grep 需要提供 pattern");
+      return workspaceGrep(pattern, toolText(args.path) || "/");
+    }
+    if (action === "rm") {
+      const path = toolText(args.path).trim();
+      if (!path) throw new Error("rm 需要提供 path");
+      return JSON.stringify(await workspaceDeleteResource(path));
+    }
+    if (action === "chat") {
+      const chatAction = toolText(args.chat_action ?? args.chatAction).trim();
+      if (!chatAction) {
+        throw new Error(
+          "chat 需要提供 chat_action：chat.create / chat.rename / chat.bindings.set",
+        );
+      }
+      let rawArgs: unknown = args.args ?? {};
+      if (typeof rawArgs === "string") {
+        try {
+          rawArgs = JSON.parse(rawArgs);
+        } catch (error) {
+          throw new Error(`chat 的 args 不是合法 JSON：${messageOf(error)}`);
+        }
+      }
+      if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) {
+        throw new Error("chat 的 args 需要是 JSON 对象");
+      }
+      return workspaceCallAction(chatAction, rawArgs);
+    }
+    throw new Error(
+      `未知 workspace 动作「${action}」，支持：ls、grep、rm、chat`,
+    );
   }
   throw new Error(`未知工具：${name}`);
 }
@@ -3846,7 +4310,7 @@ export async function sendMessage() {
                 JSON.stringify(attachments),
               )
             : Tavern.sendMessage(characterId(character), file, text),
-    () => reloadChat(character, file),
+    () => reloadChatForRun(character, file),
     "send",
     -1,
     () => {
@@ -3945,7 +4409,7 @@ export async function nudgeReply() {
     character,
     file,
     () => Tavern.nudgeReply(characterId(character), file),
-    () => reloadChat(character, file),
+    () => reloadChatForRun(character, file),
     "nudge",
   );
 }

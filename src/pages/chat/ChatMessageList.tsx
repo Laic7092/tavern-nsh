@@ -45,7 +45,7 @@ export function ChatMessageList() {
           testID="chat-messages"
           class="flex-1"
           each={chat.data.messageRows()}
-          keyExtractor={(row) => String(row.index)}
+          keyExtractor={(row) => row.key}
           estimatedItemSize={isTerminalIdiom ? 96 : 140}
           initialScrollAtEnd
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 0 }}

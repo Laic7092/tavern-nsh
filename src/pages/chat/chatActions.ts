@@ -92,7 +92,6 @@ export function createChatActions(deps: ChatActionsDeps) {
   }
 
   function pickChat(character: CharacterItem, chat: ChatItem) {
-    if (sending()) return;
     deps.setEditingIndex(-1);
     if (isCompact()) deps.setContextOpen(false);
     deps.setFollowOutput(true);
@@ -101,7 +100,6 @@ export function createChatActions(deps: ChatActionsDeps) {
   }
 
   function beginNewChatWith(character: CharacterItem) {
-    if (sending()) return;
     deps.setEditingIndex(-1);
     if (isCompact()) deps.setContextOpen(false);
     deps.setFollowOutput(true);
@@ -114,7 +112,6 @@ export function createChatActions(deps: ChatActionsDeps) {
     chat: ChatItem,
     mode: "default" | "rename" = "default",
   ) {
-    if (sending()) return;
     deps.setEditingIndex(-1);
     if (isCompact()) deps.setContextOpen(false);
     deps.setFollowOutput(true);
@@ -130,7 +127,6 @@ export function createChatActions(deps: ChatActionsDeps) {
     character: CharacterItem,
     chat: ChatItem,
   ) {
-    if (sending()) return;
     deps.setEditingIndex(-1);
     const related = allChats()
       .filter((entry) => entry.character.avatar === character.avatar)
@@ -348,7 +344,6 @@ export function createChatActions(deps: ChatActionsDeps) {
   }
 
   function focusCharacter(character: CharacterItem) {
-    if (sending()) return;
     if (isCompact()) {
       deps.setEditingIndex(-1);
             deps.setContextOpen(false);

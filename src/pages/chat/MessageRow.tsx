@@ -1,4 +1,4 @@
-import { computed, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import { ActionButton, MoreMenu } from "../../components/ui";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
@@ -9,6 +9,8 @@ import {
   generationAction,
   generationTargetIndex,
   isGroupCharacter,
+  roxyToolDetail,
+  roxyToolLabel,
   selected,
   sending,
   streamingText,
@@ -21,7 +23,14 @@ import { parseReasoningBlocks } from "../chatText";
 import { messageAvatarSize, preferences } from "../../preferences";
 import { characterSprites, spriteForMessage, stripEmotionMarkers } from "../../sprites";
 import { isCompact, isTerminalIdiom } from "../../adaptation";
-import { swipeList, swipePosition, type MessageRowData } from "./chatModel";
+import {
+  swipeList,
+  swipePosition,
+  type MessageRowData,
+  type MessageReasoningRowData,
+  type MessageTextRowData,
+  type MessageToolRowData,
+} from "./chatModel";
 import {
   applyTokenAlternative,
   messageActionItems,
@@ -37,40 +46,206 @@ export interface MessageRowProps {
 }
 
 export function MessageRow(props: MessageRowProps) {
+  const row = () => props.row();
+  return (
+    <>
+      <If when={row().kind === "reasoning"}>
+        {() => (
+          <ReasoningRow row={() => row() as MessageReasoningRowData} />
+        )}
+      </If>
+      <If when={row().kind === "tool"}>
+        {() => (
+          <ToolCallRow row={() => row() as MessageToolRowData} />
+        )}
+      </If>
+      <If when={row().kind === "message"}>
+        {() => (
+          <TextMessageRow row={() => row() as MessageTextRowData} />
+        )}
+      </If>
+    </>
+  );
+}
+
+function ReasoningRow(props: { row: () => MessageReasoningRowData }) {
+  const row = () => props.row();
+  return (
+    <View
+      class="gap-1"
+      style={{
+        maxWidth: isCompact() ? "92%" : "82%",
+        alignSelf: "flex-start",
+      }}
+    >
+      <View
+        testID={`reasoning-block-${row().index}`}
+        class="gap-1 rounded-xl border border-border/60 bg-foreground/5 px-3 py-2"
+      >
+        <Text class="text-xs font-semibold text-muted-foreground">
+          思考过程
+        </Text>
+        <TextView
+          testID={`reasoning-text-${row().index}`}
+          class="text-xs text-muted-foreground"
+          markdown={row().text}
+          selectable
+          options={{ streaming: row().streaming }}
+          streamingCaret={
+            row().streaming ? (
+              <Text class="text-xs text-muted-foreground">▍</Text>
+            ) : undefined
+          }
+        />
+      </View>
+    </View>
+  );
+}
+
+function ToolCallRow(props: { row: () => MessageToolRowData }) {
+  const row = () => props.row();
+  const call = () => row().call;
+  const result = () => row().result;
+  const expanded = signal(false);
+  const label = () => roxyToolLabel(call().tool_name ?? "");
+  const detail = computed(() => {
+    let args: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(call().arguments || "{}") as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        args = parsed as Record<string, unknown>;
+      }
+    } catch {
+      args = {};
+    }
+    return roxyToolDetail(call().tool_name ?? "", args);
+  });
+  const statusLabel = () => {
+    if (!result()) return "运行中…";
+    return result()!.ok === false ? "失败" : "完成";
+  };
+  const resultText = computed(() => result()?.content ?? "");
+  const resultPreview = computed(() => {
+    const text = resultText();
+    if (text.length <= 180) return text;
+    return `${text.slice(0, 180)}…`;
+  });
+  return (
+    <View
+      class="gap-1"
+      style={{
+        maxWidth: isCompact() ? "92%" : "82%",
+        alignSelf: "flex-start",
+      }}
+    >
+      <View
+        testID={`tool-call-${row().index}`}
+        class="gap-1.5 rounded-xl border border-border/70 bg-foreground/5 px-3 py-2"
+      >
+        <View class="flex-row items-center gap-2">
+          <Text class="text-xs font-semibold text-card-foreground">
+            {label()}
+          </Text>
+          <Text
+            testID={`tool-call-status-${row().index}`}
+            class="text-[11px] text-muted-foreground"
+          >
+            {statusLabel()}
+          </Text>
+        </View>
+        {detail() ? (
+          <Text
+            testID={`tool-call-detail-${row().index}`}
+            class="text-[11px] text-muted-foreground"
+            style={{ numberOfLines: 2 }}
+          >
+            {detail()}
+          </Text>
+        ) : null}
+        <If when={result() !== undefined}>
+          {() => (
+            <View class="gap-1 border-t border-border/60 pt-1.5">
+              <View class="flex-row items-start gap-2">
+                <Text
+                  class="flex-1 text-[11px] text-muted-foreground"
+                  style={{ numberOfLines: expanded() ? undefined : 2 }}
+                >
+                  {expanded() ? resultText() : resultPreview()}
+                </Text>
+                <ActionButton
+                  testID={`tool-result-toggle-${row().index}`}
+                  label={expanded() ? "收起" : "展开"}
+                  tone="ghost"
+                  class="h-6 px-1.5"
+                  onPress={() => expanded.set(!expanded())}
+                />
+              </View>
+            </View>
+          )}
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function TextMessageRow(props: { row: () => MessageTextRowData }) {
   const session = useChat();
   const row = () => props.row();
   const message = () => row().message;
   const index = () => row().index;
   const isLast = () => row().isLast;
 
+  const isLive = () => row().live === true;
   const isStreamingRow = computed(() => {
+    if (isLive()) return row().streaming === true;
     if (!sending() || generationTargetIndex() !== index()) return false;
     const action = generationAction();
-    return action === "continue" || action === "regenerate";
+    return (
+      action === "continue" ||
+      action === "regenerate" ||
+      action === "send" ||
+      action === "nudge"
+    );
   });
   const liveReasoning = computed(() => {
-    if (!isStreamingRow()) return "";
+    if (!isStreamingRow() || isLive()) return "";
     return parseReasoningBlocks(streamingText()).reasoning;
   });
   const regenerating = computed(
-    () => isStreamingRow() && generationAction() === "regenerate",
+    () =>
+      !isLive() &&
+      isStreamingRow() &&
+      generationAction() === "regenerate",
   );
   const display = computed(() => {
-      const current = message();
+    const current = message();
+    if (isLive()) {
+      const text = row().text;
       if (isStreamingRow()) {
-        const action = generationAction();
-        const streaming = stripEmotionMarkers(
-          parseReasoningBlocks(streamingText()).content,
-        );
-        if (action === "continue") return current.mes + streaming;
-        if (action === "regenerate") return streaming;
+        return stripEmotionMarkers(text);
       }
+      return session.data.displayText(
+        text,
+        current.display_placement,
+        current.display_depth,
+      );
+    }
+    if (isStreamingRow()) {
+      const action = generationAction();
+      const streaming = stripEmotionMarkers(
+        parseReasoningBlocks(streamingText()).content,
+      );
+      if (action === "continue") return current.mes + streaming;
+      if (action === "regenerate" || action === "send" || action === "nudge") {
+        return streaming;
+      }
+    }
     return session.data.displayText(
       current.mes,
       current.display_placement,
       current.display_depth,
     );
-    });
+  });
     const avatarCharacter = computed(
     () => groupSpeakerCharacter(message()) ?? selected()!,
     );
@@ -300,7 +475,7 @@ export function MessageRow(props: MessageRowProps) {
               }
             />
           )}
-          {isStreamingRow() ? (
+          {isStreamingRow() && !isLive() ? (
             <GenerationActivity
               statusTestID={`message-status-${index()}`}
               stepsTestID={`message-steps-${index()}`}
@@ -348,7 +523,7 @@ export function MessageRow(props: MessageRowProps) {
           {attachments().length > 0 ? (
             <MessageAttachmentTray message={message} index={index} />
           ) : null}
-          {!isEditing() && !message().is_user && swipes().length > 1 ? (
+          {!isEditing() && !row().live && !message().is_user && swipes().length > 1 ? (
             <View class="flex-row items-center justify-end gap-1">
               <ActionButton
                 testID={`swipe-prev-${index()}`}
@@ -408,7 +583,7 @@ export function MessageRow(props: MessageRowProps) {
           ) : null}
         </View>
 
-        {!isEditing() ? (
+        {!isEditing() && !row().live ? (
           <View
             class="flex-row flex-wrap items-center gap-1"
             style={{

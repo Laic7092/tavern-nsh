@@ -1,4 +1,4 @@
-import { computed } from "nsh";
+import { computed, effect } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import {
   activeBuiltinAssistantMode,
@@ -9,13 +9,20 @@ import {
   currentChat,
   generationAction,
   generationTargetIndex,
+  isGroupCharacter,
+  liveRowsForCurrentChat,
   selected,
   sending,
 } from "../../store";
+import {
+  createPlaceholderMessageRow,
+  syncTranscript,
+  transcriptSignal,
+} from "../../chatTranscript";
 import { config } from "../../store";
 import { quickReplySets } from "../../quickReplies";
 import { renderMacros } from "../../macros";
-import type { CharacterItem, ChatItem } from "../../types";
+import type { CharacterItem, ChatItem, ChatMessage } from "../../types";
 import { isCompact } from "../../adaptation";
 import { characterSprites, stripEmotionMarkers } from "../../sprites";
 import {
@@ -24,12 +31,15 @@ import {
   buildChatTree,
   chatPathLabel,
   chatRowKey,
+  isBlockEntry,
   type ChatLookup,
   type ChatRow,
   type FilteredChatEntry,
   type MessageRowData,
+  type MessageTextRowData,
   type SidebarListRow,
 } from "./chatModel";
+import { groupActiveSpeakerName } from "./chatGroup";
 
 export interface ChatSelectorsDeps {
   chatQuery: () => string;
@@ -200,20 +210,46 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
     return rows;
   });
 
+  effect(() => {
+    const character = selected();
+    const chat = currentChat();
+    const key =
+      character && chat ? `${character.avatar}:${chat.file_name}` : "";
+    const live =
+      character && chat
+        ? liveRowsForCurrentChat(character, chat.file_name)
+        : [];
+    syncTranscript(key, chat?.messages ?? [], live);
+  });
+
   const messageRows = computed<MessageRowData[]>(() => {
     const messages = currentChat()?.messages ?? [];
     const showHidden = deps.showHiddenMessages();
-    const rows: MessageRowData[] = [];
-    for (let index = 0; index < messages.length; index += 1) {
-      const message = messages[index];
-      if (!showHidden && message.visibility !== "visible") continue;
-      rows.push({
-        message,
-        index,
-        isLast: index === messages.length - 1,
-      });
-    }
-    return rows;
+    const action = generationAction();
+    const targetIndex = generationTargetIndex();
+    const rows = transcriptSignal();
+    const visible = showHidden
+      ? rows
+      : rows.filter(
+          (row) =>
+            row.kind !== "message" ||
+            row.message.visibility === "visible",
+        );
+    const streamingAppend =
+      sending() &&
+      (action === "send" || action === "nudge") &&
+      targetIndex >= 0 &&
+      targetIndex === messages.length &&
+      !visible.some((row) => row.index === targetIndex);
+    if (!streamingAppend) return visible;
+    const groupName = isGroupCharacter(selected())
+      ? groupActiveSpeakerName()
+      : "";
+    const placeholder = createPlaceholderMessageRow(
+      targetIndex,
+      groupName || selected()?.name || "",
+    );
+    return [...visible, placeholder];
   });
 
   const quickItems = computed(() => {
@@ -258,20 +294,33 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
   const nonVisibleMessageCount = computed(
     () =>
       (currentChat()?.messages ?? []).filter(
-        (message) => message.visibility !== "visible",
+        (message) =>
+          !isBlockEntry(message) && message.visibility !== "visible",
       ).length,
   );
 
   function isStreamingTarget(index: number): boolean {
     if (!sending() || generationTargetIndex() !== index) return false;
     const action = generationAction();
-    return action === "continue" || action === "regenerate";
+    return (
+      action === "continue" ||
+      action === "regenerate" ||
+      action === "send" ||
+      action === "nudge"
+    );
   }
 
   function streamingTargetVisible(): boolean {
     if (!sending()) return false;
     const action = generationAction();
-    if (action !== "continue" && action !== "regenerate") return false;
+    if (
+      action !== "continue" &&
+      action !== "regenerate" &&
+      action !== "send" &&
+      action !== "nudge"
+    ) {
+      return false;
+    }
     const index = generationTargetIndex();
     if (index < 0) return false;
     return messageRows().some((row) => row.index === index);

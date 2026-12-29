@@ -22,7 +22,6 @@ export function AssistantModeSwitch() {
         icon="switch"
         hideLabel
         tone="ghost"
-        disabled={sending()}
         hitSlop={4}
         class="h-8 w-8 rounded-lg px-0"
         accessibilityLabel={`切换到 ${target()!.name} 模式`}

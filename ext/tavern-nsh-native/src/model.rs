@@ -101,6 +101,10 @@ pub struct ChatMessageDto {
     pub mes: String,
     #[serde(default)]
     pub extra: Value,
+    /// Transcript entry discriminator: "message" (default), "reasoning",
+    /// "tool_call", or "tool_result".
+    #[serde(default)]
+    pub entry_type: String,
     #[serde(flatten)]
     pub rest: Map<String, Value>,
 }
@@ -127,9 +131,32 @@ pub fn message_visibility_from_value(message: &Value) -> &'static str {
     )
 }
 
+pub fn message_entry_type_from_value(message: &Value) -> &str {
+    message
+        .get("entry_type")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("message")
+}
+
+pub fn is_message_tool_entry(message: &Value) -> bool {
+    matches!(
+        message_entry_type_from_value(message),
+        "tool_call" | "tool_result"
+    )
+}
+
+/// Whether the entry is a non-message transcript block (reasoning or tool).
+pub fn is_message_block_entry(message: &Value) -> bool {
+    is_message_tool_entry(message)
+        || message_entry_type_from_value(message) == "reasoning"
+}
+
 /// Whether a raw message participates in prompt assembly (`hidden` excluded).
 pub fn is_message_prompt_visible(message: &Value) -> bool {
-    message_visibility_from_value(message) != MESSAGE_VISIBILITY_HIDDEN
+    !is_message_block_entry(message)
+        && message_visibility_from_value(message) != MESSAGE_VISIBILITY_HIDDEN
 }
 
 /// Whether a raw message is shown in the normal chat transcript.
@@ -185,9 +212,17 @@ impl ChatMessageDto {
         )
     }
 
+    pub fn is_tool_entry(&self) -> bool {
+        matches!(self.entry_type.trim(), "tool_call" | "tool_result")
+    }
+
+    pub fn is_block_entry(&self) -> bool {
+        self.is_tool_entry() || self.entry_type.trim() == "reasoning"
+    }
+
     /// Whether this message participates in prompt assembly.
     pub fn is_prompt_visible(&self) -> bool {
-        self.visibility() != MESSAGE_VISIBILITY_HIDDEN
+        !self.is_block_entry() && self.visibility() != MESSAGE_VISIBILITY_HIDDEN
     }
 
     pub fn from_value(value: &Value) -> Option<Self> {
@@ -205,6 +240,62 @@ impl ChatMessageDto {
     }
 }
 
+
+/// One ordered text or reasoning segment parsed from model output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextBlock {
+    pub reasoning: bool,
+    pub text: String,
+}
+
+fn push_text_block(blocks: &mut Vec<TextBlock>, reasoning: bool, buffer: &mut String) {
+    let text = buffer.trim();
+    if !text.is_empty() {
+        blocks.push(TextBlock {
+            reasoning,
+            text: text.to_string(),
+        });
+    }
+    buffer.clear();
+}
+
+/// Splits model text into ordered reasoning/text blocks without merging
+/// non-adjacent segments together.
+pub fn split_text_blocks(text: &str) -> Vec<TextBlock> {
+    let Ok(pattern) = regex::Regex::new(
+        r"(?is)<(?:think|thinking|reasoning|thought)>|</(?:think|thinking|reasoning|thought)>",
+    ) else {
+        return vec![TextBlock {
+            reasoning: false,
+            text: text.trim().to_string(),
+        }];
+    };
+    let mut blocks = Vec::new();
+    let mut current = String::new();
+    let mut reasoning = false;
+    let mut cursor = 0usize;
+    for found in pattern.find_iter(text) {
+        current.push_str(&text[cursor..found.start()]);
+        cursor = found.end();
+        let tag = found.as_str();
+        if tag.starts_with("</") {
+            if reasoning {
+                push_text_block(&mut blocks, true, &mut current);
+                reasoning = false;
+            } else {
+                current.push_str(tag);
+            }
+        } else if !reasoning {
+            push_text_block(&mut blocks, false, &mut current);
+            reasoning = true;
+        } else {
+            current.push_str(tag);
+        }
+    }
+    current.push_str(&text[cursor..]);
+    push_text_block(&mut blocks, reasoning, &mut current);
+    blocks
+}
 
 /// Splits model reasoning blocks (`...`, `<thinking>`,
 /// `<reasoning>`, `<thought>`) from visible message content.
@@ -304,6 +395,23 @@ mod tests {
     }
 
     #[test]
+    fn tool_entries_are_not_prompt_visible() {
+        let call = json!({
+            "entry_type": "tool_call",
+            "tool_call_id": "call_1",
+            "tool_name": "read",
+            "arguments": "{}",
+            "is_user": false,
+            "mes": "",
+            "extra": {}
+        });
+        assert!(!is_message_prompt_visible(&call));
+        let dto = ChatMessageDto::from_value(&call).expect("tool dto");
+        assert!(dto.is_tool_entry());
+        assert!(!dto.is_prompt_visible());
+    }
+
+    #[test]
     fn continue_target_skips_hidden_and_user_tail() {
         let messages = vec![
             message(true, None),
@@ -320,6 +428,58 @@ mod tests {
         let hidden_only = vec![message(false, Some("hidden"))];
         assert_eq!(last_prompt_visible_index(&hidden_only), None);
         assert_eq!(continue_target_index(&hidden_only), None);
+    }
+
+    #[test]
+    fn splits_ordered_reasoning_and_text_blocks() {
+        let raw = format!(
+            "{}{}{}{}{}",
+            "先想",
+            "<thinking>步骤一</thinking>",
+            "中间",
+            "<thinking>步骤二</thinking>",
+            "最后"
+        );
+        let blocks = split_text_blocks(&raw);
+        assert_eq!(
+            blocks,
+            vec![
+                TextBlock {
+                    reasoning: false,
+                    text: "先想".to_string(),
+                },
+                TextBlock {
+                    reasoning: true,
+                    text: "步骤一".to_string(),
+                },
+                TextBlock {
+                    reasoning: false,
+                    text: "中间".to_string(),
+                },
+                TextBlock {
+                    reasoning: true,
+                    text: "步骤二".to_string(),
+                },
+                TextBlock {
+                    reasoning: false,
+                    text: "最后".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn reasoning_entries_are_not_prompt_visible() {
+        let reasoning = json!({
+            "entry_type": "reasoning",
+            "name": "酒馆助手",
+            "mes": "先检查文件",
+            "extra": {}
+        });
+        assert!(!is_message_prompt_visible(&reasoning));
+        let dto = ChatMessageDto::from_value(&reasoning).expect("reasoning dto");
+        assert!(dto.is_block_entry());
+        assert!(!dto.is_prompt_visible());
     }
 
     #[test]

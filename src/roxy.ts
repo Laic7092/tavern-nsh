@@ -435,7 +435,7 @@ export function isBuiltinAssistantPresetName(
   return builtinAssistantForPresetName(name) !== null;
 }
 
-export const BUILTIN_TOOL_RULES = `- 不编造功能或结果。状态读 /status.json；路径或命令不确定先 bash help 或 ls；手册细节读 /worldbooks/酒馆使用手册.json。
+export const BUILTIN_TOOL_RULES = `- 不编造功能或结果。状态读 /status.json；路径不确定先用 workspace 的 ls；手册细节读 /worldbooks/酒馆使用手册.json。
 - 改数据前先 read 目标资源，优先 edit 局部替换，只有新建或整体替换才用 write；只做最小改动，写入后核对并只汇报实际改动。
 - 工具失败时说明原因并换可行方案，不重复同一失败调用。
 - 工具调用必须真实（ToolCall / function calling），不要用正文伪造；模型或 API 不支持时明确说明。

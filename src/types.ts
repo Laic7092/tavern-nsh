@@ -137,6 +137,15 @@ export interface ChatMessage {
   mes: string;
   send_date?: string;
   extra?: ChatMessageExtra;
+  /** Transcript entry discriminator: "message" (default), "reasoning", "tool_call", or "tool_result". */
+  entry_type?: "message" | "reasoning" | "tool_call" | "tool_result" | string;
+  tool_call_id?: string;
+  tool_name?: string;
+  arguments?: string;
+  content?: string;
+  ok?: boolean;
+  /** Set on live streaming transcript entries before they are persisted. */
+  streaming?: boolean;
   /** Effective visibility derived by the Rust domain layer. */
   visibility: MessageVisibility;
   /** Whether the message is included in prompt assembly. */
@@ -516,6 +525,15 @@ export interface AdvancedConfigPatch {
   global_variables?: Record<string, string>;
 }
 
+export interface GenerationEvent {
+  kind: "block_start" | "block_delta" | "block_end" | "entry_add" | string;
+  id?: string;
+  entry_type?: string;
+  name?: string;
+  delta?: string;
+  entry?: unknown;
+}
+
 export interface GenerationChunk {
   delta: string;
   offset: number;
@@ -523,6 +541,9 @@ export interface GenerationChunk {
   error: string | null;
   chat: string | null;
   tool_calls?: string | null;
+  events?: GenerationEvent[];
+  event_offset?: number;
+  appended?: ChatMessage[] | null;
 }
 
 export interface ImportCharacterResult {

@@ -78,11 +78,10 @@ function SessionGalleryCard(props: {
     <View
       testID={`session-gallery-card-${props.entry.chat.file_name}`}
       role="button"
-      disabled={sending()}
       accessibilityLabel={`${props.entry.character.name} · ${title()}`}
       accessibilityState={{ selected: props.active }}
       onPress={() => props.onSelect?.(props.entry)}
-      class={`w-64 shrink-0 flex-row items-start gap-2.5 rounded-2xl p-2.5 active:opacity-80 disabled:opacity-50 ${
+      class={`w-64 shrink-0 flex-row items-start gap-2.5 rounded-2xl p-2.5 active:opacity-80 ${
         props.active ? "bg-primary/10" : "bg-muted"
       }`}
     >

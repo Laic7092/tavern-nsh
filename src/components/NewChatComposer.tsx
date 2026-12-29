@@ -54,7 +54,7 @@ export function NewChatComposer() {
 
   async function submit() {
     const character = activeCharacter();
-    if (!character || creating() || sending()) return;
+    if (!character || creating()) return;
     creating.set(true);
     try {
       await createCustomChat({
@@ -186,7 +186,7 @@ export function NewChatComposer() {
           label={creating() ? "创建中…" : "开始聊天"}
           tone="primary"
           size="md"
-          disabled={!activeCharacter() || creating() || sending()}
+          disabled={!activeCharacter() || creating()}
           class="w-full"
           onPress={() => void submit()}
         />
