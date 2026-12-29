@@ -33,7 +33,7 @@ async function importChat(app: Awaited<ReturnType<typeof openTestApp>>, name: st
 }
 
 
-test("chat branch tree shows nesting, breadcrumb, search path and delete modes", async () => {
+test("chat branch tree shows nesting, breadcrumb and delete modes", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   const deleteAnswers = ["仅删除当前分支", "删除整个分支树"];
   app.onDialog(() => deleteAnswers.shift() ?? null);
@@ -48,10 +48,6 @@ test("chat branch tree shows nesting, breadcrumb, search path and delete modes",
   await app.waitFor("id:chat-breadcrumb", { timeout: 15000 });
   await app.waitFor("id:chat-breadcrumb-0", { timeout: 15000 });
   await app.waitFor("id:chat-breadcrumb-1", { timeout: 15000 });
-
-  await app.type("id:chat-search", "根消息一");
-  await app.waitFor("id:chat-path-树源 分支.jsonl", { timeout: 15000 });
-  await app.clear("id:chat-search");
 
   await app.waitFor("id:chat-toggle-树源.jsonl", { timeout: 15000 });
   await app.press("id:chat-toggle-树源.jsonl");

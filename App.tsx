@@ -1,10 +1,12 @@
-import { appStack, boot, closeOverlay, openPanelSection, openSearch, page, panelVisited, sending, searchVisited, notice } from "./src/store";
+import { appStack, boot, closeOverlay, openPanelSection, sending, notice } from "./src/store";
+import type { AppRoute } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, View } from "nsh";
+import type { JSX } from "nsh";
 import { NavStack } from "nsh/base";
 import { ChatPage } from "./src/pages/ChatPage";
 import { PanelPage } from "./src/pages/PanelPage";
-import { SearchPage } from "./src/pages/SearchPage";
 import { ActionButton, ToastHost } from "./src/components/ui";
+import { PageFrame } from "./src/components/PageFrame";
 import { isCompact } from "./src/adaptation";
 import { FilePickerPage } from "./src/components/FilePickerPage";
 import { applyAccentTheme, preferences } from "./src/preferences";
@@ -13,6 +15,54 @@ import { playFeedbackSound } from "./src/sound";
 import { importPrompt } from "./src/filePicker";
 import { loadQuickReplySets } from "./src/quickReplies";
 import { t } from "./src/i18n";
+
+function Surface(props: { title: string; testID?: string; maxWidth?: number; children: JSX.Element }) {
+  if (isCompact()) return props.children;
+  return (
+    <View
+      testID="app-overlay"
+      class="flex-1 flex-col items-center justify-center bg-black/25 p-5"
+    >
+      <View
+        testID="overlay-panel"
+        class="flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
+        style={{ width: "100%", maxWidth: props.maxWidth ?? 1180, maxHeight: "100%" }}
+      >
+        <View
+          testID="overlay-header"
+          class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
+        >
+          <Text
+            class="flex-1 text-sm font-semibold text-card-foreground"
+            style={{ numberOfLines: 1 }}
+          >
+            {props.title}
+          </Text>
+          <ActionButton
+            testID="overlay-close"
+            label={t("shell.closeOverlay")}
+            accessibilityLabel={t("shell.closeOverlay")}
+            icon="close"
+            hideLabel
+            tone="ghost"
+            class="h-8 w-8 rounded-lg px-0"
+            onPress={closeOverlay}
+          />
+        </View>
+        <View testID={props.testID} class="flex-1 flex-col overflow-hidden">{props.children}</View>
+      </View>
+    </View>
+  );
+}
+
+function routeView(route: AppRoute) {
+  if (route.kind === "chat") return <ChatPage />;
+  return (
+    <Surface title={t("shell.panel")}>
+      <PanelPage />
+    </Surface>
+  );
+}
 
 function App() {
   void boot().then(() => loadQuickReplySets());
@@ -31,7 +81,6 @@ function App() {
   effect(() => {
     const bindings = resolveHotkeys(preferences());
     const actions: Record<string, () => void> = {
-      search: () => openSearch(),
       manage: () => openPanelSection("characters"),
       settings: () => openPanelSection("api-connections"),
       closeOverlay: () => closeOverlay(),
@@ -44,16 +93,6 @@ function App() {
         unbinds.push(keymap.bind(keys, handler, { when: "always" }));
       } catch {
         // Invalid custom shortcut: keep the remaining bindings active.
-      }
-    }
-    // Search is also available on Cmd/Ctrl+F by convention.
-    if (bindings.search && bindings.search !== "mod+f") {
-      try {
-        unbinds.push(
-          keymap.bind("mod+f", () => openSearch(), { when: "always" }),
-        );
-      } catch {
-        // ignore invalid legacy binding
       }
     }
     return () => {
@@ -85,85 +124,11 @@ function App() {
         paddingBottom: isCompact() ? 0 : insets().bottom,
       }}
     >
-      <If when={isCompact()}>
-        {() => (
-          <>
-            <NavStack testID="app-nav" class="flex-1" state={appStack}>
-              {(route) => {
-                if (route === "chat") return <ChatPage />;
-                if (route === "panel") {
-                  return panelVisited() ? <PanelPage /> : <View />;
-                }
-                return searchVisited() ? <SearchPage /> : <View />;
-              }}
-            </NavStack>
-            {importPrompt() !== null ? <FilePickerPage /> : null}
-            <ToastHost />
-          </>
-        )}
-      </If>
-      <If when={!isCompact()}>
-        {() => (
-          <>
-            <View
-              class="flex-1 flex-col"
-              style={{ display: page() === "chat" ? "flex" : "none" }}
-            >
-              <ChatPage />
-            </View>
-
-            <View
-              testID="app-overlay"
-              class="flex-1 flex-col items-center justify-center bg-black/25 p-5"
-              style={{ display: page() === "chat" ? "none" : "flex" }}
-            >
-              <View
-                testID="overlay-panel"
-                class="flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
-                style={{
-                  width: "100%",
-                  maxWidth: 1180,
-                  maxHeight: "100%",
-                }}
-              >
-                <View
-                  testID="overlay-header"
-                  class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
-                >
-                  <Text
-                    class="flex-1 text-sm font-semibold text-card-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {page() === "panel" ? t("shell.panel") : t("shell.search")}
-                  </Text>
-                  <ActionButton
-                    testID="overlay-close"
-                    label={t("shell.closeOverlay")}
-                    icon="close"
-                    tone="outline"
-                    onPress={closeOverlay}
-                  />
-                </View>
-
-                <View
-                  class="flex-1 flex-col"
-                  style={{ display: page() === "panel" ? "flex" : "none" }}
-                >
-                  {panelVisited() ? <PanelPage /> : null}
-                </View>
-                <View
-                  class="flex-1 flex-col"
-                  style={{ display: page() === "search" ? "flex" : "none" }}
-                >
-                  {searchVisited() ? <SearchPage /> : null}
-                </View>
-              </View>
-            </View>
-            {importPrompt() !== null ? <FilePickerPage /> : null}
-            <ToastHost />
-          </>
-        )}
-      </If>
+      <NavStack testID="app-nav" class="flex-1" state={appStack}>
+        {(route) => routeView(route)}
+      </NavStack>
+      {importPrompt() !== null ? <FilePickerPage /> : null}
+      <ToastHost />
     </View>
   );
 }

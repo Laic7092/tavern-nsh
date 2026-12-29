@@ -16,7 +16,6 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   expect(input?.height ?? 99).toBeLessThanOrEqual(40);
   expect(contextAction).not.toBeNull();
   // The conversation header carries only the context entry; no global or chat-management actions.
-  expect(app.shows("id:open-search")).toBe(false);
   expect(app.shows("id:open-panel")).toBe(false);
   expect(app.shows("id:chat-more")).toBe(false);
   const actions = app.layout("id:chat-input-actions");
@@ -41,7 +40,6 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   });
   await app.back();
   await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
-  expect(app.shows("id:open-search")).toBe(true);
   expect(app.shows("id:open-panel")).toBe(true);
 
   await app.press("id:open-panel");
@@ -153,10 +151,6 @@ test("sidebar merges character navigation with sessions", async () => {
   });
   expect(app.shows("id:character-switcher")).toBe(false);
   expect(app.shows("id:new-chat")).toBe(true);
-  await app.press("id:open-search");
-  await app.waitFor("id:search-page", { timeout: 15000 });
-  await app.press("id:overlay-close");
-  await app.waitFor("id:chat-sidebar", { timeout: 15000 });
 });
 
 test("context inspector only carries conversation bindings and one character entry", async () => {
@@ -211,11 +205,9 @@ test("desktop keeps chat as the root and opens management and settings above it"
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   expect(app.shows("id:app-sidebar")).toBe(false);
-  expect(app.shows("id:open-search")).toBe(true);
   expect(app.shows("id:open-panel")).toBe(true);
   expect(app.shows("id:open-panel")).toBe(true);
 
-  await app.type("id:chat-search", "缓存");
   await app.press("id:open-panel");
   await app.waitFor("id:panel-sidebar", { timeout: 15000 });
   expect(app.shows("id:characters-search")).toBe(true);
@@ -227,27 +219,8 @@ test("desktop keeps chat as the root and opens management and settings above it"
   await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:overlay-close");
-  await app.waitFor("id:chat-search", { timeout: 15000 });
-  expect(app.value("id:chat-search")).toBe("缓存");
+  await app.waitFor("id:chat-sidebar", { timeout: 15000 });
   expect(app.shows("id:panel-sidebar")).toBe(false);
-});
-
-test("narrow search chat result opens the conversation", async () => {
-  const app = await openTestApp({ width: 420, height: 780 });
-  await app.waitFor("id:chat-list", { timeout: 30000 });
-  await app.press("id:open-search");
-  await app.waitFor("id:search-page", { timeout: 10000 });
-  expect(app.shows("id:search-palette")).toBe(false);
-  await app.waitFor("id:search-input", { timeout: 10000 });
-  await app.type("id:search-input", "forest");
-  await app.press("id:search-button");
-  await app.waitFor("id:search-count", { timeout: 15000 });
-  await app.press("id:search-filter-chat");
-  await app.waitFor("id:search-result-0", { timeout: 5000 });
-  await app.press("id:search-open-0");
-  await app.waitFor("id:message-input", { timeout: 15000 });
-  expect(app.shows("id:chat-page")).toBe(true);
-  expect(app.shows("id:search-page")).toBe(false);
 });
 
 test("viewport resizing keeps compact and wide navigation coherent", async () => {
@@ -279,16 +252,6 @@ test("desktop chat sidebar collapses and restores", async () => {
   await app.waitFor("id:chat-sidebar", { timeout: 5000 });
 });
 
-test("search overlay combines content search with quick jumps", async () => {
-  const app = await openTestApp({ width: 1200, height: 800 });
-  await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
-  await app.press("id:open-search");
-  await app.waitFor("id:search-commands", { timeout: 15000 });
-  await app.press("id:search-command-page-library-worldinfo");
-  await app.waitFor("id:world-import", { timeout: 15000 });
-  expect(app.shows("id:search-page")).toBe(false);
-});
-
 test("compact direct panel entries return to the context that opened them", async () => {
   const app = await openTestApp({ width: 420, height: 780 });
   await app.waitFor("id:character-row-Seraphina", { timeout: 30000 });
@@ -300,15 +263,6 @@ test("compact direct panel entries return to the context that opened them", asyn
   await app.back();
   await app.waitFor("id:message-input", { timeout: 15000 });
   await app.back();
-  await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
-
-  await app.press("id:open-search");
-  await app.waitFor("id:search-commands", { timeout: 15000 });
-  await app.press("id:search-command-page-library-worldinfo");
-  await app.waitFor("id:world-import", { timeout: 15000 });
-  await app.press("id:library-back");
-  await app.waitFor("id:search-page", { timeout: 15000 });
-  await app.press("id:search-back");
   await app.waitFor("id:character-row-Seraphina", { timeout: 15000 });
 
   await app.press("id:open-panel");
@@ -329,6 +283,5 @@ test("native split-view host mounts chat sidebar and detail content", async () =
   await app.waitFor("id:chat-sidebar", { timeout: 15000 });
   expect(app.shows("id:chat-sidebar")).toBe(true);
   expect(app.shows("id:chat-sidebar-header")).toBe(true);
-  expect(app.texts()).toContain("继续上次对话");
   expect(app.texts()).toContain("Seraphina");
 });

@@ -1,7 +1,7 @@
 import { Clipboard, effect, List, signal, Text, token, View } from "nsh";
 import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import { panelBack } from "../store";
+import { closeOverlay } from "../store";
 import { deleteQuickReplySet, loadQuickReplySets, nextQuickReplyItemId, quickRepliesError, quickRepliesLoading, quickRepliesNotice, quickRepliesSaving, quickReplySets, saveQuickReplySet, selectedQuickReplySet, useQuickReply, type QuickReplyItem, type QuickReplySet } from "../quickReplies";
 import { confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
@@ -20,7 +20,7 @@ function quickReplySnapshot(name: string, items: QuickReplyItem[]): string {
   });
 }
 
-export function QuickRepliesPage() {
+export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
   const draftName = signal("");
   const draftItems = signal<QuickReplyItem[]>([]);
   const savedSnapshot = signal("");
@@ -401,14 +401,14 @@ export function QuickRepliesPage() {
           route.kind === "editor" ? editorView : <View />
         }
         detailPage={(_route, content) => (
-          <PageFrame
-            testID="quick-replies-editor-page"
-            title="编辑快捷回复"
-          >
+          <PageFrame testID="quick-replies-editor-page" title="编辑快捷回复">
             {content}
           </PageFrame>
         )}
         compactPage={(_route, content, isList) => (
+          props.embedded && isList ? (
+            <View testID="quick-replies-list-page">{content}</View>
+          ) : (
           <PageFrame
             testID={
               isList
@@ -421,14 +421,14 @@ export function QuickRepliesPage() {
             
             onBack={
               isList
-                ? panelBack
+                ? closeOverlay
                 : () => {
                     void flushPendingSave();
                     stack.pop();
                   }
             }
             backTestID={isList ? "library-back" : undefined}
-            onBackPress={isList ? panelBack : undefined}
+            onBackPress={isList ? closeOverlay : undefined}
             onDismiss={() => {
               if (!isList) void flushPendingSave();
             }}
@@ -440,6 +440,7 @@ export function QuickRepliesPage() {
           >
             {content}
           </PageFrame>
+          )
         )}
       />
     </View>

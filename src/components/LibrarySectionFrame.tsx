@@ -1,15 +1,7 @@
 import type { JSX } from "nsh";
-import { View } from "nsh";
-import { createNavStack, NavStack } from "nsh/base";
-import { isCompact } from "../adaptation";
+import { SectionFrame } from "./SectionFrame";
 import { type HeaderAction } from "../headerActions";
-import { panelBack } from "../store";
-import { PageFrame } from "./PageFrame";
 
-/**
- * Compact frame for library sections that render a plain page (not a
- * list/detail stack): owns the NavPage host, actions and back to the library home.
- */
 export function LibrarySectionFrame(props: {
   testID: string;
   title: string;
@@ -17,26 +9,15 @@ export function LibrarySectionFrame(props: {
   primaryAction?: () => HeaderAction | undefined;
   children?: JSX.Element;
 }) {
-  const stack = createNavStack(["root"]);
-  const content = (
-    <View class="flex-1 flex-col bg-background">{props.children}</View>
-  );
   return (
-    <NavStack testID={`${props.testID}-nav`} class="flex-1" state={stack}>
-      {() => (
-        <PageFrame
-          testID={`${props.testID}-page`}
-          title={props.title}
-          actions={props.actions}
-          primaryAction={props.primaryAction}
-          onBack={isCompact() ? panelBack : undefined}
-          onBackPress={isCompact() ? panelBack : undefined}
-          rootBack={isCompact()}
-          backTestID={isCompact() ? "library-back" : undefined}
-        >
-          {content}
-        </PageFrame>
-      )}
-    </NavStack>
+    <SectionFrame
+      testID={props.testID}
+      title={props.title}
+      actions={props.actions}
+      primaryAction={props.primaryAction}
+      backTestID="library-back"
+    >
+      {props.children}
+    </SectionFrame>
   );
 }

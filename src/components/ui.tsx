@@ -4,7 +4,7 @@ import { toasts } from "../toast";
 import { AppIcon, type IconName } from "../icons";
 import { AlertDialog, Button, Collapsible, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
-import { isCompact, pageSpacing, usesNativeMenu, usesNativeSheet } from "../adaptation";
+import { isCompact, pageSpacing, usesLiquidGlass, usesNativeMenu, usesNativeSheet } from "../adaptation";
 
 /** Native system confirmation for destructive actions. */
 export async function confirmDelete(options: {
@@ -658,6 +658,45 @@ export function EmptyState(props: {
 type ButtonTone = "primary" | "secondary" | "muted" | "destructive" | "outline" | "ghost";
 type ButtonSize = "sm" | "md" | "lg";
 
+function actionGlassStyle(tone: ButtonTone) {
+  const dark = colorScheme() === "dark";
+  const fill: Record<ButtonTone, string> = {
+    primary: dark ? "rgba(10,132,255,0.42)" : "rgba(0,122,255,0.22)",
+    secondary: dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.46)",
+    muted: dark ? "rgba(255,255,255,0.09)" : "rgba(255,255,255,0.40)",
+    destructive: dark ? "rgba(255,69,58,0.42)" : "rgba(255,59,48,0.22)",
+    outline: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.44)",
+    ghost: dark ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.28)",
+  };
+  return {
+    backgroundColor: fill[tone],
+    borderWidth: 1,
+    borderColor: dark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.78)",
+    backdropFilter: "blur(24px) saturate(190%)",
+    glassEffect:
+      tone === "ghost"
+        ? ("clear interactive" as const)
+        : ("regular interactive" as const),
+    overflow: "hidden" as const,
+    boxShadow: [
+      {
+        x: 0,
+        y: 4,
+        blur: 16,
+        spread: 0,
+        color: dark ? "rgba(0,0,0,0.30)" : "rgba(15,23,42,0.12)",
+      },
+      {
+        x: 0,
+        y: 1,
+        blur: 1,
+        spread: 0,
+        color: dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.70)",
+      },
+    ],
+  };
+}
+
 const BUTTON_TONES: Record<
   ButtonTone,
   { box: string; text: string; icon: Parameters<typeof token>[0] }
@@ -865,7 +904,10 @@ export function ActionButton(props: {
           : undefined
       }
       onPress={props.onPress}
-      class={`items-center justify-center rounded-xl active:opacity-80 disabled:opacity-45 ${sizing()} ${tone().box} ${props.class ?? ""}`}
+      style={usesLiquidGlass() ? actionGlassStyle(props.tone ?? "muted") : undefined}
+      class={`items-center justify-center rounded-xl active:opacity-80 disabled:opacity-45 ${sizing()} ${
+        usesLiquidGlass() ? "" : tone().box
+      } ${props.class ?? ""}`}
     >
       {props.icon ? (
         <AppIcon

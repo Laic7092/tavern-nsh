@@ -97,7 +97,6 @@ export function ChatHeader() {
                                 <ActionButton
                                   testID="chat-context"
                                   label={t("chat.context")}
-                                  icon="info"
                                   tone={chat.ui.contextOpen() ? "primary" : "ghost"}
                                   selected={chat.ui.contextOpen()}
                                   expanded={chat.ui.contextOpen()}

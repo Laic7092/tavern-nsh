@@ -17,7 +17,7 @@ const DEPTH_CHAT = JSON.stringify({
   ],
 });
 
-test("chat sidebar searches message content and shows snippets", async () => {
+test("chat sidebar shows imported chat and message snippet", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
   app.onPick(() => [
@@ -31,14 +31,8 @@ test("chat sidebar searches message content and shows snippets", async () => {
   await pickDeviceFile(app);
   await app.waitFor("id:chat-row-星河会话.jsonl", { timeout: 15000 });
   await app.waitFor("text:雾港秘闻藏在钟楼", { timeout: 15000 });
-  await app.type("id:chat-search", "钟楼");
-  await app.waitFor("id:chat-snippet-星河会话.jsonl", { timeout: 15000 });
-  expect(app.texts()).toContain("雾港秘闻藏在钟楼");
-  await app.clear("id:chat-search");
-  await app.type("id:chat-search", "不存在的关键词");
-  await app.waitFor("text:没有匹配的聊天", { timeout: 15000 });
-  await app.clear("id:chat-search");
   await app.waitFor("id:chat-row-星河会话.jsonl", { timeout: 15000 });
+  expect(app.texts()).toContain("雾港秘闻藏在钟楼");
 });
 
 test("chat message branch and delete undo", async () => {

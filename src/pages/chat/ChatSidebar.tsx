@@ -13,7 +13,6 @@ import {
   isGroupCharacter,
   selected,
   openPanel,
-  openSearch,
   sending,
 } from "../../store";
 import type { CharacterItem, ChatItem } from "../../types";
@@ -38,10 +37,12 @@ export function ChatSidebar() {
             testID="toggle-sidebar"
             label="收起"
             icon="sidebar"
+            hideLabel
             tone="ghost"
             accessibilityLabel="收起侧栏"
             selected={true}
             expanded={true}
+            class="h-8 w-8 rounded-lg px-0"
             onPress={() => session.ui.sidebarCollapsed.set(true)}
           />
         </View>
@@ -327,17 +328,6 @@ export function ChatSidebar() {
           testID="chat-sidebar-global"
           class="gap-1 border-t border-border bg-card p-2"
         >
-          <Button
-            testID="open-search"
-            accessibilityLabel={t("shell.search")}
-            onPress={() => openSearch()}
-            class="w-full flex-row items-center gap-2.5 rounded-lg px-2.5 py-2 active:opacity-80"
-          >
-            <AppIcon name="search" size={16} color={token("muted-foreground")} />
-            <Text class="text-xs font-medium text-card-foreground">
-              {t("shell.search")}
-            </Text>
-          </Button>
           <Button
             testID="open-panel"
             accessibilityLabel={t("shell.panel")}

@@ -1,47 +1,44 @@
 import type { JSX } from "nsh";
-import { createNavStack, NavStack } from "nsh/base";
-import { PageFrame } from "../components/PageFrame";
-import { isCompact } from "../adaptation";
-import { panelBack } from "../store";
+import { View } from "nsh";
+import { SectionFrame } from "../components/SectionFrame";
+import { PANEL_ENTRIES } from "../panelEntries";
 import { type HeaderAction } from "../headerActions";
 import { t } from "../i18n";
 
+const EXTRA_TITLES: Record<string, string> = {
+  media: "settings.media.title",
+  data: "settings.data.title",
+};
+
 export function settingsTitle(section: string): string {
-  if (section === "ai-config") return t("panel.aiConfig");
-  if (section === "api-connections") return t("panel.apiConnections");
-  if (section === "ai-format") return t("panel.aiFormat");
-  if (section === "user-settings") return t("panel.userSettings");
-  if (section === "backgrounds") return t("panel.backgrounds");
-  if (section === "extensions") return t("panel.extensions");
-  if (section === "media") return t("settings.media.title");
-  if (section === "data") return t("settings.data.title");
+  const entry = PANEL_ENTRIES.find((item) => item.section === section);
+  if (entry) return t(entry.labelKey);
+  const extra = EXTRA_TITLES[section];
+  if (extra) return t(extra);
   return t("settings.model.title");
 }
 
-/** Page-owned frame for a settings section inside the unified panel. */
 export function SettingsFrame(props: {
   route: string;
+  embedded?: boolean;
   primaryAction?: () => HeaderAction | undefined;
   children?: JSX.Element;
 }) {
-  const stack = createNavStack(["root"]);
+  if (props.embedded) {
+    return <View class="flex-1 flex-col bg-background">{props.children}</View>;
+  }
   return (
-    <NavStack testID={`settings-${props.route}-nav`} class="flex-1" state={stack}>
-      {() => (
-        <PageFrame
-          testID={`settings-page-${props.route}`}
-          title={settingsTitle(props.route)}
-          headerTestID="settings-header"
-          onBack={isCompact() ? panelBack : undefined}
-          onBackPress={isCompact() ? panelBack : undefined}
-          backTestID="panel-back"
-          rootBack={isCompact()}
-          hidesBottomBarWhenPushed={isCompact()}
-          primaryAction={props.primaryAction}
-        >
-          {props.children}
-        </PageFrame>
-      )}
-    </NavStack>
+    <SectionFrame
+      testID={`settings-${props.route}`}
+      navTestID={`settings-${props.route}-nav`}
+      pageTestID={`settings-page-${props.route}`}
+      headerTestID="settings-header"
+      backTestID="panel-back"
+      title={settingsTitle(props.route)}
+      hidesBottomBarWhenPushed
+      primaryAction={props.primaryAction}
+    >
+      {props.children}
+    </SectionFrame>
   );
 }

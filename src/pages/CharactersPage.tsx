@@ -1,8 +1,8 @@
 import { Clipboard, computed, effect, List, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import { Avatar, Button, createNavStack, Input, TextView } from "nsh/base";
+import { Avatar, Button, Input, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import { characterDeepLink, characters, charactersError, config, characterDetail, createCharacter, deleteCharacter, deleteGroup, duplicateCharacter, exportCharacterJson, exportCharacterPng, exportGroup, groupError, groups, groupVirtualCharacter, importCharacter, importGroup, importing, messageOf, notice, page, panelBack, ready, refreshGroups, selected, showCharacterDetail, startChatWith, startChatWithGreeting, startGroupChat, toggleCharacterFavorite, updateCharacter } from "../store";
+import { characters, charactersError, charactersPanelStack, config, characterDetail, createCharacter, deleteCharacter, deleteGroup, duplicateCharacter, exportCharacterJson, exportCharacterPng, exportGroup, groupError, groups, groupVirtualCharacter, importCharacter, importGroup, importing, messageOf, notice, page, closeOverlay, ready, refreshGroups, selected, showCharacterDetail, startChatWith, startChatWithGreeting, startGroupChat, toggleCharacterFavorite, updateCharacter } from "../store";
 import type { CharacterAsset, CharacterFields, CharacterItem, CharacterTokenStats, GroupInfo } from "../types";
 import { preferences } from "../preferences";
 import { CharacterAvatar } from "../components/CharacterAvatar";
@@ -13,7 +13,7 @@ import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharac
 import { CharacterBookEditor } from "./CharacterBookEditor";
 import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
 import { PageFrame } from "../components/PageFrame";
-import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
+import { isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { avatarShapeClass } from "../preferences";
 import { pickImport } from "../filePicker";
@@ -423,9 +423,11 @@ function Detail(props: {
   );
 }
 
+const charactersListQuery = signal("");
+
 export function CharactersPage() {
   void refreshGroups();
-  const query = signal("");
+  const query = charactersListQuery;
   const editing = signal(false);
   const editingIsNew = signal(false);
   const editingAvatar = signal("");
@@ -434,20 +436,8 @@ export function CharactersPage() {
   const avatarFileName = signal("");
   const avatarPicking = signal(false);
   const saving = signal(false);
-  type Route =
-    | { kind: "list" }
-    | { kind: "detail" }
-    | { kind: "edit" }
-    | { kind: "book" }
-    | { kind: "group"; groupId: string | null };
-  const initialDetailRoute: Route = bookEditorOpen()
-    ? { kind: "book" }
-    : editing()
-      ? { kind: "edit" }
-      : { kind: "detail" };
-  const stack = createNavStack<Route>(
-    initialListDetailRoutes<Route>({ kind: "list" }, initialDetailRoute),
-  );
+  type Route = import("../store").CharacterPanelRoute;
+  const stack = charactersPanelStack;
 
   toastSignal(() => notice(), () => notice.set(""), {
     testID: "characters-notice",
@@ -529,35 +519,6 @@ export function CharactersPage() {
       groupError.set(`导出群聊失败：${messageOf(error)}`);
     }
   }
-
-  let handledDeepLink = -1;
-  effect(() => {
-    const request = characterDeepLink();
-    if (!request || page() !== "panel") return;
-    if (request.id === handledDeepLink) return;
-    if (request.target === "list") {
-      handledDeepLink = request.id;
-      if (isCompact()) {
-        stack.setRoutes([{ kind: "list" }]);
-        return;
-      }
-      const target = selected() ?? characters()[0] ?? null;
-      if (target) {
-        void showCharacterDetail(target);
-        showRoute({ kind: "detail" });
-      } else {
-        stack.setRoutes([{ kind: "detail" }]);
-      }
-      return;
-    }
-    if (characterDetail()?.avatar !== request.avatar) return;
-    handledDeepLink = request.id;
-    if (isCompact()) {
-      stack.setRoutes([{ kind: "detail" }]);
-    } else {
-      showRoute({ kind: request.target });
-    }
-  });
 
   const name = signal("");
   const description = signal("");
@@ -1823,7 +1784,7 @@ export function CharactersPage() {
           const isRoot = stack.routes().length <= 1;
           const back =
             isList
-              ? panelBack
+              ? closeOverlay
               : route.kind === "edit"
                 ? cancelEdit
                 : route.kind === "group"
@@ -1834,7 +1795,7 @@ export function CharactersPage() {
                         stack.pop();
                       }
                     : isRoot
-                      ? panelBack
+                      ? closeOverlay
                       : () => stack.pop();
           return (
           <PageFrame
@@ -1844,10 +1805,10 @@ export function CharactersPage() {
             rootBack={isList || isRoot}
             popOnBack={!(route.kind === "edit" && !editingIsNew())}
             onBackPress={() => {
-              if (isList) panelBack();
+              if (isList) closeOverlay();
               else if (route.kind === "group") closeGroupEditor();
               else if (route.kind === "edit" && !editingIsNew()) cancelEdit();
-              else if (route.kind === "detail" && isRoot) panelBack();
+              else if (route.kind === "detail" && isRoot) closeOverlay();
             }}
             onBack={back}
             backTestID={

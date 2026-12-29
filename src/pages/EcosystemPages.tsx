@@ -33,7 +33,7 @@ import type { HeaderAction } from "../headerActions";
 import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
 
-export function AppearanceSettingsPage(props: { view?: "all" | "user" | "background" } = {}) {
+export function AppearanceSettingsPage(props: { view?: "all" | "user" | "background"; embedded?: boolean } = {}) {
   const view = () => props.view ?? "all";
   toastSignal(() => preferencesNotice(), () => preferencesNotice.set(""), {
     testID: "appearance-notice",
@@ -97,7 +97,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
   };
 
   return (
-    <SettingsFrame route={view() === "background" ? "backgrounds" : "user-settings"}>
+    <SettingsFrame embedded={props.embedded} route={view() === "background" ? "backgrounds" : "user-settings"}>
     <PageScaffold testID={view() === "background" ? "background-panel" : "appearance-panel"} maxWidth={720}>
       <SectionCard title={t("settings.appearance.language")}>
         <ChoiceGroup
@@ -326,7 +326,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
   );
 }
 
-export function MediaSettingsPage() {
+export function MediaSettingsPage(props: { embedded?: boolean } = {}) {
   const initial = mediaSettings();
   const translationLanguage = signal(
     preferences().translation_target_language,
@@ -414,11 +414,22 @@ export function MediaSettingsPage() {
   }
 
   return (
-    <SettingsFrame route="media" primaryAction={mediaSaveAction}>
+    <SettingsFrame embedded={props.embedded} route="media" primaryAction={mediaSaveAction}>
     <PageScaffold
       testID="media-panel"
       maxWidth={860}
     >
+      {props.embedded ? (
+        <View class="flex-row justify-end">
+          <ActionButton
+            testID="save-media-settings"
+            label={saving() ? "保存中…" : t("settings.media.save")}
+            tone="primary"
+            disabled={saving()}
+            onPress={() => void save()}
+          />
+        </View>
+      ) : null}
       <SectionCard title={t("settings.media.translation")}>
         <Field
           label={t("settings.media.targetLanguage")}
@@ -590,7 +601,7 @@ function packageSummary(pkg: {
   return parts.join(" · ");
 }
 
-export function ExtensionsSettingsPage() {
+export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
   const importing = signal(false);
 
   toastSignal(() => extensionsNotice(), () => extensionsNotice.set(""), {
@@ -633,7 +644,7 @@ export function ExtensionsSettingsPage() {
   }
 
   return (
-    <SettingsFrame route="extensions">
+    <SettingsFrame embedded={props.embedded} route="extensions">
     <PageScaffold testID="extensions-panel" maxWidth={820}>
       <View class="flex-row flex-wrap items-center justify-end gap-3">
         <ActionButton

@@ -21,9 +21,6 @@ test("opens the world info page", async () => {
 test("overlays keep local state when closing and reopening", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.type("id:chat-search", "缓存");
-  expect(app.value("id:chat-search")).toBe("缓存");
-
   await app.press("id:open-panel");
   await app.waitFor("id:characters-search", { timeout: 15000 });
   await app.type("id:characters-search", "Ser");
@@ -33,8 +30,7 @@ test("overlays keep local state when closing and reopening", async () => {
   await app.press("id:open-panel");
   await app.waitFor("id:panel-sidebar", { timeout: 15000 });
   await app.press("id:overlay-close");
-  await app.waitFor("id:chat-search", { timeout: 15000 });
-  expect(app.value("id:chat-search")).toBe("缓存");
+  await app.waitFor("id:chat-sidebar", { timeout: 15000 });
 
   await app.press("id:open-panel");
   await app.waitFor("id:characters-search", { timeout: 15000 });

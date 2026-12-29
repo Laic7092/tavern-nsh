@@ -29,6 +29,7 @@ const isNativeMobile = isIOS || isAndroid;
 export const isTerminalIdiom = platform.idiom === "terminal";
 
 /** Native surfaces are only used on real devices, never in the test host. */
+export const usesLiquidGlass = computed(() => isIOS && !isTestHost());
 export const usesNativeSheet = computed(() => isIOS && !isTestHost());
 export const usesNativeMenu = computed(() => isNativeMobile && !isTestHost());
 /** Compact real iOS pages expose their primary action through the system navigation bar. */

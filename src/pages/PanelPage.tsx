@@ -1,11 +1,11 @@
-import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
+import { computed, Scroll, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
-import { page, panelSection, panelStack, panelSubTab, selectPanelSection, type PanelSection } from "../store";
+import { panelSection, selectPanelSection, type PanelSection } from "../store";
 import { isCompact } from "../adaptation";
 
-import { ActionButton, PageScaffold } from "../components/ui";
-import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
+import { ActionButton } from "../components/ui";
 import { AppIcon } from "../icons";
+import { SectionFrame } from "../components/SectionFrame";
 import { PANEL_ENTRIES, type PanelEntry } from "../panelEntries";
 import { t } from "../i18n";
 import { CharactersPage } from "./CharactersPage";
@@ -45,23 +45,23 @@ function PanelEntryButton(props: {
       accessibilityLabel={t(entry.labelKey)}
       accessibilityState={{ selected: props.selected }}
       onPress={() => selectPanelSection(entry.section)}
-      class={`w-full flex-row items-center gap-3 rounded-xl px-2.5 py-2.5 active:opacity-80 ${
+      class={`w-full flex-row items-center gap-2.5 rounded-lg px-2 py-2 active:opacity-80 ${
         props.selected ? "bg-muted" : "bg-transparent"
       }`}
     >
       <View
-        class={`h-8 w-8 items-center justify-center rounded-lg ${
+        class={`h-7 w-7 items-center justify-center rounded-md ${
           props.selected ? "bg-primary/15" : "bg-muted"
         }`}
       >
         <AppIcon
           name={entry.icon}
-          size={16}
+          size={14}
           color={token(props.selected ? "primary" : "muted-foreground")}
         />
       </View>
       <View class="flex-1 gap-0.5">
-        <Text class="text-left text-sm font-medium text-card-foreground">
+        <Text class="text-left text-[13px] font-medium text-card-foreground">
           {t(entry.labelKey)}
         </Text>
         {!props.hideDetail ? (
@@ -101,10 +101,10 @@ function PanelSidebar() {
     <View
       testID="panel-sidebar"
       class="flex-col border-r border-border bg-card"
-      style={{ width: 244 }}
+      style={{ width: 188 }}
     >
       <Scroll class="flex-1">
-        <View class="p-2.5">
+        <View class="p-2">
           <PanelEntries selected={panelSection()} hideDetail />
         </View>
       </Scroll>
@@ -118,53 +118,58 @@ interface SectionTab {
   render: () => any;
 }
 
-function TabbedSection(props: { section: string; tabs: SectionTab[] }) {
+function TabbedSection(props: {
+  section: string;
+  title: string;
+  tabs: SectionTab[];
+}) {
   const active = signal(props.tabs[0]?.key ?? "");
   const items = props.tabs.map((tab) => ({
     key: tab.key,
     label: tab.label,
     content: tab.render(),
   }));
-  let wasActive = false;
-  effect(() => {
-    const now = page() === "panel" && panelSection() === props.section;
-    if (now && (!wasActive || panelSubTab())) {
-      active.set(panelSubTab() || props.tabs[0]?.key || "");
-    }
-    wasActive = now;
-  });
   return (
-    <View class="flex-1 flex-col">
-      <View
-        testID={`panel-subtabs-${props.section}`}
-        class="flex-row flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1.5"
-      >
-        <Each of={items} key={(tab) => tab.key}>
-          {(tab) => (
-            <ActionButton
-              testID={`panel-tab-${props.section}-${tab().key}`}
-              label={tab().label}
-              tone={active() === tab().key ? "primary" : "ghost"}
-              size="sm"
-              selected={active() === tab().key}
-              onPress={() => active.set(tab().key)}
-            />
-          )}
-        </Each>
-      </View>
+    <SectionFrame
+      testID={`panel-tabs-${props.section}`}
+      navTestID={`panel-tabs-${props.section}-nav`}
+      pageTestID={`panel-tabs-${props.section}-page`}
+      title={props.title}
+      backTestID="panel-back"
+      hidesBottomBarWhenPushed
+    >
       <View class="flex-1 flex-col">
-        <Each of={items} key={(tab) => tab.key}>
-          {(tab) => (
-            <View
-              class="flex-1 flex-col"
-              style={{ display: active() === tab().key ? "flex" : "none" }}
-            >
-              {tab().content}
-            </View>
-          )}
-        </Each>
+        <View
+          testID={`panel-subtabs-${props.section}`}
+          class="flex-row flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1.5"
+        >
+          <Each of={items} key={(tab) => tab.key}>
+            {(tab) => (
+              <ActionButton
+                testID={`panel-tab-${props.section}-${tab().key}`}
+                label={tab().label}
+                tone={active() === tab().key ? "primary" : "ghost"}
+                size="sm"
+                selected={active() === tab().key}
+                onPress={() => active.set(tab().key)}
+              />
+            )}
+          </Each>
+        </View>
+        <View class="flex-1 flex-col">
+          <Each of={items} key={(tab) => tab.key}>
+            {(tab) => (
+              <View
+                class="flex-1 flex-col"
+                style={{ display: active() === tab().key ? "flex" : "none" }}
+              >
+                {tab().content}
+              </View>
+            )}
+          </Each>
+        </View>
       </View>
-    </View>
+    </SectionFrame>
   );
 }
 
@@ -176,16 +181,17 @@ function UserSettingsSection() {
   return (
     <TabbedSection
       section="user-settings"
+      title={t("panel.userSettings")}
       tabs={[
         {
           key: "preferences",
           label: t("panel.tab.preferences"),
-          render: () => <AppearanceSettingsPage view="user" />,
+          render: () => <AppearanceSettingsPage view="user" embedded />,
         },
         {
           key: "data",
           label: t("settings.data.title"),
-          render: () => <BackupPage />,
+          render: () => <BackupPage embedded />,
         },
       ]}
     />
@@ -196,39 +202,30 @@ function ExtensionsSection() {
   return (
     <TabbedSection
       section="extensions"
+      title={t("panel.extensions")}
       tabs={[
         {
           key: "packages",
           label: t("panel.tab.packages"),
-          render: () => <ExtensionsSettingsPage />,
+          render: () => <ExtensionsSettingsPage embedded />,
         },
         {
           key: "quickreplies",
           label: t("library.quickreplies"),
-          render: () => <QuickRepliesPage />,
+          render: () => <QuickRepliesPage embedded />,
         },
         {
           key: "regex",
           label: t("library.regex"),
-          render: () => <RegexPage />,
+          render: () => <RegexPage embedded />,
         },
         {
           key: "media",
           label: t("settings.media.title"),
-          render: () => <MediaSettingsPage />,
+          render: () => <MediaSettingsPage embedded />,
         },
       ]}
     />
-  );
-}
-
-function PanelHome() {
-  return (
-    <LibrarySectionFrame testID="panel-home" title={t("shell.panel")}>
-      <PageScaffold testID="panel-home-list" maxWidth={860}>
-        <PanelEntries />
-      </PageScaffold>
-    </LibrarySectionFrame>
   );
 }
 
@@ -256,36 +253,15 @@ function sectionContent(section: PanelSection) {
 }
 
 export function PanelPage() {
-  const panelHomeActive = computed(
-    () =>
-      isCompact() &&
-      (panelStack.routes()[panelStack.routes().length - 1] ?? "home") ===
-        "home",
-  );
-  const visibleSection = computed<PanelSection | null>(() =>
-    panelHomeActive() ? null : panelSection(),
-  );
   const seen = {} as Record<PanelSection, () => boolean>;
   for (const entry of ALL_ENTRIES) {
-    seen[entry.section] = visitedSection(entry.section, visibleSection);
+    seen[entry.section] = visitedSection(entry.section, panelSection);
   }
 
   return (
     <View testID="panel-desktop" class="flex-1 flex-row bg-background">
       {isCompact() ? null : <PanelSidebar />}
-      {isCompact() ? (
-        <View
-          testID="panel-home-host"
-          class="flex-1 flex-col"
-          style={{ display: panelHomeActive() ? "flex" : "none" }}
-        >
-          <PanelHome />
-        </View>
-      ) : null}
-      <View
-        class="flex-1 flex-col"
-        style={{ display: panelHomeActive() ? "none" : "flex" }}
-      >
+      <View class="flex-1 flex-col">
         <Each of={ALL_ENTRIES} key={(entry) => entry.section}>
           {(entry) => {
             const active = () => panelSection() === entry().section;

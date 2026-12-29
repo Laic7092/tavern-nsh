@@ -77,7 +77,6 @@ test("appearance preferences persist, apply and switch locale to English", async
 
   await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
-  expect(app.texts()).toContain("Search");
   expect(app.texts()).toContain("Manage & settings");
   expect(app.texts()).toContain("Send");
   const sendStyle = app.viewStyle("id:send-button");

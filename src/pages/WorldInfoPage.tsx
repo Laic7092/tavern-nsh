@@ -2,7 +2,7 @@ import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
 import { createNavStack, Input } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
-import { addWorldEntry, config, currentChat, deleteWorldBook, deleteWorldEntry, exportWorldBook, importWorldBook, loadWorldBooks, messageOf, openWorldBook, runWorldScan, saveWorldEntry, saveWorldInfoSettings, selectedBookName, panelBack, toggleActiveWorldBook, worldBooks, worldEntries, worldError, worldLoading, worldNotice } from "../store";
+import { addWorldEntry, config, currentChat, deleteWorldBook, deleteWorldEntry, exportWorldBook, importWorldBook, loadWorldBooks, messageOf, openWorldBook, runWorldScan, saveWorldEntry, saveWorldInfoSettings, selectedBookName, closeOverlay, toggleActiveWorldBook, worldBooks, worldEntries, worldError, worldLoading, worldNotice } from "../store";
 import type { WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "../types";
 import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu, SwitchControl, FormRow } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
@@ -1353,9 +1353,9 @@ export function WorldInfoPage() {
             hidesBottomBarWhenPushed={!isList}
             rootBack={isList}
             
-            onBack={isList ? panelBack : () => stack.pop()}
+            onBack={isList ? closeOverlay : () => stack.pop()}
             backTestID={isList ? "library-back" : undefined}
-            onBackPress={isList ? panelBack : undefined}
+            onBackPress={isList ? closeOverlay : undefined}
             actions={isList ? () => worldListActions() : undefined}
             primaryAction={
               () =>

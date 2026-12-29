@@ -22,14 +22,18 @@ export type PanelSection =
   | "extensions"
   | "persona"
   | "characters";
-export type Page = "chat" | "panel" | "search";
-export type PanelRoute = "home" | PanelSection;
+export type Page = "chat" | "panel";
 export type ChatRoute = "list" | "chat" | "context" | "checkpoints";
-/** Requests the characters section to open on its list or a character detail. */
-export const characterDeepLink = signal<
-  { id: number; avatar: string; target: "list" | "detail" } | null
->(null);
-let characterDeepLinkSeq = 0;
+export type CharacterPanelRoute =
+  | { kind: "list" }
+  | { kind: "detail" }
+  | { kind: "edit" }
+  | { kind: "book" }
+  | { kind: "group"; groupId: string | null };
+/** Navigation stack for the character section, shared with external deep links. */
+export const charactersPanelStack = createNavStack<CharacterPanelRoute>(
+  isCompact() ? [{ kind: "list" }] : [{ kind: "detail" }],
+);
 export const chatStack = createNavStack<ChatRoute>(
   isCompact() ? ["list"] : ["chat"],
 );
@@ -48,81 +52,61 @@ export function openChatPane() {
 }
 
 /**
- * The panel is the single destination for assets and settings. It stays
- * mounted after the first visit so section filters and edit drafts survive
- * closing and reopening. Chat itself is always mounted.
+ * The panel is the single destination for assets and settings. Chat, search
+ * and manage are ordinary routes in one NavStack, so going back is a pop and
+ * pages below keep their state while they stay in the stack.
  */
-export const panelVisited = signal(false);
-export const searchVisited = signal(false);
-export const appStack = createNavStack<Page>(["chat"]);
+export type AppRoute =
+  | { kind: "chat" }
+  | { kind: "panel" };
+export const appStack = createNavStack<AppRoute>([{ kind: "chat" }]);
 export const page = computed<Page>(() => {
-  const routes = appStack.routes();
-  return routes[routes.length - 1] ?? "chat";
+  const top = appStack.routes()[appStack.routes().length - 1];
+  return top?.kind ?? "chat";
 });
-export function showPage(next: Page) {
-  batch(() => {
-    if (next === "panel") panelVisited.set(true);
-    if (next === "search") searchVisited.set(true);
-    const routes = appStack.routes();
-    const top = routes[routes.length - 1] ?? "chat";
-    if (next === "chat") {
-      if (routes.length !== 1 || routes[0] !== "chat") {
-        appStack.setRoutes(["chat"]);
-      }
-    } else if (top !== next) {
-      appStack.setRoutes(["chat", next]);
-    }
-  });
+export function goToChat() {
+  const routes = appStack.routes();
+  if (routes.length === 1 && routes[0].kind === "chat") return;
+  appStack.popToRoot();
 }
 export function closeOverlay() {
-  showPage("chat");
-}
-export function openSearch() {
-  showPage("search");
-}
-/** Unmount cached overlay subtrees except the current one (after full data reset). */
-export function resetMountedOverlays() {
-  const current = page();
-  batch(() => {
-    panelVisited.set(current === "panel");
-    searchVisited.set(current === "search");
-  });
+  if (!isCompact()) {
+    goToChat();
+    return;
+  }
+  if (appStack.routes().length > 1) appStack.pop();
 }
 
-export const panelStack = createNavStack<PanelRoute>(["home"]);
-/** Optional sub-tab requested when opening a panel section (e.g. from search). */
-export const panelSubTab = signal("");
-/** Surface to return to when a direct panel entry is dismissed with back. */
-export const panelOrigin = signal<"chat" | "search">("chat");
-export const panelSection = computed<PanelSection>(() => {
-  const routes = panelStack.routes();
-  const top = routes[routes.length - 1];
-  return top && top !== "home" ? top : "characters";
-});
+/** Currently selected panel section, shared by desktop sidebar and compact pages. */
+export const panelSection = signal<PanelSection>("characters");
 function setPanelSection(
   section: PanelSection,
-  subTab: string,
   preserveCharacterDetail = false,
 ) {
-  panelSubTab.set(subTab);
-  panelStack.setRoutes(isCompact() ? ["home", section] : [section]);
+  panelSection.set(section);
   if (section === "characters" && !preserveCharacterDetail) {
-    characterDeepLinkSeq += 1;
-    characterDeepLink.set({
-      id: characterDeepLinkSeq,
-      avatar: "",
-      target: "list",
-    });
+    if (isCompact()) {
+      charactersPanelStack.setRoutes([{ kind: "list" }]);
+    } else {
+      charactersPanelStack.setRoutes([{ kind: "detail" }]);
+      const target = selected() ?? characters()[0] ?? null;
+      if (target) void showCharacterDetail(target);
+    }
   }
 }
-/** Switch the panel section without inventing a directory page above it. */
-export function selectPanelSection(section: PanelSection, subTab = "") {
-  setPanelSection(section, subTab);
+function routeToPanel(_section: PanelSection) {
+  const top = appStack.routes()[appStack.routes().length - 1];
+  if (top?.kind === "panel") return;
+  appStack.push({ kind: "panel" });
 }
-export function openPanelSection(section: PanelSection, subTab = "") {
-  panelOrigin.set(page() === "search" ? "search" : "chat");
-  setPanelSection(section, subTab);
-  showPage("panel");
+/** Switch the panel section without leaving the panel. */
+export function selectPanelSection(section: PanelSection) {
+  setPanelSection(section);
+  routeToPanel(section);
+}
+export function openPanelSection(section: PanelSection) {
+  setPanelSection(section);
+  routeToPanel(section);
 }
 /** Open the panel on its current/default section. */
 export function openPanel(section?: PanelSection) {
@@ -130,19 +114,10 @@ export function openPanel(section?: PanelSection) {
     openPanelSection(section);
     return;
   }
-  panelOrigin.set(page() === "search" ? "search" : "chat");
-  if (isCompact()) {
-    panelStack.setRoutes(["home"]);
-  } else {
-    setPanelSection(panelSection(), "", false);
-  }
-  showPage("panel");
+  const current = panelSection();
+  setPanelSection(current, false);
+  routeToPanel(current);
 }
-/** Panel back always returns to the surface that opened it. */
-export function panelBack() {
-  showPage(panelOrigin());
-}
-
 /** Open the characters section on a character detail. */
 export function openCharacterDetail(character?: CharacterItem | null) {
   const target = character ?? selected() ?? characters()[0] ?? null;
@@ -151,15 +126,11 @@ export function openCharacterDetail(character?: CharacterItem | null) {
     return;
   }
   characterDetail.set(target);
-  characterDeepLinkSeq += 1;
-  characterDeepLink.set({
-    id: characterDeepLinkSeq,
-    avatar: target.avatar,
-    target: "detail",
-  });
-  panelOrigin.set(page() === "search" ? "search" : "chat");
-  setPanelSection("characters", "", true);
-  showPage("panel");
+  setPanelSection("characters", true);
+  charactersPanelStack.setRoutes(
+    isCompact() ? [{ kind: "list" }, { kind: "detail" }] : [{ kind: "detail" }],
+  );
+  routeToPanel("characters");
   void showCharacterDetail(target);
 }
 
@@ -407,7 +378,7 @@ export async function sendGroupTurn(groupId: string) {
 export async function startGroupChat(group: GroupInfo) {
   const target = groupVirtualCharacter(group);
   openChatPane();
-  showPage("chat");
+  goToChat();
   try {
     chatError.set("");
     notice.set("");
@@ -1183,7 +1154,7 @@ export async function deleteCharacter(character: CharacterItem) {
 
 export async function startChatWith(character: CharacterItem) {
   openChatPane();
-  showPage("chat");
+  goToChat();
   if (selected()?.avatar !== character.avatar) {
     await selectCharacter(character);
   }
@@ -1194,7 +1165,7 @@ export async function startChatWithGreeting(
   greeting: string,
 ) {
   openChatPane();
-  showPage("chat");
+  goToChat();
   if (selected()?.avatar !== character.avatar) {
     await selectCharacter(character);
   }

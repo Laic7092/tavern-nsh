@@ -7,7 +7,6 @@ export interface HotkeyAction {
 }
 
 export const HOTKEY_ACTIONS: HotkeyAction[] = [
-  { id: "search", labelKey: "hotkeys.action.search", defaultKeys: "mod+k" },
   { id: "manage", labelKey: "hotkeys.action.manage", defaultKeys: "mod+2" },
   { id: "settings", labelKey: "hotkeys.action.settings", defaultKeys: "mod+3" },
   { id: "closeOverlay", labelKey: "hotkeys.action.closeOverlay", defaultKeys: "mod+1" },

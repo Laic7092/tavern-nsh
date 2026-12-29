@@ -1,7 +1,7 @@
 import { List, signal, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import { panelBack } from "../store";
+import { closeOverlay } from "../store";
 import { deleteRegexScript, loadRegexScripts, nextRegexScriptId, previewRegexScript, regexError, regexNotice, regexScripts, regexScriptsLoading, saveRegexScript, type RegexScript, type RegexTarget } from "../regexScripts";
 import { ActionButton, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
@@ -19,7 +19,7 @@ function targetValue(script: RegexScript): string {
   return targetLabel(script.target);
 }
 
-export function RegexPage() {
+export function RegexPage(props: { embedded?: boolean } = {}) {
   const selectedId = signal("");
   const draftName = signal("");
   const draftFind = signal("");
@@ -384,6 +384,9 @@ export function RegexPage() {
           </PageFrame>
         )}
         compactPage={(_route, content, isList) => (
+          props.embedded && isList ? (
+            <View testID="regex-list-page">{content}</View>
+          ) : (
           <PageFrame
             testID={isList ? "regex-list-page" : "regex-editor-page"}
             title={
@@ -396,9 +399,9 @@ export function RegexPage() {
             hidesBottomBarWhenPushed={!isList}
             rootBack={isList}
             
-            onBack={isList ? panelBack : () => stack.pop()}
+            onBack={isList ? closeOverlay : () => stack.pop()}
             backTestID={isList ? "library-back" : undefined}
-            onBackPress={isList ? panelBack : undefined}
+            onBackPress={isList ? closeOverlay : undefined}
             actions={
               isList
                 ? () => regexListActions()
@@ -408,6 +411,7 @@ export function RegexPage() {
           >
             {content}
           </PageFrame>
+          )
         )}
       />
     </View>

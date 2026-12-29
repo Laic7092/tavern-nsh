@@ -5,7 +5,6 @@ import {
   config,
   currentChat,
   openPanelSection,
-  openSearch,
   page,
   selected,
   sending,
@@ -32,13 +31,6 @@ export function createChatHeaderActions(deps: {
   const globalOverlayActions = (): HeaderAction[] => {
     if (page() !== "chat") return [];
     return [
-      {
-        key: "open-search",
-        testID: "open-search",
-        label: t("shell.search"),
-        icon: "search",
-        onPress: () => openSearch(),
-      },
       {
         key: "open-panel",
         testID: "open-panel",

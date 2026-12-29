@@ -40,42 +40,6 @@ test("quick replies can be created, edited, used and deleted", async () => {
   });
 });
 
-test("global search finds quick replies and opens them", async () => {
-  const app = await openTestApp( { width: 1200, height: 800 });
-  app.onDialog(() => "删除");
-  await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-panel");
-  await app.press("id:panel-entry-extensions");
-  await app.press("id:panel-tab-extensions-quickreplies");
-  await app.waitFor("id:quick-reply-new", { timeout: 15000 });
-  await app.press("id:quick-reply-new");
-  await app.waitFor("id:quick-reply-editor");
-  await app.clear("id:quick-reply-set-name");
-  await app.type("id:quick-reply-set-name", "星河检索集");
-  await app.type("id:quick-reply-label-0", "星标");
-  await app.type("id:quick-reply-message-0", "星河流转的秘密藏在旧塔之下");
-  await app.waitFor("id:quick-reply-set-星河检索集", { timeout: 15000 });
-  await app.press("id:overlay-close");
-  await app.press("id:open-search");
-  await app.waitFor("id:search-input", { timeout: 15000 });
-  await app.type("id:search-input", "星河流转");
-  await app.press("id:search-button");
-  await app.waitFor("id:search-result-0", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("星河流转的秘密"))).toBe(true);
-  await app.press("id:search-open-0");
-  await app.waitFor("id:quick-reply-set-星河检索集", { timeout: 15000 });
-  await app.press("id:overlay-close");
-  await app.press("id:open-search");
-  await app.waitFor("id:search-input", { timeout: 15000 });
-  await app.clear("id:search-input");
-  await app.type("id:search-input", "Seraphina");
-  await app.press("id:search-button");
-  await app.waitFor("id:search-result-0", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("角色"))).toBe(true);
-  await app.press("id:search-filter-chat");
-  expect(app.texts().some((text) => text.includes("聊天"))).toBe(true);
-});
-
 test("backup export and import restores quick reply data", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   app.onDialog(() => "删除");
