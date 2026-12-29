@@ -1,7 +1,8 @@
 import { List, Text, token, View } from "nsh";
-import { Button, ContextMenu, Input, MenuItem, MenuSeparator } from "nsh/base";
+import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { ActionButton, EmptyState, MoreMenu } from "../../components/ui";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
+import { CharacterGallery } from "../../components/CharacterGallery";
 import { AppIcon } from "../../icons";
 import { t } from "../../i18n";
 import { isCompact, usesSystemHeader } from "../../adaptation";
@@ -45,208 +46,25 @@ export function ChatSidebar() {
           />
         </View>
       ) : null}
-      {session.ui.chatQuery().trim() === "" ? (
-        <Each
-          of={session.data.recentChat() ? [session.data.recentChat()!] : []}
-          key={(entry) => `${entry.character.avatar}:${entry.chat.file_name}`}
+      <CharacterGallery testID="chat-character-gallery" class="w-full px-2 pt-2" />
+
+      {chatTargets().length === 0 ? (
+        <EmptyState
+          icon="person"
+          title="还没有角色"
+          class="flex-1"
+        />
+      ) : (
+        <List
+          testID="chat-list"
+          each={session.data.sidebarRows()}
+          keyExtractor={(row) => row.key}
+          estimatedItemSize={60}
+          class="flex-1"
+          contentClass="gap-1 px-2 pb-4"
         >
-          {(entry) =>
-            isCompact() ? (
-              <View class="px-3 pt-3 pb-1">
-                <View
-                  testID="continue-chat-card"
-                  role="button"
-                  disabled={sending()}
-                  accessibilityLabel={`继续上次对话：${entry().character.name}`}
-                  onPress={() => session.actions.pickChat(entry().character, entry().chat)}
-                  class="gap-3 rounded-2xl border border-border bg-card p-4 active:opacity-85 disabled:opacity-50"
-                >
-                  <View class="flex-row items-center gap-3">
-                    <CharacterAvatar character={entry().character} size={52} />
-                    <View class="flex-1 gap-0.5">
-                      <Text class="text-xs font-medium text-muted-foreground">
-                        继续上次对话
-                      </Text>
-                      <Text
-                        class="text-base font-semibold text-card-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {entry().character.name}
-                      </Text>
-                    </View>
-                    <Text class="text-lg text-primary">→</Text>
-                  </View>
-                  {entry().chat.last_message ? (
-                    <View class="rounded-xl bg-muted px-3 py-2.5">
-                      <Text
-                        class="text-sm text-card-foreground"
-                        style={{ numberOfLines: 2 }}
-                      >
-                        {`上次：${entry().chat.last_message}`}
-                      </Text>
-                    </View>
-                  ) : null}
-                  <Text
-                    class="text-xs text-muted-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {`${entry().chat.chat_items} 条消息 · ${chatDisplayName(entry().chat.file_name)}`}
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <View class="px-3 pt-3 pb-1">
-                <View
-                  testID="continue-chat-card"
-                  role="button"
-                  disabled={sending()}
-                  accessibilityLabel={`继续上次对话：${entry().character.name}`}
-                  onPress={() => session.actions.pickChat(entry().character, entry().chat)}
-                  class="flex-row items-center gap-3 rounded-xl border border-border bg-muted/60 px-3 py-2.5 active:opacity-85 disabled:opacity-50"
-                >
-                  <CharacterAvatar character={entry().character} size={36} />
-                  <View class="flex-1 gap-0.5">
-                    <Text class="text-[11px] text-muted-foreground">
-                      继续上次对话
-                    </Text>
-                    <Text
-                      class="text-sm font-medium text-card-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {entry().character.name}
-                    </Text>
-                    {entry().chat.last_message ? (
-                      <Text
-                        class="text-xs text-muted-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {`上次：${entry().chat.last_message}`}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text class="text-xs font-medium text-primary">
-                    继续 ›
-                  </Text>
-                </View>
-              </View>
-            )
-          }
-        </Each>
-      ) : null}
-
-      {chatTargets().length > 0 ? (
-        <View class="px-3 pb-2 pt-2">
-          <Input
-            testID="chat-search"
-            accessibilityLabel={t("chat.searchChats")}
-            value={session.ui.chatQuery()}
-            placeholder={t("chat.searchPlaceholder")}
-            onChange={(event: { value: string }) =>
-              session.ui.chatQuery.set(event.value)
-            }
-            class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-          />
-        </View>
-      ) : null}
-
-      <View testID="chat-list" class="flex-1 flex-col">
-        {chatTargets().length > 0 && session.ui.chatQuery().trim() !== "" ? (
-          <List
-            testID="chat-search-list"
-            each={session.data.filteredChats()}
-            keyExtractor={(entry) =>
-              `${entry.character.avatar}:${entry.chat.file_name}`
-            }
-            estimatedItemSize={78}
-            class="flex-1"
-            contentClass="gap-1 px-2 pb-4"
-            empty={
-              <Text class="px-2 py-3 text-xs text-muted-foreground">
-                {session.data.visibleChatCount() === 0 ? "还没有聊天" : "没有匹配的聊天"}
-              </Text>
-            }
-          >
-            {(entry) =>
-              chatContextMenu(
-                entry().character,
-                entry().chat,
-                <View
-                  testID={`chat-row-${entry().chat.file_name}`}
-                  role="button"
-                  disabled={sending()}
-                  accessibilityLabel={`${entry().chat.file_name}，${entry().chat.chat_items} 条消息`}
-                  accessibilityState={{
-                    selected: !isCompact() && entry().current,
-                  }}
-                  onPress={() => session.actions.pickChat(entry().character, entry().chat)}
-                  class={`flex-row items-center gap-3 px-2 py-2.5 disabled:opacity-50 ${
-                    !isCompact() && entry().current
-                      ? "rounded-xl bg-muted"
-                      : ""
-                  }`}
-                >
-                  <CharacterAvatar character={entry().character} size={40} />
-                  <View class="flex-1 gap-0.5">
-                    <Text
-                      class="text-sm font-medium text-card-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {chatDisplayName(entry().chat.file_name)}
-                    </Text>
-                    <Text
-                      class="text-xs text-muted-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {entry().character.name}
-                    </Text>
-                    {entry().path.includes(" / ") ? (
-                      <Text
-                        testID={`chat-path-${entry().chat.file_name}`}
-                        class="text-xs text-muted-foreground"
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {entry().path}
-                      </Text>
-                    ) : null}
-                    <Text
-                      class="text-xs text-muted-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {entry().chat.chat_items} 条 ·{" "}
-                      {entry().chat.last_message}
-                    </Text>
-                    {entry().chat.snippet ? (
-                      <Text
-                        testID={`chat-snippet-${entry().chat.file_name}`}
-                        class="text-xs text-muted-foreground"
-                        style={{ numberOfLines: 2 }}
-                      >
-                        {entry().chat.snippet}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text class="text-xs text-muted-foreground">›</Text>
-                </View>,
-              )
-            }
-          </List>
-        ) : chatTargets().length === 0 ? (
-          <EmptyState
-            icon="person"
-            title="还没有角色"
-            class="flex-1"
-          />
-        ) : (
-          <List
-            testID="chat-targets-list"
-            each={session.data.sidebarRows()}
-            keyExtractor={(row) => row.key}
-            estimatedItemSize={60}
-            class="flex-1"
-            contentClass="gap-1 px-2 pb-4"
-          >
-            {(item) => (
-              <View>
+          {(item) => (
+            <>
                 <If when={item().kind === "character"}>
                   {() => {
                     const data = () =>
@@ -500,11 +318,10 @@ export function ChatSidebar() {
                     );
                   }}
                 </If>
-              </View>
-            )}
-          </List>
-        )}
-      </View>
+            </>
+          )}
+        </List>
+      )}
       {!isCompact() && !session.ui.sidebarCollapsed() ? (
         <View
           testID="chat-sidebar-global"
