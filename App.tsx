@@ -1,15 +1,5 @@
-import {
-  boot,
-  closeOverlay,
-  openPanelSection,
-  openSearch,
-  page,
-  panelVisited,
-  sending,
-  searchVisited,
-  notice,
-} from "./src/store";
-import { effect, keymap, mount, safeArea, Text, token, View } from "nsh";
+import { boot, closeOverlay, openPanelSection, openSearch, page, panelVisited, sending, searchVisited, notice } from "./src/store";
+import { effect, keymap, mount, safeArea, Text, View } from "nsh";
 import { ChatPage } from "./src/pages/ChatPage";
 import { PanelPage } from "./src/pages/PanelPage";
 import { SearchPage } from "./src/pages/SearchPage";

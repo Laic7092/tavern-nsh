@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
+import { messageOf } from "./errors";
 import type {
   GeneratedImageResult,
   GeneratedSpeech,
@@ -7,10 +8,6 @@ import type {
   MediaSettingsPatch,
 } from "./types";
 
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error).replace(/^Error:\s*/, "");
-}
 
 export const mediaSettings = signal<MediaSettings>(
   JSON.parse(Tavern.mediaDefaults()) as MediaSettings,
@@ -27,7 +24,7 @@ export async function loadMediaSettings(): Promise<MediaSettings> {
     mediaSettings.set(raw);
     return raw;
   } catch (error) {
-    mediaError.set(`读取媒体设置失败：${errorText(error)}`);
+    mediaError.set(`读取媒体设置失败：${messageOf(error)}`);
     return mediaSettings();
   } finally {
     mediaLoading.set(false);
@@ -48,7 +45,7 @@ export async function saveMediaSettings(
     if (successMessage) mediaNotice.set(successMessage);
     return raw;
   } catch (error) {
-    mediaError.set(`保存媒体设置失败：${errorText(error)}`);
+    mediaError.set(`保存媒体设置失败：${messageOf(error)}`);
     return null;
   }
 }
@@ -80,4 +77,3 @@ export async function transcribeAudio(
   return (parsed.text ?? "").trim();
 }
 
-export { errorText as mediaErrorText };

@@ -1,15 +1,8 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
-import { Button, createNavStack, NavStack } from "nsh/base";
-import {
-  page,
-  panelBack,
-  panelSection,
-  panelSubTab,
-  selectPanelSection,
-  type PanelSection,
-} from "../store";
+import { Button } from "nsh/base";
+import { page, panelSection, panelSubTab, selectPanelSection, type PanelSection } from "../store";
 import { isCompact } from "../adaptation";
-import { PageFrame } from "../components/PageFrame";
+
 import { ActionButton } from "../components/ui";
 import { AppIcon } from "../icons";
 import { PANEL_ENTRIES, type PanelEntry } from "../panelEntries";
@@ -22,11 +15,7 @@ import { PromptPage } from "./PromptPage";
 import { QuickRepliesPage } from "./QuickRepliesPage";
 import { RegexPage } from "./RegexPage";
 import { ModelSettingsPage } from "./SettingsPage";
-import {
-  AppearanceSettingsPage,
-  ExtensionsSettingsPage,
-  MediaSettingsPage,
-} from "./EcosystemPages";
+import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./EcosystemPages";
 import { BackupPage } from "./BackupPage";
 
 const ALL_ENTRIES = PANEL_ENTRIES;

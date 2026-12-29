@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { fileStem } from "./fileFormats";
+import { messageOf } from "./errors";
 import type {
   CharacterItem,
   CharacterSpriteAsset,
@@ -8,10 +9,6 @@ import type {
   ChatMessage,
 } from "./types";
 
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error).replace(/^Error:\s*/, "");
-}
 
 export function spriteCharacterId(character: CharacterItem): string {
   return fileStem(character.avatar);
@@ -42,7 +39,7 @@ export async function loadCharacterSprites(
     characterSprites.set(normalized);
     return normalized;
   } catch (error) {
-    spritesError.set(`读取角色立绘失败：${errorText(error)}`);
+    spritesError.set(`读取角色立绘失败：${messageOf(error)}`);
     return characterSprites();
   }
 }
@@ -81,7 +78,7 @@ export async function importCharacterSprite(
     spritesNotice.set(`已保存表情立绘：${label}`);
     return parsed;
   } catch (error) {
-    spritesError.set(`保存表情立绘失败：${errorText(error)}`);
+    spritesError.set(`保存表情立绘失败：${messageOf(error)}`);
     return null;
   } finally {
     spritesBusy.set(false);
@@ -106,7 +103,7 @@ export async function removeCharacterSprite(
     spritesNotice.set(`已移除表情立绘：${emotion}`);
     return parsed;
   } catch (error) {
-    spritesError.set(`移除表情立绘失败：${errorText(error)}`);
+    spritesError.set(`移除表情立绘失败：${messageOf(error)}`);
     return null;
   } finally {
     spritesBusy.set(false);

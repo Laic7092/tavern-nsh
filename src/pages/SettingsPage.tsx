@@ -1,30 +1,9 @@
 import { computed, signal, Text, untracked, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
-import {
-  activateConnectionProfile,
-  config,
-  deleteConnectionProfile,
-  listProviderModels,
-  loadProviderCatalog,
-  messageOf,
-  notice,
-  renameConnectionProfile,
-  saveConnectionProfile,
-  page,
-  saveModelSettings,
-  settingsError,
-  testProviderConnection,
-} from "../store";
+import { activateConnectionProfile, config, deleteConnectionProfile, listProviderModels, loadProviderCatalog, messageOf, notice, renameConnectionProfile, saveConnectionProfile, page, saveModelSettings, settingsError, testProviderConnection } from "../store";
 import { t } from "../i18n";
-import type {
-  ConnectionProfile,
-  CustomHeaderEntry,
-  ProviderCatalogEntry,
-  ProviderProbeRequest,
-  ProviderSettingsCatalog,
-  ModelSettingsPatch,
-} from "../types";
+import type { ConnectionProfile, CustomHeaderEntry, ProviderCatalogEntry, ProviderProbeRequest, ProviderSettingsCatalog, ModelSettingsPatch } from "../types";
 import { ActionButton, AppSelect, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
 import type { HeaderAction } from "../headerActions";
 import { isCompact } from "../adaptation";
@@ -763,7 +742,6 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
             </View>
 
           </SectionCard>
-
 
           <CollapsibleCard
             title={t("settings.model.requestAdvanced")}

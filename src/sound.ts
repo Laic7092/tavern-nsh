@@ -59,7 +59,3 @@ export async function playFeedbackSound(kind: "notice" | "done") {
   }
 }
 
-export function disposeSounds() {
-  for (const entry of cached) entry.sound.dispose();
-  cached = [];
-}

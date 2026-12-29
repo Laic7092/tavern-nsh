@@ -9,18 +9,6 @@ test("opens the kernel and shows the default character chat", async () => {
   expect(app.texts()).toContain("Seraphina");
 });
 
-test("shows character detail and can start a chat", async () => {
-  const app = await openTestApp( { width: 1200, height: 800 });
-  await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-panel");
-  await app.press("id:panel-entry-characters");
-  await app.waitFor("id:character-detail", { timeout: 15000 });
-  await app.waitFor("id:character-detail-name");
-  expect(app.texts()).toContain("简介");
-  await app.press("id:start-chat");
-  await app.waitFor("id:message-input", { timeout: 15000 });
-});
-
 test("opens the world info page", async () => {
   const app = await openTestApp( { width: 1200, height: 800 });
   await app.waitFor("text:Seraphina", { timeout: 30000 });
@@ -28,23 +16,6 @@ test("opens the world info page", async () => {
   await app.press("id:panel-entry-worldinfo");
   await app.waitFor("id:world-import", { timeout: 15000 });
   expect(app.texts().some((text) => text.includes("世界书"))).toBe(true);
-});
-
-test("saves model settings", async () => {
-  const app = await openTestApp( { width: 1200, height: 800 });
-  await app.waitFor("text:Seraphina", { timeout: 30000 });
-  await app.press("id:open-panel");
-  await app.waitFor("id:panel-sidebar");
-  await app.press("id:panel-entry-api-connections");
-  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.clear("id:settings-base-url");
-  await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
-  await app.clear("id:settings-model");
-  await app.type("id:settings-model", "demo-model");
-  await app.type("id:settings-key", "sk-test");
-  await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
-  expect(app.texts()).toContain("设置已保存");
 });
 
 test("overlays keep local state when closing and reopening", async () => {

@@ -1,34 +1,13 @@
 import { effect, signal, Text, token, View } from "nsh";
-import { MenuItem, TextView } from "nsh/base";
+import { TextView } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
-import {
-  activePromptPresetId,
-  config,
-  deletePromptPreset,
-  loadPromptPresets,
-  importPromptPreset,
-  loadPromptPreviewDetail,
-  messageOf,
-  promptDefaults,
-  promptPresets,
-  promptPresetsError,
-  promptPresetsLoading,
-  saveOptions,
-  savePromptPreset,
-  setActivePromptPreset,
-} from "../store";
+import { activePromptPresetId, config, deletePromptPreset, loadPromptPresets, importPromptPreset, loadPromptPreviewDetail, messageOf, promptDefaults, promptPresets, promptPresetsError, promptPresetsLoading, saveOptions, savePromptPreset, setActivePromptPreset } from "../store";
 import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
-import type {
-  PromptLayer,
-  PromptPreset,
-  PromptPresetRecord,
-  PromptPreviewDetail,
-  RegexScript,
-} from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, MENU_ITEM_CLASS, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
+import type { PromptLayer, PromptPreset, PromptPresetRecord, PromptPreviewDetail, RegexScript } from "../types";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
-import { isCompact } from "../adaptation";
+
 import { type HeaderAction } from "../headerActions";
 import { toastSignal } from "../toast";
 
@@ -326,13 +305,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   function applyPresetRecord(preset: PromptPresetRecord | null) {
     selectedPresetId.set(preset?.id ?? "");
     applyPreset(preset);
-  }
-
-  function presetDisabledCount(preset: PromptPresetRecord): number {
-    if (preset.layers) {
-      return preset.layers.filter((layer) => !layer.enabled).length;
-    }
-    return preset.disabled_layers?.length ?? 0;
   }
 
   function presetLayerCount(preset: PromptPresetRecord): number {

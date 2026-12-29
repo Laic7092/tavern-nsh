@@ -521,28 +521,6 @@ pub async fn clear_summary(
     save_summary(state, character, file, "").await
 }
 
-pub async fn get_summary(
-    state: &AppState,
-    character: &str,
-    file: &str,
-) -> Result<String, String> {
-    let meta = read_prompt_meta(state, character, file).await;
-    serde_json::to_string(&json!({
-        "text": meta.summary,
-        "updated_at": meta.summary_updated_at
-    }))
-    .map_err(|error| error.to_string())
-}
-
-pub async fn get_variables(
-    state: &AppState,
-    character: &str,
-    file: &str,
-) -> Result<String, String> {
-    let meta = read_prompt_meta(state, character, file).await;
-    serde_json::to_string(&meta.variables).map_err(|error| error.to_string())
-}
-
 pub async fn set_variable(
     state: &AppState,
     character: &str,

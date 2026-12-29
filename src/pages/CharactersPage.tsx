@@ -1,38 +1,15 @@
-import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, effect, List, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import { Avatar, Button, createNavStack, Input, MenuItem, TextView } from "nsh/base";
+import { Avatar, Button, createNavStack, Input, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import {
-  characterDeepLink,
-  characters,
-  charactersError,
-  config,
-  characterDetail,
-  createCharacter,
-  deleteCharacter,
-  duplicateCharacter,
-  exportCharacterJson,
-  exportCharacterPng,
-  importCharacter,
-  importing,
-  messageOf,
-  notice,
-  page,
-  panelBack,
-  ready,
-  showCharacterDetail,
-  startChatWith,
-  startChatWithGreeting,
-  toggleCharacterFavorite,
-  updateCharacter,
-} from "../store";
+import { characterDeepLink, characters, charactersError, config, characterDetail, createCharacter, deleteCharacter, duplicateCharacter, exportCharacterJson, exportCharacterPng, importCharacter, importing, messageOf, notice, page, panelBack, ready, selected, showCharacterDetail, startChatWith, startChatWithGreeting, toggleCharacterFavorite, updateCharacter } from "../store";
 import type { CharacterAsset, CharacterFields, CharacterItem, CharacterTokenStats } from "../types";
 import { preferences } from "../preferences";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
 import { PageFrame } from "../components/PageFrame";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
@@ -56,8 +33,6 @@ function bytesToBase64(bytes: Uint8Array): string {
   }
   return btoa(binary);
 }
-
-
 
 function characterMacroText(text: string, characterName: string): string {
   return renderMacros(text, characterName, config().user_name);
@@ -476,7 +451,17 @@ export function CharactersPage() {
     if (request.id === handledDeepLink) return;
     if (request.target === "list") {
       handledDeepLink = request.id;
-      stack.setRoutes([{ kind: "list" }]);
+      if (isCompact()) {
+        stack.setRoutes([{ kind: "list" }]);
+        return;
+      }
+      const target = selected() ?? characters()[0] ?? null;
+      if (target) {
+        void showCharacterDetail(target);
+        showRoute({ kind: "detail" });
+      } else {
+        stack.setRoutes([{ kind: "detail" }]);
+      }
       return;
     }
     if (characterDetail()?.avatar !== request.avatar) return;
@@ -774,7 +759,6 @@ export function CharactersPage() {
       charactersError.set(`导出失败：${messageOf(error)}`);
     }
   }
-
 
   let tokenStatsSeq = 0;
   effect(() => {

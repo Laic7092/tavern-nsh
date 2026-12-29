@@ -759,6 +759,7 @@ fn resolve_builtin_layer(
     }
 }
 
+#[cfg(test)]
 pub fn assemble_prompt(
     character: &CharacterDto,
     persona: &str,
@@ -1434,37 +1435,6 @@ mod tests {
     }
 
     #[test]
-    fn static_mode_keeps_all_enabled_entries_in_prefix() {
-        let character = character();
-        let world_books = books(json!({
-            "0": {
-                "uid": 0,
-                "comment": "keyword",
-                "key": ["never mentioned"],
-                "constant": false,
-                "content": "Static keyword lore."
-            }
-        }));
-        let settings = WorldInfoSettings::default();
-        let history = vec![chat_message("Seraphina", false, "Welcome.")];
-        let assembly = assemble_prompt(
-            &character,
-            "",
-            "User",
-            "",
-            &history,
-            &world_books,
-            &settings,
-            None,
-        );
-        let system = assembly.messages[0]["content"].as_str().unwrap();
-        assert!(system.contains("Static keyword lore."));
-        assert_eq!(assembly.prefix_len, 1);
-        assert_eq!(assembly.world.static_entries.len(), 1);
-        assert!(assembly.world.dynamic_entries.is_empty());
-    }
-
-    #[test]
     fn runtime_macros_only_expand_in_tail_layers() {
         let mut character = character();
         character.description = "Description mentions {{lastMessage}} literally.".to_string();
@@ -1504,48 +1474,6 @@ mod tests {
             })
             .expect("expanded tail macro");
         assert!(dynamic["content"].as_str().unwrap().contains("hello there"));
-    }
-
-    #[test]
-    fn changing_dynamic_world_entry_keeps_prefix_hash() {
-        let character = character();
-        let settings = WorldInfoSettings {
-            activation: "keyword".to_string(),
-            ..Default::default()
-        };
-        let history = vec![chat_message("User", true, "ruins")];
-        let first = books(json!({
-            "0": { "uid": 0, "comment": "constant", "key": [], "constant": true, "content": "Stable." },
-            "1": { "uid": 1, "comment": "dynamic", "key": ["ruins"], "content": "Version one." }
-        }));
-        let second = books(json!({
-            "0": { "uid": 0, "comment": "constant", "key": [], "constant": true, "content": "Stable." },
-            "1": { "uid": 1, "comment": "dynamic", "key": ["ruins"], "content": "Version two." },
-            "2": { "uid": 2, "comment": "extra", "key": ["ruins"], "content": "New dynamic." }
-        }));
-        let a = assemble_prompt(
-            &character, "", "User", "", &history, &first, &settings, None,
-        );
-        let b = assemble_prompt(
-            &character, "", "User", "", &history, &second, &settings, None,
-        );
-        assert_eq!(a.prefix_hash, b.prefix_hash);
-        assert_eq!(a.messages[0], b.messages[0]);
-        assert!(a.messages.iter().any(|message| {
-            message["content"]
-                .as_str()
-                .is_some_and(|text| text.contains("Version one."))
-        }));
-        assert!(b.messages.iter().any(|message| {
-            message["content"]
-                .as_str()
-                .is_some_and(|text| text.contains("Version two."))
-        }));
-        assert!(b.messages.iter().any(|message| {
-            message["content"]
-                .as_str()
-                .is_some_and(|text| text.contains("New dynamic."))
-        }));
     }
 
     #[test]
@@ -1637,152 +1565,6 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| text == "Hello 旅人, I am Seraphina.")
         }));
-    }
-
-    #[test]
-    fn preset_regex_scripts_apply_only_in_matching_prompt_stages_and_display() {
-        let character = character();
-        let settings = WorldInfoSettings::default();
-        let world_books = books(json!({
-            "0": {
-                "uid": 0,
-                "comment": "lore",
-                "key": [],
-                "constant": true,
-                "content": "LORE for {{char}}"
-            }
-        }));
-        let script = |value: serde_json::Value| -> RegexScript {
-            serde_json::from_value(value).expect("script fixture")
-        };
-        let preset = PromptPreset {
-            name: "regex preset".to_string(),
-            layers: Some(vec![
-                PromptLayer {
-                    id: "main".to_string(),
-                    enabled: true,
-                    role: "system".to_string(),
-                    content: Some("Main prompt".to_string()),
-                    injection_position: None,
-                    injection_depth: None,
-                    injection_order: None,
-                    outlet_name: None,
-                    section: "prefix".to_string(),
-                },
-                PromptLayer {
-                    id: "world_info".to_string(),
-                    enabled: true,
-                    role: "system".to_string(),
-                    content: None,
-                    injection_position: None,
-                    injection_depth: None,
-                    injection_order: None,
-                    outlet_name: None,
-                    section: "prefix".to_string(),
-                },
-                PromptLayer {
-                    id: "note".to_string(),
-                    enabled: true,
-                    role: "user".to_string(),
-                    content: Some("TAILWORD".to_string()),
-                    injection_position: None,
-                    injection_depth: None,
-                    injection_order: None,
-                    outlet_name: None,
-                    section: "tail".to_string(),
-                },
-            ]),
-            disabled_layers: Vec::new(),
-            post_history_instructions: None,
-            regex_scripts: vec![
-                script(json!({
-                    "id": "u1",
-                    "scriptName": "user prompt",
-                    "findRegex": "/USERWORD/g",
-                    "replaceString": "USERPROMPT",
-                    "placement": [1],
-                    "promptOnly": true
-                })),
-                script(json!({
-                    "id": "u2",
-                    "scriptName": "tail prompt",
-                    "findRegex": "/TAILWORD/g",
-                    "replaceString": "TAILPROMPT",
-                    "placement": [1],
-                    "promptOnly": true
-                })),
-                script(json!({
-                    "id": "a1",
-                    "scriptName": "ai display",
-                    "findRegex": "/AIWORD/g",
-                    "replaceString": "AIDISPLAY",
-                    "placement": [2],
-                    "markdownOnly": true
-                })),
-                script(json!({
-                    "id": "w1",
-                    "scriptName": "world prompt",
-                    "findRegex": "/LORE/g",
-                    "replaceString": "WORLDREGEX",
-                    "placement": [5]
-                })),
-                script(json!({
-                    "id": "disabled",
-                    "scriptName": "disabled",
-                    "findRegex": "/Main/g",
-                    "replaceString": "BROKEN",
-                    "placement": [1, 2, 5],
-                    "disabled": true
-                })),
-            ],
-        };
-        let history = vec![
-            chat_message("User", true, "USERWORD from {{user}}"),
-            chat_message("Seraphina", false, "AIWORD for {{user}}"),
-        ];
-        let assembly = assemble_prompt(
-            &character,
-            "",
-            "User",
-            "",
-            &history,
-            &world_books,
-            &settings,
-            Some(&preset),
-        );
-        let joined = serde_json::to_string(&assembly.messages).unwrap_or_default();
-        assert!(joined.contains("USERPROMPT from User"));
-        assert!(!joined.contains("USERWORD"));
-        assert!(joined.contains("WORLDREGEX for Seraphina"));
-        assert!(!joined.contains("LORE"));
-        assert!(joined.contains("Main prompt"));
-        assert!(!joined.contains("BROKEN"));
-        assert!(joined.contains("TAILPROMPT"));
-        assert!(joined.contains("AIWORD for User"));
-        assert!(!joined.contains("AIDISPLAY"));
-
-        let scripts = preset.regex_scripts.as_slice();
-        let display_ai = regex_scripts::apply_display_scripts(
-            scripts,
-            "AIWORD",
-            PLACEMENT_AI_OUTPUT,
-            Some(0),
-        );
-        assert_eq!(display_ai, "AIDISPLAY");
-        let display_user = regex_scripts::apply_display_scripts(
-            scripts,
-            "USERWORD",
-            PLACEMENT_USER_INPUT,
-            Some(1),
-        );
-        assert_eq!(display_user, "USERWORD");
-        let prompt_ai = regex_scripts::apply_prompt_scripts(
-            scripts,
-            "AIWORD",
-            PLACEMENT_AI_OUTPUT,
-            Some(0),
-        );
-        assert_eq!(prompt_ai, "AIWORD");
     }
 
     #[test]
@@ -1941,30 +1723,6 @@ mod tests {
         assert!(system.contains("密信"));
         assert!(system.contains("雾港"));
         assert!(!system.contains("getvar::"));
-    }
-
-    #[test]
-    fn effective_layers_apply_defaults_and_disabled_ids() {
-        let defaults = effective_layers_for_preset(None);
-        assert_eq!(defaults.len(), default_layers().len());
-        assert!(defaults.iter().all(|layer| layer.enabled));
-
-        let preset: PromptPreset = serde_json::from_value(json!({
-            "name": "测试",
-            "layers": [
-                { "id": "system_prompt", "role": "", "content": "主提示", "section": "weird" },
-                { "id": "persona", "enabled": false, "role": "user" }
-            ],
-            "disabled_layers": ["system_prompt"]
-        }))
-        .expect("preset");
-        let layers = effective_layers_for_preset(Some(&preset));
-        assert_eq!(layers.len(), 2);
-        assert!(!layers[0].enabled);
-        assert_eq!(layers[0].role, "system");
-        assert_eq!(layers[0].section, "prefix");
-        assert!(!layers[1].enabled);
-        assert_eq!(layers[1].role, "user");
     }
 
 

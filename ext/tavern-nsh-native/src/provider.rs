@@ -680,6 +680,7 @@ fn build_gemini_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
     Value::Object(body)
 }
 
+#[cfg(test)]
 pub fn build_wire_request(
     config: &LlmConfig,
     api_key: &str,
@@ -930,9 +931,6 @@ fn line_payload(line: &str) -> Option<(String, Vec<TokenProbability>)> {
     }
 }
 
-fn delta_from_line(line: &str) -> Option<String> {
-    line_payload(line).map(|(text, _)| text).filter(|text| !text.is_empty())
-}
 
 pub struct StreamOutcome {
     pub text: String,

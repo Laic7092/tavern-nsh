@@ -1,6 +1,7 @@
 import { signal, setTheme, type Theme } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import type { UserPreferences } from "./types";
+import { messageOf } from "./errors";
 
 export const DEFAULT_PREFERENCES: UserPreferences = JSON.parse(
   Tavern.preferencesDefaults(),
@@ -11,10 +12,6 @@ export const preferencesError = signal("");
 export const preferencesNotice = signal("");
 export const preferencesSaving = signal(false);
 
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error).replace(/^Error:\s*/, "");
-}
 
 export async function loadPreferences(): Promise<UserPreferences> {
   try {
@@ -22,7 +19,7 @@ export async function loadPreferences(): Promise<UserPreferences> {
     preferences.set(next);
     return next;
   } catch (error) {
-    preferencesError.set(`读取偏好设置失败：${errorText(error)}`);
+    preferencesError.set(`读取偏好设置失败：${messageOf(error)}`);
     return preferences();
   }
 }
@@ -42,7 +39,7 @@ export async function updatePreferences(
     if (successMessage) preferencesNotice.set(successMessage);
     return next;
   } catch (error) {
-    preferencesError.set(`保存偏好设置失败：${errorText(error)}`);
+    preferencesError.set(`保存偏好设置失败：${messageOf(error)}`);
     return null;
   } finally {
     preferencesSaving.set(false);

@@ -39,20 +39,26 @@ export function ListDetailLayout<R>(props: {
 }) {
   const sidebarStack = createNavStack(["list"]);
   const sidebarVisible = computed(() => !(props.sidebarHidden?.() ?? false));
-  let previousCompact = isCompact();
+  let previousCompact: boolean | null = null;
   effect(() => {
     const compact = isCompact();
-    if (compact && !previousCompact && props.compactRoot) {
-      const routes = props.stack.routes();
-      if (!routes.some(props.isListRoute)) {
-        props.stack.setRoutes([props.compactRoot, ...routes]);
+    const routes = props.stack.routes();
+    if (compact && props.compactRoot) {
+      const hasList = routes.some(props.isListRoute);
+      const changedLayout = previousCompact === false;
+      if (!hasList || (changedLayout && routes[0] !== props.compactRoot)) {
+        const detailRoutes = routes.filter((route) => !props.isListRoute(route));
+        props.stack.setRoutes([props.compactRoot, ...detailRoutes]);
       }
-    } else if (!compact && previousCompact && props.desktopRoot) {
-      const routes = props.stack.routes();
+    } else if (!compact && props.desktopRoot) {
       const detailRoutes = routes.filter((route) => !props.isListRoute(route));
-      props.stack.setRoutes(
-        detailRoutes.length > 0 ? detailRoutes : [props.desktopRoot],
-      );
+      const next = detailRoutes.length > 0 ? detailRoutes : [props.desktopRoot];
+      if (
+        next.length !== routes.length ||
+        next.some((route, index) => route !== routes[index])
+      ) {
+        props.stack.setRoutes(next);
+      }
     }
     previousCompact = compact;
   });

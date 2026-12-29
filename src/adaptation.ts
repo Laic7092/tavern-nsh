@@ -47,7 +47,6 @@ export const usesPathFilePicker = () =>
 
 /** Software keyboard state shared by the app shell and chat. */
 export const keyboardHeight = computed(() => keyboardFrame().height);
-export const keyboardOpen = computed(() => keyboardHeight() > 0);
 
 /** Chat input key behavior follows the platform's keyboard model. */
 export const chatInputKeyProps = platform.desktop

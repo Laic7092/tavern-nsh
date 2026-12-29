@@ -788,20 +788,6 @@ pub enum ProviderSource {
     Compatible,
 }
 
-impl ProviderSource {
-    #[cfg(test)]
-    pub fn key(self) -> &'static str {
-        match self {
-            ProviderSource::Custom => "custom",
-            ProviderSource::OpenAi => "openai",
-            ProviderSource::Claude => "claude",
-            ProviderSource::Makersuite => "makersuite",
-            ProviderSource::DeepSeek => "deepseek",
-            ProviderSource::OpenRouter => "openrouter",
-            ProviderSource::Compatible => "compatible",
-        }
-    }
-}
 
 pub fn normalize_provider(raw: &str) -> Result<String, String> {
     let lowered = raw.trim().to_ascii_lowercase();
@@ -952,93 +938,6 @@ pub fn normalize_cache_ttl(raw: &str) -> Result<&'static str, String> {
     }
 }
 
-#[cfg(test)]
-pub fn build_generate_payload(
-    config: &LlmConfig,
-    messages: Vec<Value>,
-) -> Result<Map<String, Value>, String> {
-    let provider = normalize_provider(&config.provider)?;
-    let source = provider_source(&provider)?;
-    let mut payload = Map::new();
-    payload.insert("chat_completion_source".to_string(), json!(source.key()));
-    if source == ProviderSource::Custom {
-        let format = normalize_api_format(&config.api_format)?;
-        payload.insert("custom_api_format".to_string(), json!(format));
-        payload.insert("custom_url".to_string(), json!(config.base_url.trim()));
-        let ttl = normalize_cache_ttl(&config.prompt_cache_ttl)?;
-        if format == "claude_messages" && ttl != "off" {
-            payload.insert("custom_claude_prompt_caching".to_string(), json!(true));
-        }
-    }
-    let use_sysprompt = source == ProviderSource::Claude
-        || source == ProviderSource::Makersuite
-        || (source == ProviderSource::Custom
-            && matches!(
-                normalize_api_format(&config.api_format)?,
-                "claude_messages" | "gemini_generate_content"
-            ));
-    if use_sysprompt {
-        payload.insert("use_sysprompt".to_string(), json!(true));
-    }
-    payload.insert("model".to_string(), json!(config.model.trim()));
-    payload.insert("messages".to_string(), Value::Array(messages));
-    payload.insert("stream".to_string(), json!(true));
-    if let Some(value) = config.temperature {
-        payload.insert("temperature".to_string(), json!(value));
-    }
-    if let Some(value) = config.max_tokens
-        && value > 0
-    {
-        payload.insert("max_tokens".to_string(), json!(value));
-    }
-    if let Some(value) = config.top_p {
-        payload.insert("top_p".to_string(), json!(value));
-    }
-    if let Some(value) = config.frequency_penalty {
-        payload.insert("frequency_penalty".to_string(), json!(value));
-    }
-    if let Some(value) = config.presence_penalty {
-        payload.insert("presence_penalty".to_string(), json!(value));
-    }
-    if let Some(value) = config.top_k
-        && value > 0
-    {
-        payload.insert("top_k".to_string(), json!(value));
-    }
-    if let Some(value) = config.min_p {
-        payload.insert("min_p".to_string(), json!(value));
-    }
-    if let Some(value) = config.top_a {
-        payload.insert("top_a".to_string(), json!(value));
-    }
-    if let Some(value) = config.typical_p {
-        payload.insert("typical_p".to_string(), json!(value));
-    }
-    if let Some(value) = config.repetition_penalty {
-        payload.insert("repetition_penalty".to_string(), json!(value));
-    }
-    if let Some(value) = config.seed {
-        payload.insert("seed".to_string(), json!(value));
-    }
-    if let Some(value) = config.cfg_scale {
-        payload.insert("cfg_scale".to_string(), json!(value));
-    }
-    if let Some(value) = config.logprobs {
-        payload.insert("logprobs".to_string(), json!(value));
-    }
-    if let Some(value) = config
-        .reasoning_effort
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        payload.insert("reasoning_effort".to_string(), json!(value));
-    }
-    if let Some(value) = config.include_reasoning {
-        payload.insert("include_reasoning".to_string(), json!(value));
-    }
-    Ok(payload)
-}
 
 pub fn parse_optional_u32(
     value: &Value,

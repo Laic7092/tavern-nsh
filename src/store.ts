@@ -1,50 +1,16 @@
 import { batch, Clipboard, computed, host, signal } from "nsh";
 import { createNavStack } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
-import { pickImport, type PickedLocalFile } from "./filePicker";
+import { pickImport } from "./filePicker";
 import { fileFilter, fileStem } from "./fileFormats";
 import { isCompact } from "./adaptation";
 import { invalidateAvatarCache } from "./avatarCache";
 import { createAttachmentFromBytes } from "./attachments";
 import { loadMediaSettings } from "./media";
 import { loadPreferences, preferences } from "./preferences";
-import type {
-  AdvancedConfigPatch,
-  CharacterFields,
-  CharacterItem,
-  ChatBindingsView,
-  ChatCheckpointItem,
-  ChatData,
-  ChatItem,
-  ConnectionProfile,
-  ContextStats,
-  DeletedMessageSnapshot,
-  GenerationChunk,
-  GenerationSnapshot,
-  GroupInfo,
-  ImportCharacterResult,
-  LlmConfigInfo,
-  MessageAttachment,
-  MessageVisibility,
-  ModelSettingsPatch,
-  Persona,
-  PersonaLibrary,
-  PromptDefaults,
-  PromptPreset,
-  PromptPresetLibrary,
-  PromptPresetRecord,
-  PromptPreviewDetail,
-  PromptPreviewMessage,
-  ProviderCatalog,
-  ProviderConfigPatch,
-  ProviderModelList,
-  ProviderProbeRequest,
-  WorldActivation,
-  WorldBookItem,
-  WorldEntryItem,
-  WorldEntryPatch,
-  WorldInfoSettings,
-} from "./types";
+import { messageOf } from "./errors";
+export { messageOf };
+import type { AdvancedConfigPatch, CharacterFields, CharacterItem, ChatBindingsView, ChatCheckpointItem, ChatData, ChatItem, ConnectionProfile, ContextStats, DeletedMessageSnapshot, GenerationChunk, GroupInfo, ImportCharacterResult, LlmConfigInfo, MessageAttachment, MessageVisibility, ModelSettingsPatch, Persona, PersonaLibrary, PromptDefaults, PromptPreset, PromptPresetLibrary, PromptPresetRecord, PromptPreviewDetail, PromptPreviewMessage, ProviderCatalog, ProviderConfigPatch, ProviderModelList, ProviderProbeRequest, WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "./types";
 
 export type PanelSection =
   | "ai-config"
@@ -70,11 +36,6 @@ export const chatStack = createNavStack<ChatRoute>(
   isCompact() ? ["list"] : ["chat"],
 );
 /** Whether a conversation or its context page is open above the compact chat list. */
-export const chatPaneOpen = computed(() => {
-  const routes = chatStack.routes();
-  const top = routes[routes.length - 1];
-  return top === "chat" || top === "context" || top === "checkpoints";
-});
 /** Show the conversation on compact hosts; desktop always shows it beside the list. */
 export function openChatPane() {
   if (!isCompact()) return;
@@ -282,20 +243,6 @@ export const chatTargets = computed<CharacterItem[]>(() => [
   ...characters(),
   ...groups().map(groupVirtualCharacter),
 ]);
-
-export function messageOf(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error).replace(/^Error:\s*/, "");
-}
-
-export function initials(name: string): string {
-  const trimmed = name.trim();
-  return trimmed ? trimmed.slice(0, 1).toUpperCase() : "?";
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 async function reloadChat(character: CharacterItem, file: string) {
   const chat = JSON.parse(await Tavern.readChat(characterId(character), file)) as ChatData;
@@ -1018,16 +965,6 @@ async function refreshCharactersInternal(selectAvatar?: string) {
   return list;
 }
 
-export async function refreshCharacters(selectAvatar?: string) {
-  try {
-    charactersError.set("");
-    return await refreshCharactersInternal(selectAvatar);
-  } catch (error) {
-    charactersError.set(`读取角色列表失败：${messageOf(error)}`);
-    return [];
-  }
-}
-
 export async function importPromptPreset(
   text: string,
   fallbackName: string,
@@ -1748,14 +1685,6 @@ export async function cancelGeneration() {
   } catch (error) {
     chatError.set(`停止失败：${messageOf(error)}`);
   }
-}
-
-export async function loadPromptPreview(): Promise<PromptPreviewMessage[] | null> {
-  const character = selected();
-  const chat = currentChat();
-  if (!character || !chat) return null;
-  const raw = await Tavern.previewPrompt(characterId(character), chat.file_name);
-  return JSON.parse(raw) as PromptPreviewMessage[];
 }
 
 export async function addChatSystemMessage(

@@ -1,17 +1,6 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import {
-  bookCharacter,
-  bookDraft,
-  bookError,
-  bookLoading,
-  bookNotice,
-  bookWorld,
-  closeCharacterBook,
-  nextBookEntryId,
-  type CharacterBookDraft,
-  type CharacterBookEntry,
-} from "../characterBook";
+import { bookDraft, bookError, bookLoading, bookNotice, bookWorld, nextBookEntryId, type CharacterBookDraft, type CharacterBookEntry } from "../characterBook";
 import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { toastSignal } from "../toast";
 

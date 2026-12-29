@@ -1,13 +1,5 @@
-import { effect, Text, View } from "nsh";
-import {
-  backupBusy,
-  backupError,
-  backupImported,
-  backupNotice,
-  backupSummary,
-  exportBackup,
-  importBackup,
-} from "../backup";
+import { Text, View } from "nsh";
+import { backupBusy, backupError, backupImported, backupNotice, backupSummary, exportBackup, importBackup } from "../backup";
 import { dataRoot } from "../store";
 import { ActionButton, PageScaffold } from "../components/ui";
 import { SettingsFrame } from "./settingsFrame";

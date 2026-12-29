@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import type { RegexScript, RegexTarget } from "./types";
+import type { RegexScript } from "./types";
+import { messageOf } from "./errors";
 
 export type { RegexScript, RegexTarget } from "./types";
 
@@ -9,10 +10,6 @@ export const regexScriptsLoading = signal(false);
 export const regexError = signal("");
 export const regexNotice = signal("");
 
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error).replace(/^Error:\s*/, "");
-}
 
 function applyList(raw: string) {
   const list = JSON.parse(raw) as RegexScript[];
@@ -33,7 +30,7 @@ export async function loadRegexScripts() {
     const raw = await Tavern.listRegexScripts();
     applyList(raw);
   } catch (error) {
-    regexError.set(`读取正则脚本失败：${errorText(error)}`);
+    regexError.set(`读取正则脚本失败：${messageOf(error)}`);
   } finally {
     regexScriptsLoading.set(false);
   }
@@ -48,7 +45,7 @@ export async function saveRegexScript(script: RegexScript): Promise<boolean> {
     regexNotice.set(`已保存正则脚本：${script.name}`);
     return true;
   } catch (error) {
-    regexError.set(`保存正则脚本失败：${errorText(error)}`);
+    regexError.set(`保存正则脚本失败：${messageOf(error)}`);
     return false;
   }
 }
@@ -62,7 +59,7 @@ export async function deleteRegexScript(id: string): Promise<boolean> {
     regexNotice.set("正则脚本已删除");
     return true;
   } catch (error) {
-    regexError.set(`删除正则脚本失败：${errorText(error)}`);
+    regexError.set(`删除正则脚本失败：${messageOf(error)}`);
     return false;
   }
 }

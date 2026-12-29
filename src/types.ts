@@ -508,13 +508,6 @@ export interface AdvancedConfigPatch {
   global_variables?: Record<string, string>;
 }
 
-export interface GenerationSnapshot {
-  text: string;
-  status: string;
-  error: string | null;
-  chat: string | null;
-}
-
 export interface GenerationChunk {
   delta: string;
   offset: number;

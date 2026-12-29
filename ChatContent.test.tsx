@@ -32,20 +32,6 @@ async function importChat(app: Awaited<ReturnType<typeof openTestApp>>, name: st
   await pickDeviceFile(app);
 }
 
-async function configureLocalModel(app: Awaited<ReturnType<typeof openTestApp>>) {
-  await app.press("id:open-panel");
-  await app.waitFor("id:panel-sidebar", { timeout: 15000 });
-  await app.press("id:panel-entry-api-connections");
-  await app.waitFor("id:settings-model-panel", { timeout: 15000 });
-  await app.clear("id:settings-base-url");
-  await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
-  await app.clear("id:settings-model");
-  await app.type("id:settings-model", "demo-model");
-  await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
-  await app.press("id:overlay-close");
-  await app.waitFor("id:message-input", { timeout: 15000 });
-}
 
 test("chat branch tree shows nesting, breadcrumb, search path and delete modes", async () => {
   const app = await openTestApp({ width: 1200, height: 800 });

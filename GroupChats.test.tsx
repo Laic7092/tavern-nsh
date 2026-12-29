@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { test } from "nsh/test";
 import { openTestApp, pickDeviceFile } from "./testUtils";
 
 const COMPANION_CARD = JSON.stringify({

@@ -1,173 +1,37 @@
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { TextView } from "nsh/base";
+import { roleLabel, chatDisplayName, promptPreviewText } from "./chatText";
 import {
-  roleLabel,
-  chatDisplayName,
-  promptPreviewText,
-} from "./chatText";
-import {
-  AudioPlayer,
-  Clipboard,
-  colorScheme,
-  computed,
-  effect,
-  Image,
-  keymap,
-  List,
-  safeArea,
-  Scroll,
-  signal,
-  Text,
-  token,
-  View,
-  type ScrollEvent,
-  type ScrollRef,
-} from "nsh";
-import {
-  AlertDialog,
-  Button,
-  ContextMenu,
-  Input,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  NavPage,
-  TextView,
-} from "nsh/base";
-import {
-  addMessageAttachment,
-  allChats,
-  branchChat,
-  cancelGeneration,
-  clearMessageTranslation,
-  characters,
-  charactersError,
   chatBindings,
   chatError,
-  chatSearchResults,
-  chats,
-  chatStack,
-  chatTargets,
   clearChatSummary,
   config,
   contextStats,
-  continueReply,
-  createNewChat,
   currentChat,
-  deleteChat,
-  deleteChatCheckpoint,
-  deleteMessage,
-  deleteSwipe,
-  deletedMessage,
-  dismissDeletedMessage,
-  draft,
-  duplicateChat,
-  editMessage,
-  exportChat,
   exportChatLore,
-  exportChatTxt,
-  generationAction,
-  groupError,
   groupForCharacter,
-  characterId,
   isGroupCharacter,
-  generationTargetIndex,
-  impersonateReply,
-  importCharacter,
-  importChat,
   importChatLore,
-  importing,
-  loadAllChatLists,
   loadChatBindings,
   loadPromptPresets,
-  loadChatCheckpoints,
   loadPromptPreviewDetail,
   loadWorldBooks,
   messageOf,
   notice,
-  openPanel,
   openPanelSection,
-  openSearch,
-  nudgeReply,
-  openChat,
-  openChatPane,
   openCharacterDetail,
-  page,
   promptPresets,
-  refreshContextStats,
-  regenerateReply,
-  renameChat,
-  restoreChatCheckpoint,
-  pendingAttachments,
-  pickAttachment,
-  removeMessageAttachment,
-  removePendingAttachment,
-  restoreDeletedMessage,
-  saveChatCheckpoint,
   saveChatSummary,
-  searchChatsByContent,
-  selectCharacter,
   selected,
-  sendGroupTurn,
-  sendMessage,
   setGroupSpeaker,
-  setMessageVisibility,
   sending,
-  startNewChatFor,
-  streamingText,
   summarizeChatWithModel,
-  switchSwipe,
-  toggleActiveWorldBook,
   updateChatBindings,
-  translateMessage,
-  translatingMessageIndex,
   worldBooks,
 } from "../store";
-import { loadQuickReplySets, quickReplySets } from "../quickReplies";
-import type {
-  CharacterItem,
-  ChatCheckpointItem,
-  ChatItem,
-  ChatMessage,
-  MessageAttachment,
-  PromptPreviewDetail,
-} from "../types";
-import {
-  executeQuickReply,
-  executeSlashScript,
-  isSlashCommand,
-} from "../slashCommands";
-import type { CharacterChatEntry } from "../store";
-import { CharacterAvatar } from "../components/CharacterAvatar";
-import { HeaderToolbar, type HeaderAction } from "../headerActions";
-import { ListDetailLayout } from "../components/ListDetail";
-import { ActionButton, AppSelect, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu } from "../components/ui";
-import { PageFrame } from "../components/PageFrame";
-import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesSystemHeader } from "../adaptation";
+import type { PromptPreviewDetail } from "../types";
+import { ActionButton, AppSelect, Field } from "../components/ui";
 import { toastSignal } from "../toast";
-import { renderMacros } from "../macros";
-import { Tavern } from "tavern-nsh-native";
-import {
-  chatWidthStyle,
-  messageAvatarSize,
-  preferences,
-} from "../preferences";
-import { t } from "../i18n";
-import { AppIcon } from "../icons";
-import {
-  characterSprites,
-  ensureCharacterSprites,
-  spriteForMessage,
-} from "../sprites";
-import {
-  formatAttachmentSize,
-  isImageAttachment,
-} from "../attachments";
-import {
-  generateImage,
-  synthesizeSpeech,
-  transcribeAudio,
-} from "../media";
-import { pickImport } from "../filePicker";
-import { fileFilter, fileStem } from "../fileFormats";
 import { speakerModeLabel } from "../groupPresentation";
 
 export function ConversationContext(props: {
@@ -277,20 +141,6 @@ export function ConversationContext(props: {
       (left, right) =>
         Number(active.includes(right.file_id)) -
         Number(active.includes(left.file_id)),
-    );
-  });
-  const activeBookCount = computed(
-    () =>
-      worldBooks().filter((book) =>
-        config().active_world_books.includes(book.file_id),
-      ).length,
-  );
-  const activatedEntryCount = computed(() => {
-    const detail = promptDetail();
-    if (!detail) return 0;
-    return (
-      detail.world_info.static_entries.length +
-      detail.world_info.dynamic_entries.length
     );
   });
   async function openPromptPreview() {

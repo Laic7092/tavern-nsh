@@ -5,11 +5,8 @@ import { loadPromptPresets, loadWorldBooks } from "./store";
 import { loadPreferences } from "./preferences";
 import { loadQuickReplySets } from "./quickReplies";
 import { loadRegexScripts } from "./regexScripts";
+import { messageOf } from "./errors";
 
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error).replace(/^Error:\s*/, "");
-}
 
 export const extensionPackages = signal<ExtensionPackage[]>([]);
 export const extensionsLoading = signal(false);
@@ -39,7 +36,7 @@ export async function loadExtensionPackages(): Promise<ExtensionPackage[]> {
     extensionsLoading.set(true);
     return parsePackages(await Tavern.listExtensionPackages());
   } catch (error) {
-    extensionsError.set(`读取扩展包失败：${errorText(error)}`);
+    extensionsError.set(`读取扩展包失败：${messageOf(error)}`);
     return extensionPackages();
   } finally {
     extensionsLoading.set(false);
@@ -66,7 +63,7 @@ export async function importExtensionManifest(text: string): Promise<boolean> {
     );
     return true;
   } catch (error) {
-    extensionsError.set(`导入扩展包失败：${errorText(error)}`);
+    extensionsError.set(`导入扩展包失败：${messageOf(error)}`);
     return false;
   } finally {
     extensionsBusy.set(false);
@@ -87,7 +84,7 @@ export async function setExtensionEnabled(
     extensionsNotice.set(enabled ? "扩展包已启用" : "扩展包已停用");
     return true;
   } catch (error) {
-    extensionsError.set(`切换扩展包失败：${errorText(error)}`);
+    extensionsError.set(`切换扩展包失败：${messageOf(error)}`);
     return false;
   } finally {
     extensionsBusy.set(false);
@@ -105,7 +102,7 @@ export async function removeExtensionPackage(id: string): Promise<boolean> {
     extensionsNotice.set("扩展包已移除");
     return true;
   } catch (error) {
-    extensionsError.set(`移除扩展包失败：${errorText(error)}`);
+    extensionsError.set(`移除扩展包失败：${messageOf(error)}`);
     return false;
   } finally {
     extensionsBusy.set(false);

@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { test } from "nsh/test";
 import { openTestApp } from "./testUtils";
 
 test("slash pipes feed command output through {{pipe}}", async () => {

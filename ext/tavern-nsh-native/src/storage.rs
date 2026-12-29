@@ -1186,31 +1186,6 @@ impl AppState {
         Ok(card_to_dto(&card, avatar, false))
     }
 
-    pub async fn rename_character(
-        &self,
-        old_name: &str,
-        new_name: &str,
-    ) -> Result<CharacterDto, String> {
-        let (old_path, mut card) = self.read_character_with_path(old_name).await?;
-        let new_display = validate_name(new_name, "角色名称")?;
-        set_card_name(&mut card, &new_display);
-        let base_png = tokio::fs::read(&old_path)
-            .await
-            .map_err(|error| error.to_string())?;
-        let new_path = self.unique_character_path(&new_display).await;
-        let final_png = embed_card_in_png(&base_png, &card)?;
-        atomic_write(&new_path, &final_png).await?;
-        if new_path != old_path {
-            let _ = tokio::fs::remove_file(&old_path).await;
-        }
-        let avatar = new_path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_string();
-        Ok(card_to_dto(&card, avatar, false))
-    }
-
     pub async fn duplicate_character(&self, name: &str) -> Result<CharacterDto, String> {
         let (path, mut card) = self.read_character_with_path(name).await?;
         let original_name = card_string(&card, "name");

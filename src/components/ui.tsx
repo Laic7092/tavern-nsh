@@ -1,29 +1,10 @@
 import { colorScheme, computed, List, safeArea, safeAreaInsets, Scroll, signal, Text, token, View } from "nsh";
 import type { JSX, Signal } from "nsh";
-import { dismissToast, toasts } from "../toast";
+import { toasts } from "../toast";
 import { AppIcon, type IconName } from "../icons";
-import {
-  AlertDialog,
-  Button,
-  Collapsible,
-  Dialog,
-  Input,
-  Menu,
-  MenuButton,
-  MenuItem,
-  Radio,
-  RadioGroup,
-  Select,
-  Switch,
-} from "nsh/base";
+import { AlertDialog, Button, Collapsible, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
-import {
-  isCompact,
-  pageSpacing,
-  usesNativeMenu,
-  usesNativeSheet,
-} from "../adaptation";
-
+import { isCompact, pageSpacing, usesNativeMenu, usesNativeSheet } from "../adaptation";
 
 /** Native system confirmation for destructive actions. */
 export async function confirmDelete(options: {
@@ -581,7 +562,6 @@ export function CollapsibleCard(props: {
   );
 }
 
-
 export function PageScaffold(props: {
   testID?: string;
   maxWidth?: number;
@@ -689,7 +669,6 @@ const BUTTON_TONES: Record<
   outline: { box: "border border-border bg-card", text: "text-foreground", icon: "foreground" },
   ghost: { box: "bg-transparent", text: "text-muted-foreground", icon: "muted-foreground" },
 };
-
 
 export const MENU_ITEM_CLASS =
   "rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80";

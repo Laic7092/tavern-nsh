@@ -1,22 +1,8 @@
-import { Clipboard, computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, effect, List, signal, Text, token, View } from "nsh";
 import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { panelBack } from "../store";
-import {
-  deleteQuickReplySet,
-  loadQuickReplySets,
-  nextQuickReplyItemId,
-  quickRepliesError,
-  quickRepliesLoading,
-  quickRepliesNotice,
-  quickRepliesSaving,
-  quickReplySets,
-  saveQuickReplySet,
-  selectedQuickReplySet,
-  useQuickReply,
-  type QuickReplyItem,
-  type QuickReplySet,
-} from "../quickReplies";
+import { deleteQuickReplySet, loadQuickReplySets, nextQuickReplyItemId, quickRepliesError, quickRepliesLoading, quickRepliesNotice, quickRepliesSaving, quickReplySets, saveQuickReplySet, selectedQuickReplySet, useQuickReply, type QuickReplyItem, type QuickReplySet } from "../quickReplies";
 import { confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
@@ -422,7 +408,7 @@ export function QuickRepliesPage() {
             {content}
           </PageFrame>
         )}
-        compactPage={(route, content, isList) => (
+        compactPage={(_route, content, isList) => (
           <PageFrame
             testID={
               isList

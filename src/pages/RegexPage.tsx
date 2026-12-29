@@ -1,21 +1,9 @@
-import { computed, List, Scroll, signal, Text, token, View } from "nsh";
+import { List, signal, Text, View } from "nsh";
 import { createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { panelBack } from "../store";
-import {
-  deleteRegexScript,
-  loadRegexScripts,
-  nextRegexScriptId,
-  previewRegexScript,
-  regexError,
-  regexNotice,
-  regexScripts,
-  regexScriptsLoading,
-  saveRegexScript,
-  type RegexScript,
-  type RegexTarget,
-} from "../regexScripts";
-import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { deleteRegexScript, loadRegexScripts, nextRegexScriptId, previewRegexScript, regexError, regexNotice, regexScripts, regexScriptsLoading, saveRegexScript, type RegexScript, type RegexTarget } from "../regexScripts";
+import { ActionButton, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -395,7 +383,7 @@ export function RegexPage() {
             {content}
           </PageFrame>
         )}
-        compactPage={(route, content, isList) => (
+        compactPage={(_route, content, isList) => (
           <PageFrame
             testID={isList ? "regex-list-page" : "regex-editor-page"}
             title={

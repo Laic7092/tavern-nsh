@@ -1,172 +1,31 @@
-import {
-  AudioPlayer,
-  Clipboard,
-  colorScheme,
-  computed,
-  effect,
-  Image,
-  keymap,
-  List,
-  safeArea,
-  Scroll,
-  signal,
-  Text,
-  token,
-  View,
-  type ScrollEvent,
-  type ScrollRef,
-} from "nsh";
-import {
-  AlertDialog,
-  Button,
-  ContextMenu,
-  Input,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  NavPage,
-  TextView,
-} from "nsh/base";
-import {
-  addMessageAttachment,
-  allChats,
-  branchChat,
-  cancelGeneration,
-  clearMessageTranslation,
-  characters,
-  charactersError,
-  chatBindings,
-  chatError,
-  chatSearchResults,
-  chats,
-  chatStack,
-  chatTargets,
-  clearChatSummary,
-  config,
-  contextStats,
-  continueReply,
-  createNewChat,
-  currentChat,
-  deleteChat,
-  deleteChatCheckpoint,
-  deleteMessage,
-  deleteSwipe,
-  deletedMessage,
-  dismissDeletedMessage,
-  draft,
-  duplicateChat,
-  editMessage,
-  exportChat,
-  exportChatLore,
-  exportChatTxt,
-  generationAction,
-  groupError,
-  groupForCharacter,
-  characterId,
-  isGroupCharacter,
-  generationTargetIndex,
-  impersonateReply,
-  importCharacter,
-  importChat,
-  importChatLore,
-  importing,
-  loadAllChatLists,
-  loadChatBindings,
-  loadPromptPresets,
-  loadChatCheckpoints,
-  loadPromptPreviewDetail,
-  loadWorldBooks,
-  messageOf,
-  notice,
-  openPanel,
-  openPanelSection,
-  openSearch,
-  nudgeReply,
-  openChat,
-  openChatPane,
-  openCharacterDetail,
-  page,
-  promptPresets,
-  refreshContextStats,
-  regenerateReply,
-  renameChat,
-  restoreChatCheckpoint,
-  pendingAttachments,
-  pickAttachment,
-  removeMessageAttachment,
-  removePendingAttachment,
-  restoreDeletedMessage,
-  saveChatCheckpoint,
-  saveChatSummary,
-  searchChatsByContent,
-  selectCharacter,
-  selected,
-  sendGroupTurn,
-  sendMessage,
-  setGroupSpeaker,
-  setMessageVisibility,
-  sending,
-  startNewChatFor,
-  streamingText,
-  summarizeChatWithModel,
-  switchSwipe,
-  toggleActiveWorldBook,
-  updateChatBindings,
-  translateMessage,
-  translatingMessageIndex,
-  worldBooks,
-} from "../store";
+import { AudioPlayer, Clipboard, colorScheme, computed, effect, Image, List, safeArea, Scroll, signal, Text, token, View, type ScrollEvent, type ScrollRef } from "nsh";
+import { AlertDialog, Button, ContextMenu, Input, MenuItem, MenuSeparator, NavPage, TextView } from "nsh/base";
+import { addMessageAttachment, allChats, branchChat, cancelGeneration, clearMessageTranslation, characters, charactersError, chatError, chatSearchResults, chats, chatStack, chatTargets, config, continueReply, currentChat, deleteChat, deleteChatCheckpoint, deleteMessage, deleteSwipe, deletedMessage, dismissDeletedMessage, draft, duplicateChat, editMessage, exportChat, exportChatTxt, generationAction, groupError, groupForCharacter, characterId, isGroupCharacter, generationTargetIndex, impersonateReply, importCharacter, importChat, importing, loadAllChatLists, loadChatBindings, loadChatCheckpoints, loadWorldBooks, messageOf, notice, openPanel, openPanelSection, openSearch, nudgeReply, openChat, openChatPane, openCharacterDetail, page, refreshContextStats, regenerateReply, renameChat, restoreChatCheckpoint, pendingAttachments, pickAttachment, removeMessageAttachment, removePendingAttachment, restoreDeletedMessage, saveChatCheckpoint, searchChatsByContent, selectCharacter, selected, sendGroupTurn, sendMessage, setMessageVisibility, sending, startNewChatFor, streamingText, switchSwipe, translateMessage, translatingMessageIndex } from "../store";
 import { loadQuickReplySets, quickReplySets } from "../quickReplies";
-import type {
-  CharacterItem,
-  ChatCheckpointItem,
-  ChatItem,
-  ChatMessage,
-  MessageAttachment,
-  PromptPreviewDetail,
-} from "../types";
-import {
-  executeQuickReply,
-  executeSlashScript,
-  isSlashCommand,
-} from "../slashCommands";
-import type { CharacterChatEntry, PanelSection } from "../store";
+import type { CharacterItem, ChatCheckpointItem, ChatItem, ChatMessage } from "../types";
+import { executeQuickReply, executeSlashScript, isSlashCommand } from "../slashCommands";
+import type { PanelSection } from "../store";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { PANEL_ENTRIES } from "../panelEntries";
 import { HeaderToolbar, type HeaderAction } from "../headerActions";
 import { ListDetailLayout } from "../components/ListDetail";
-import { ActionButton, AppSelect, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu } from "../components/ui";
+import { ActionButton, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu } from "../components/ui";
 import { PageFrame } from "../components/PageFrame";
 import { chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesSystemHeader } from "../adaptation";
 import { toastSignal } from "../toast";
 import { renderMacros } from "../macros";
 import { Tavern } from "tavern-nsh-native";
-import {
-  chatWidthStyle,
-  messageAvatarSize,
-  preferences,
-} from "../preferences";
+import { chatWidthStyle, messageAvatarSize, preferences } from "../preferences";
 import { t } from "../i18n";
 import { AppIcon } from "../icons";
-import {
-  characterSprites,
-  ensureCharacterSprites,
-  spriteForMessage,
-} from "../sprites";
-import {
-  formatAttachmentSize,
-  isImageAttachment,
-} from "../attachments";
-import {
-  generateImage,
-  synthesizeSpeech,
-  transcribeAudio,
-} from "../media";
+import { characterSprites, ensureCharacterSprites, spriteForMessage } from "../sprites";
+import { formatAttachmentSize, isImageAttachment } from "../attachments";
+import { generateImage, synthesizeSpeech, transcribeAudio } from "../media";
 import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
-import { speakerModeLabel } from "../groupPresentation";
+
 import { ConversationContext } from "./ConversationContext";
-import { chatDisplayName, roleLabel } from "./chatText";
+import { chatDisplayName } from "./chatText";
 
 interface ChatRow {
   character: CharacterItem;
@@ -201,7 +60,6 @@ type SidebarListRow =
     }
   | { kind: "empty"; key: string; character: CharacterItem };
 
-
 function swipeList(message: ChatMessage): string[] {
   const swipes = message.extra?.swipes;
   if (swipes && swipes.length > 0) return swipes;
@@ -214,16 +72,6 @@ function swipePosition(message: ChatMessage): number {
   if (raw < 0 || raw >= total) return 0;
   return raw;
 }
-
-
-function chatKey(chat: { chat_id?: string | null; file_name: string }): string {
-  return chat.chat_id ?? chat.file_name;
-}
-
-function chatStem(fileName: string): string {
-  return fileStem(fileName);
-}
-
 
 interface ChatLookup {
   byFile: Map<string, ChatItem>;
@@ -283,7 +131,6 @@ function buildChatTree(list: ChatItem[]) {
   }
   return { byFile, byId, children, roots };
 }
-
 
 export function ChatPage() {
   const chatQuery = signal("");
@@ -660,7 +507,6 @@ export function ChatPage() {
     return latest;
   });
 
-
   const nonVisibleMessageCount = computed(
     () =>
       (currentChat()?.messages ?? []).filter(
@@ -740,17 +586,6 @@ export function ChatPage() {
     displayTextCacheCount += 1;
     return result;
   }
-
-  const actionMessage = computed(() => {
-    const index = messageMenu();
-    const chat = currentChat();
-    if (!chat || index < 0 || index >= chat.messages.length) return null;
-    return {
-      index,
-      message: chat.messages[index],
-      isLast: index === chat.messages.length - 1,
-    };
-  });
 
   effect(() => {
     const list = chatTargets();
@@ -2049,11 +1884,6 @@ export function ChatPage() {
     }
   }
 
-  const contextPanelOpen = computed(() => {
-    if (!isCompact()) return contextOpen();
-    const routes = chatStack.routes();
-    return routes[routes.length - 1] === "context";
-  });
   const canRegenerate = computed(() => {
     const chat = currentChat();
     const messages = chat?.messages ?? [];
@@ -3484,6 +3314,9 @@ export function ChatPage() {
 
   return (
     <View class="flex-1 flex-col bg-background">
+      {!isCompact() && checkpointsOpen() ? (
+        <View class="flex-1 flex-col bg-background">{checkpointsView}</View>
+      ) : (
       <ListDetailLayout
         testID="chat"
         sidebarTitle={t("shell.chat")}
@@ -3580,6 +3413,7 @@ export function ChatPage() {
           </>
         )}
       />
+      )}
     </View>
   );
 }

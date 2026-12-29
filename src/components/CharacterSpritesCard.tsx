@@ -1,20 +1,11 @@
 import { effect, Image, signal, Text, View } from "nsh";
 import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
-import {
-  characterSprites,
-  ensureCharacterSprites,
-  importCharacterSprite,
-  removeCharacterSprite,
-  spriteCharacterId,
-  spritesBusy,
-  spritesError,
-  spritesNotice,
-} from "../sprites";
+import { characterSprites, ensureCharacterSprites, importCharacterSprite, removeCharacterSprite, spriteCharacterId, spritesBusy, spritesError, spritesNotice } from "../sprites";
 import { t } from "../i18n";
 import type { CharacterItem } from "../types";
 import { ActionButton, Field, SectionCard, FormRow } from "./ui";
-import { isCompact } from "../adaptation";
+
 import { toastSignal } from "../toast";
 import { formatAttachmentSize } from "../attachments";
 

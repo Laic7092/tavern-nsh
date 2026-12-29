@@ -1,38 +1,10 @@
 import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input, MenuItem } from "nsh/base";
+import { createNavStack, Input } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
-import {
-  addWorldEntry,
-  config,
-  currentChat,
-  deleteWorldBook,
-  deleteWorldEntry,
-  exportWorldBook,
-  importWorldBook,
-  loadWorldBooks,
-  messageOf,
-  openWorldBook,
-  runWorldScan,
-  saveWorldEntry,
-  saveWorldInfoSettings,
-  selectedBookName,
-  panelBack,
-  toggleActiveWorldBook,
-  worldBooks,
-  worldEntries,
-  worldError,
-  worldLoading,
-  worldNotice,
-} from "../store";
-import type {
-  WorldActivation,
-  WorldBookItem,
-  WorldEntryItem,
-  WorldEntryPatch,
-  WorldInfoSettings,
-} from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MENU_ITEM_CLASS, MoreMenu, SwitchControl, FormRow } from "../components/ui";
+import { addWorldEntry, config, currentChat, deleteWorldBook, deleteWorldEntry, exportWorldBook, importWorldBook, loadWorldBooks, messageOf, openWorldBook, runWorldScan, saveWorldEntry, saveWorldInfoSettings, selectedBookName, panelBack, toggleActiveWorldBook, worldBooks, worldEntries, worldError, worldLoading, worldNotice } from "../store";
+import type { WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "../types";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu, SwitchControl, FormRow } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -818,7 +790,6 @@ export function WorldInfoPage() {
     return config().active_world_books.includes(fileId);
   }
 
-
   function worldListActions(): HeaderAction[] {
     return [
       {
@@ -920,8 +891,14 @@ export function WorldInfoPage() {
     </>
   );
 
-  const detailView = editingId() !== "" ? (
-    <View testID="world-entry-dialog" class="flex-1 bg-background">
+  const detailView = (
+    <>
+    <If when={editingId() !== ""}>
+      {() => (
+    <View
+      testID="world-entry-dialog"
+      class="flex-1 flex-col bg-background"
+    >
       <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
         <View class="p-4">
           <EntryEditor
@@ -935,8 +912,12 @@ export function WorldInfoPage() {
         </View>
       </Scroll>
     </View>
-  ) : (
-    <View class="flex-1 bg-background">
+      )}
+    </If>
+    <View
+      class="flex-1 flex-col bg-background"
+      style={{ display: editingId() === "" ? "flex" : "none" }}
+    >
             {selectedBook() ? (
               <View class="flex-1 flex-col">
                 <View class="gap-3 border-b border-border bg-card px-4 py-3">
@@ -1336,6 +1317,7 @@ export function WorldInfoPage() {
               />
             )}
     </View>
+    </>
   );
   const routeTitle = (route: Route) =>
     route.kind === "list"

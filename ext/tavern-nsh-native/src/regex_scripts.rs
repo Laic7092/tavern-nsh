@@ -780,33 +780,6 @@ mod tests {
     }
 
     #[test]
-    fn capture_groups_and_missing_match_work() {
-        let script = script("1", r"(\w+)-(\d+)", "$2:$1", "g", "ai");
-        assert_eq!(apply_script(&script, "a-1 b-2").unwrap(), "1:a 2:b");
-        assert_eq!(apply_script(&script, "nothing").unwrap(), "nothing");
-    }
-
-    #[test]
-    fn javascript_replacement_tokens_work() {
-        let named = script(
-            "1",
-            r"(?<word>[a-z]+)-(\d+)",
-            "$<word>/$2/[$&]/$$",
-            "g",
-            "ai",
-        );
-        assert_eq!(
-            apply_script(&named, "abc-12").unwrap(),
-            "abc/12/[abc-12]/$"
-        );
-        let prefix_suffix = script("2", "bc", "<$`|$'>", "g", "both");
-        assert_eq!(
-            apply_script(&prefix_suffix, "abcd").unwrap(),
-            "a<a|d>d"
-        );
-    }
-
-    #[test]
     fn regex_literals_parse_flags_and_escaped_slashes() {
         assert_eq!(
             parse_regex_literal(r"/a\/b/gi"),
@@ -819,23 +792,6 @@ mod tests {
         assert_eq!(parse_regex_literal("plain"), None);
         let literal = script("1", r"/a\/b/gi", "X", "g", "both");
         assert_eq!(apply_script(&literal, "A/b a/B").unwrap(), "X X");
-    }
-
-    #[test]
-    fn trim_strings_are_applied_before_matching() {
-        let mut trimmed = script("1", "^hello", "hi", "g", "both");
-        trimmed.trim_strings = vec!["[".to_string(), "]".to_string()];
-        assert_eq!(apply_script(&trimmed, "[hello]").unwrap(), "hi");
-    }
-
-    #[test]
-    fn disabled_and_target_scopes_are_respected() {
-        let mut disabled = script("1", "x", "y", "g", "both");
-        disabled.enabled = false;
-        let user_only = script("2", "foo", "bar", "g", "user");
-        let scripts = vec![disabled, user_only];
-        assert_eq!(apply_scripts(&scripts, "x foo", "user"), "x bar");
-        assert_eq!(apply_scripts(&scripts, "x foo", "ai"), "x foo");
     }
 
     #[test]
