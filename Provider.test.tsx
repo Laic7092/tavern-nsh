@@ -16,7 +16,7 @@ test("provider templates and provider parameters save through settings", async (
   await app.type("id:settings-model", "claude-sonnet-4-5");
   await app.type("id:settings-key", "sk-ant-demo");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:panel-entry-ai-config");
   await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
@@ -25,7 +25,7 @@ test("provider templates and provider parameters save through settings", async (
   await app.press("id:settings-include-reasoning-off");
   await app.press("id:settings-cache-1h");
   await app.press("id:save-generation-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:panel-entry-api-connections");
   await app.waitFor("id:settings-model-panel", { timeout: 15000 });
   await app.press("id:settings-provider-select");
@@ -37,14 +37,14 @@ test("provider templates and provider parameters save through settings", async (
   await app.type("id:settings-model", "demo-model");
   await app.press("id:settings-format-openai_compat");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:panel-entry-ai-config");
   await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
   await app.press("id:settings-reasoning-auto");
   await app.press("id:settings-include-reasoning-default");
   await app.press("id:settings-cache-5m");
   await app.press("id:save-generation-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
 });
 
 test("provider settings validate errors and connection failures", async () => {
@@ -77,7 +77,7 @@ test("provider settings validate errors and connection failures", async () => {
     { timeout: 15000 },
   );
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:panel-entry-ai-config");
   await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
   await app.press("id:toggle-settings-provider");
@@ -99,7 +99,7 @@ test("provider settings validate errors and connection failures", async () => {
   );
   await app.type("id:settings-base-url", "http://127.0.0.1:9/v1");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
 });
 
 test("provider catalog includes OpenCode Go and saves it", async () => {
@@ -128,7 +128,7 @@ test("provider catalog includes OpenCode Go and saves it", async () => {
   expect(app.value("id:settings-model")).toBe("kimi-k3.1-pro");
   await app.type("id:settings-key", "sk-go-demo");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
 });
 
 test("custom request headers and extra body save through settings", async () => {
@@ -172,7 +172,7 @@ test("custom request headers and extra body save through settings", async () => 
   await app.clear("id:settings-extra-body");
   await app.type("id:settings-extra-body", '{"thinking":{"type":"enabled"}}');
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   expect(app.value("id:settings-header-name-0")).toBe("HTTP-Referer");
   expect(app.value("id:settings-header-value-0")).toBe("https://tavern.test");
   expect(app.value("id:settings-header-name-1")).toBe("X-Tenant");

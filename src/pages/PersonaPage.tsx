@@ -12,7 +12,7 @@ import {
 import type { Persona, PersonaLibrary } from "../types";
 import { ActionButton, AppSelect, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
-import { notify, toastSignal } from "../toast";
+import { toastSignal } from "../toast";
 
 function initialLibrary(): PersonaLibrary {
   const cfg = config();
@@ -106,7 +106,6 @@ export function PersonaPage() {
       savedDescription.set(savedDescriptionValue);
       savedWorldBook.set(savedWorldBookValue);
       if (userName() !== savedName) userName.set(savedName);
-      notify("用户人设已保存", { testID: "persona-notice" });
       return true;
     } catch (caught) {
       error.set(`保存用户人设失败：${messageOf(caught)}`);
@@ -207,7 +206,6 @@ export function PersonaPage() {
         next.personas[next.personas.length - 1] ??
         null;
       applyPersona(created);
-      notify(`已创建人设：${name}`, { testID: "persona-notice" });
     } catch (caught) {
       error.set(`创建人设失败：${messageOf(caught)}`);
     }
@@ -230,7 +228,6 @@ export function PersonaPage() {
         next.personas[next.personas.length - 1] ??
         null;
       applyPersona(created);
-      notify(`已复制人设：${persona.name} 副本`, { testID: "persona-notice" });
     } catch (caught) {
       error.set(`复制人设失败：${messageOf(caught)}`);
     }
@@ -241,7 +238,6 @@ export function PersonaPage() {
     try {
       const next = await setActivePersona(persona.id);
       library.set(next);
-      notify(`已设为默认人设：${persona.name}`, { testID: "persona-notice" });
     } catch (caught) {
       error.set(`切换人设失败：${messageOf(caught)}`);
     }
@@ -262,7 +258,6 @@ export function PersonaPage() {
         next.personas[0] ??
         null;
       applyPersona(target);
-      notify(`已删除人设：${persona.name}`, { testID: "persona-notice" });
     } catch (caught) {
       error.set(`删除人设失败：${messageOf(caught)}`);
     }

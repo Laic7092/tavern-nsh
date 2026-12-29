@@ -2,10 +2,12 @@ import { Clipboard, computed, effect, List, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { Avatar, Button, createNavStack, Input, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
-import { characterDeepLink, characters, charactersError, config, characterDetail, createCharacter, deleteCharacter, duplicateCharacter, exportCharacterJson, exportCharacterPng, importCharacter, importing, messageOf, notice, page, panelBack, ready, selected, showCharacterDetail, startChatWith, startChatWithGreeting, toggleCharacterFavorite, updateCharacter } from "../store";
-import type { CharacterAsset, CharacterFields, CharacterItem, CharacterTokenStats } from "../types";
+import { characterDeepLink, characters, charactersError, config, characterDetail, createCharacter, deleteCharacter, deleteGroup, duplicateCharacter, exportCharacterJson, exportCharacterPng, exportGroup, groupError, groups, groupVirtualCharacter, importCharacter, importGroup, importing, messageOf, notice, page, panelBack, ready, refreshGroups, selected, showCharacterDetail, startChatWith, startChatWithGreeting, startGroupChat, toggleCharacterFavorite, updateCharacter } from "../store";
+import type { CharacterAsset, CharacterFields, CharacterItem, CharacterTokenStats, GroupInfo } from "../types";
 import { preferences } from "../preferences";
 import { CharacterAvatar } from "../components/CharacterAvatar";
+import { GroupEditor } from "./GroupEditor";
+import { speakerModeLabel } from "../groupPresentation";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
@@ -37,6 +39,22 @@ function bytesToBase64(bytes: Uint8Array): string {
 function characterMacroText(text: string, characterName: string): string {
   return renderMacros(text, characterName, config().user_name);
 }
+
+type CharacterEntry = {
+  kind: "character";
+  key: string;
+  name: string;
+  character: CharacterItem;
+};
+
+type GroupEntry = {
+  kind: "group";
+  key: string;
+  name: string;
+  group: GroupInfo;
+};
+
+type ListEntry = CharacterEntry | GroupEntry;
 
 function CharacterSection(props: { title: string; content: string }) {
   return (
@@ -406,6 +424,7 @@ function Detail(props: {
 }
 
 export function CharactersPage() {
+  void refreshGroups();
   const query = signal("");
   const editing = signal(false);
   const editingIsNew = signal(false);
@@ -419,7 +438,8 @@ export function CharactersPage() {
     | { kind: "list" }
     | { kind: "detail" }
     | { kind: "edit" }
-    | { kind: "book" };
+    | { kind: "book" }
+    | { kind: "group"; groupId: string | null };
   const initialDetailRoute: Route = bookEditorOpen()
     ? { kind: "book" }
     : editing()
@@ -440,8 +460,74 @@ export function CharactersPage() {
     when: () => page() === "panel",
   });
 
+  toastSignal(() => groupError(), () => groupError.set(""), {
+    tone: "error",
+    testID: "group-error",
+    when: () => page() === "panel",
+  });
+
   function showRoute(route: Route) {
-    showListDetailRoute(stack, route, { primaryKind: "detail" });
+    showListDetailRoute(stack, route, {
+      primaryKind: route.kind === "group" ? "group" : "detail",
+    });
+  }
+
+  function openNewGroup() {
+    closeCharacterBook();
+    editing.set(false);
+    clearEditError();
+    showRoute({ kind: "group", groupId: null });
+  }
+
+  function openGroup(group: GroupInfo) {
+    closeCharacterBook();
+    editing.set(false);
+    clearEditError();
+    showRoute({ kind: "group", groupId: group.id });
+  }
+
+  function closeGroupEditor() {
+    if (isCompact()) {
+      const routes = stack.routes();
+      if (routes.length > 1) stack.pop();
+      else stack.setRoutes([{ kind: "list" }]);
+      return;
+    }
+    stack.setRoutes([{ kind: "detail" }]);
+  }
+
+  async function importGroupFile() {
+    try {
+      const picked = await pickImport({
+        title: "导入群聊",
+        filters: [fileFilter("group")],
+      });
+      if (!picked) return;
+      const text = new TextDecoder().decode(picked.bytes);
+      await importGroup(text);
+    } catch (error) {
+      if (!groupError()) {
+        groupError.set(`导入群聊失败：${messageOf(error)}`);
+      }
+    }
+  }
+
+  async function removeGroup(group: GroupInfo) {
+    const ok = await confirmDestructiveDelete({
+      title: "删除群聊",
+      description: `将删除群聊「${group.name}」及其聊天记录，无法恢复。`,
+    });
+    if (ok) await deleteGroup(group.id);
+  }
+
+  async function exportGroupClipboard(group: GroupInfo) {
+    try {
+      const json = await exportGroup(group);
+      await Clipboard.writeText(json);
+      notice.set(`群聊已导出到剪贴板：${group.name}`);
+    } catch (error) {
+      groupError.set(`导出群聊失败：${messageOf(error)}`);
+    }
   }
 
   let handledDeepLink = -1;
@@ -542,6 +628,58 @@ export function CharactersPage() {
       return left.name.localeCompare(right.name, "zh");
     });
     return list;
+  });
+
+  const filteredEntries = computed<ListEntry[]>(() => {
+    const needle = query().trim().toLowerCase();
+    const activeTag = tagFilter();
+    const folder = activeFolder();
+    const rows: ListEntry[] = filteredCharacters().map((character) => ({
+      kind: "character",
+      key: `character:${character.avatar}`,
+      name: character.name,
+      character,
+    }));
+    if (activeTag === "all" && !folder) {
+      for (const group of groups()) {
+        if (needle) {
+          const memberNames = group.members
+            .map((member) => member.name || member.character)
+            .join(" ")
+            .toLowerCase();
+          if (
+            !group.name.toLowerCase().includes(needle) &&
+            !memberNames.includes(needle)
+          ) {
+            continue;
+          }
+        }
+        rows.push({
+          kind: "group",
+          key: `group:${group.id}`,
+          name: group.name,
+          group,
+        });
+      }
+    }
+    const mode = sortMode();
+    return [...rows].sort((left, right) => {
+      const leftFav =
+        left.kind === "character"
+          ? left.character.fav === true
+          : left.group.fav === true;
+      const rightFav =
+        right.kind === "character"
+          ? right.character.fav === true
+          : right.group.fav === true;
+      if (mode === "fav-first") {
+        const favDelta = Number(rightFav) - Number(leftFav);
+        if (favDelta !== 0) return favDelta;
+        return left.name.localeCompare(right.name, "zh");
+      }
+      if (mode === "name-desc") return right.name.localeCompare(left.name, "zh");
+      return left.name.localeCompare(right.name, "zh");
+    });
   });
 
   function clearEditError() {
@@ -794,6 +932,13 @@ export function CharactersPage() {
         icon: "add",
         onPress: beginCreate,
       },
+      {
+        key: "groups-new",
+        testID: "group-new",
+        label: "新建群聊",
+        icon: "add",
+        onPress: openNewGroup,
+      },
     ];
   }
 
@@ -812,22 +957,32 @@ export function CharactersPage() {
     <>
             <View class="gap-3 border-b border-border px-4 py-4">
               {!isCompact() ? (
-                <View class="flex-row items-center justify-end gap-3">
-                  <View class="flex-row items-center gap-2">
-                    <ActionButton
-                      testID="characters-import"
-                      label={importing() ? "导入中…" : "导入"}
-                      tone="primary"
-                      disabled={importing()}
-                      onPress={importCharacter}
-                    />
-                    <ActionButton
-                      testID="characters-new"
-                      label="新建角色"
-                      tone="outline"
-                      onPress={beginCreate}
-                    />
-                  </View>
+                <View class="flex-row flex-wrap items-center justify-end gap-2">
+                  <ActionButton
+                    testID="characters-import"
+                    label={importing() ? "导入中…" : "导入角色"}
+                    tone="outline"
+                    disabled={importing()}
+                    onPress={importCharacter}
+                  />
+                  <ActionButton
+                    testID="group-import"
+                    label="导入群聊"
+                    tone="outline"
+                    onPress={() => void importGroupFile()}
+                  />
+                  <ActionButton
+                    testID="characters-new"
+                    label="新建角色"
+                    tone="primary"
+                    onPress={beginCreate}
+                  />
+                  <ActionButton
+                    testID="group-new"
+                    label="新建群聊"
+                    tone="primary"
+                    onPress={openNewGroup}
+                  />
                 </View>
               ) : null}
               <Input
@@ -901,8 +1056,8 @@ export function CharactersPage() {
             <View class="flex-1">
               <List
                 testID="characters-list"
-                each={filteredCharacters()}
-                keyExtractor={(character) => character.avatar}
+                each={filteredEntries()}
+                keyExtractor={(entry) => entry.key}
                 estimatedItemSize={78}
                 class="flex-1"
                 contentClass="gap-1 p-2"
@@ -911,13 +1066,13 @@ export function CharactersPage() {
                     <Text class="px-2 py-4 text-xs text-muted-foreground">
                       正在读取角色列表…
                     </Text>
-                  ) : characters().length === 0 ? (
+                  ) : characters().length === 0 && groups().length === 0 ? (
                     <EmptyState
                       icon="person"
-                      title="还没有角色"
+                      title="还没有角色或群聊"
                       class="py-10"
                     />
-                  ) : filteredCharacters().length === 0 ? (
+                  ) : filteredEntries().length === 0 ? (
                     <EmptyState
                       icon="search"
                       title="没有匹配的角色"
@@ -926,74 +1081,178 @@ export function CharactersPage() {
                   ) : undefined
                 }
               >
-                {(character) => (
-                    <View
-                      testID={`character-list-row-${character().name}`}
-                      role="button"
-                      accessibilityLabel={`查看角色 ${character().name}`}
-                      accessibilityState={{
-                        selected:
-                          !isCompact() &&
-                          !editing() &&
-                          characterDetail()?.avatar === character().avatar,
-                      }}
-                      onPress={() => {
-                        closeCharacterBook();
-                                            editing.set(false);
-                        clearEditError();
-                        showRoute({ kind: "detail" });
-                        void showCharacterDetail(character());
-                      }}
-                      class={`flex-row items-center gap-3 px-2 py-2.5 ${
-                        !isCompact() &&
-                        !editing() &&
-                        characterDetail()?.avatar === character().avatar
-                          ? "rounded-xl bg-muted"
-                          : ""
-                      }`}
-                    >
-                      <CharacterAvatar character={character()} size={40} />
-                      <View class="flex-1 gap-0.5">
-                        <Text
-                          class="text-sm font-medium text-card-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {character().name}
-                        </Text>
-                        <Text
-                          class="text-xs text-muted-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {character().creator || character().avatar}
-                        </Text>
-                        {hasText(character().description) ? (
-                          <Text
-                            class="text-xs text-muted-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {characterMacroText(character().description, character().name)}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <Button
-                        testID={`character-favorite-${character().name}`}
-                        accessibilityLabel={
-                          character().fav ? "取消收藏" : "收藏角色"
-                        }
-                        onPress={() => void toggleCharacterFavorite(character())}
-                        class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
-                      >
-                        <Text
-                          class={`text-base ${
-                            character().fav ? "text-primary" : "text-muted-foreground"
+                {(entry) => {
+                  const character = () => {
+                    const item = entry();
+                    return item.kind === "character" ? item.character : null;
+                  };
+                  const group = () => {
+                    const item = entry();
+                    return item.kind === "group" ? item.group : null;
+                  };
+                  return (
+                    <>
+                      {character() ? (
+                        <View
+                          testID={`character-list-row-${character()!.name}`}
+                          role="button"
+                          accessibilityLabel={`查看角色 ${character()!.name}`}
+                          accessibilityState={{
+                            selected:
+                              !isCompact() &&
+                              !editing() &&
+                              characterDetail()?.avatar ===
+                                character()!.avatar,
+                          }}
+                          onPress={() => {
+                            closeCharacterBook();
+                            editing.set(false);
+                            clearEditError();
+                            showRoute({ kind: "detail" });
+                            void showCharacterDetail(character()!);
+                          }}
+                          class={`flex-row items-center gap-3 px-2 py-2.5 ${
+                            !isCompact() &&
+                            !editing() &&
+                            characterDetail()?.avatar === character()!.avatar
+                              ? "rounded-xl bg-muted"
+                              : ""
                           }`}
                         >
-                          {character().fav ? "★" : "☆"}
-                        </Text>
-                      </Button>
-                      <Text class="text-xs text-muted-foreground">›</Text>
-                    </View>
-                )}
+                          <CharacterAvatar character={character()!} size={40} />
+                          <View class="flex-1 gap-0.5">
+                            <Text
+                              class="text-sm font-medium text-card-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {character()!.name}
+                            </Text>
+                            <Text
+                              class="text-xs text-muted-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {character()!.creator || character()!.avatar}
+                            </Text>
+                            {hasText(character()!.description) ? (
+                              <Text
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                {characterMacroText(
+                                  character()!.description,
+                                  character()!.name,
+                                )}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Button
+                            testID={`character-favorite-${character()!.name}`}
+                            accessibilityLabel={
+                              character()!.fav ? "取消收藏" : "收藏角色"
+                            }
+                            onPress={() =>
+                              void toggleCharacterFavorite(character()!)
+                            }
+                            class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
+                          >
+                            <Text
+                              class={`text-base ${
+                                character()!.fav
+                                  ? "text-primary"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {character()!.fav ? "★" : "☆"}
+                            </Text>
+                          </Button>
+                          <Text class="text-xs text-muted-foreground">›</Text>
+                        </View>
+                      ) : group() ? (
+                        <View
+                          testID={`group-row-${group()!.id}`}
+                          class="flex-row items-center gap-3 rounded-xl px-2 py-2.5"
+                        >
+                          <View
+                            role="button"
+                            accessibilityLabel={`编辑群聊 ${group()!.name}`}
+                            class="flex-1 flex-row items-center gap-3"
+                            onPress={() => openGroup(group()!)}
+                          >
+                            <CharacterAvatar
+                              character={groupVirtualCharacter(group()!)}
+                              size={40}
+                            />
+                            <View class="flex-1 gap-0.5">
+                              <View class="flex-row items-center gap-2">
+                                <Text
+                                  class="text-sm font-medium text-card-foreground"
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  {group()!.name}
+                                </Text>
+                                <Text class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                  {speakerModeLabel(group()!.speaker_mode)}
+                                </Text>
+                              </View>
+                              <Text
+                                class="text-xs text-muted-foreground"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                成员：
+                                {group()!
+                                  .members.map(
+                                    (member) =>
+                                      `${member.name || member.character}${
+                                        member.muted ? "（静音）" : ""
+                                      }`,
+                                  )
+                                  .join("、")}
+                              </Text>
+                            </View>
+                          </View>
+                          <ActionButton
+                            testID={`group-start-${group()!.id}`}
+                            label="开始群聊"
+                            accessibilityLabel={`开始群聊 ${group()!.name}`}
+                            tone="primary"
+                            onPress={() => void startGroupChat(group()!)}
+                          />
+                          <MoreMenu
+                            testID={`group-more-${group()!.id}`}
+                            accessibilityLabel={`更多群聊操作 ${group()!.name}`}
+                            items={[
+                              {
+                                id: "edit",
+                                label: "编辑群聊",
+                                testID: `group-edit-${group()!.id}`,
+                              },
+                              {
+                                id: "export",
+                                label: "导出 JSON",
+                                testID: `group-export-${group()!.id}`,
+                              },
+                              {
+                                id: "delete",
+                                label: "删除群聊",
+                                testID: `group-delete-${group()!.id}`,
+                                destructive: true,
+                              },
+                            ]}
+                            onSelect={(id) => {
+                              const current = group();
+                              if (!current) return;
+                              if (id === "edit") openGroup(current);
+                              if (id === "export") {
+                                void exportGroupClipboard(current);
+                              }
+                              if (id === "delete") void removeGroup(current);
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </>
+                  );
+                }}
               </List>
             </View>
     </>
@@ -1489,13 +1748,25 @@ export function CharactersPage() {
     if (route.kind === "list") return listView;
     if (route.kind === "edit") return editView;
     if (route.kind === "book") return <CharacterBookEditor />;
+    if (route.kind === "group") {
+      return (
+        <GroupEditor
+          groupId={route.groupId}
+          onDone={closeGroupEditor}
+          onCancel={closeGroupEditor}
+        />
+      );
+    }
     return detailView();
   }
 
   function routeTitle(route: Route): string {
-    if (route.kind === "list") return "角色";
+    if (route.kind === "list") return "角色与群聊";
     if (route.kind === "edit") return editingIsNew() ? "新建角色" : "编辑角色";
     if (route.kind === "book") return "角色世界书";
+    if (route.kind === "group") {
+      return route.groupId ? "编辑群聊" : "新建群聊";
+    }
     return characterDetail()?.name ?? "角色";
   }
 
@@ -1503,7 +1774,7 @@ export function CharactersPage() {
     <View class="flex-1 flex-col bg-background">
       <ListDetailLayout<Route>
         testID="characters"
-        sidebarTitle="角色"
+        sidebarTitle="角色与群聊"
         stack={stack}
         compactRoot={{ kind: "list" }}
         desktopRoot={{ kind: "detail" }}
@@ -1555,14 +1826,16 @@ export function CharactersPage() {
               ? panelBack
               : route.kind === "edit"
                 ? cancelEdit
-                : route.kind === "book"
-                  ? () => {
-                      closeCharacterBook();
-                      stack.pop();
-                    }
-                  : isRoot
-                    ? panelBack
-                    : () => stack.pop();
+                : route.kind === "group"
+                  ? closeGroupEditor
+                  : route.kind === "book"
+                    ? () => {
+                        closeCharacterBook();
+                        stack.pop();
+                      }
+                    : isRoot
+                      ? panelBack
+                      : () => stack.pop();
           return (
           <PageFrame
             testID={`characters-page-${route.kind}`}
@@ -1572,6 +1845,7 @@ export function CharactersPage() {
             popOnBack={!(route.kind === "edit" && !editingIsNew())}
             onBackPress={() => {
               if (isList) panelBack();
+              else if (route.kind === "group") closeGroupEditor();
               else if (route.kind === "edit" && !editingIsNew()) cancelEdit();
               else if (route.kind === "detail" && isRoot) panelBack();
             }}
@@ -1581,11 +1855,13 @@ export function CharactersPage() {
                 ? "library-back"
                 : route.kind === "edit"
                   ? "edit-character-back"
-                  : route.kind === "book"
-                    ? "book-back"
-                    : isRoot
-                      ? "character-detail-back"
-                      : undefined
+                  : route.kind === "group"
+                    ? "group-editor-back"
+                    : route.kind === "book"
+                      ? "book-back"
+                      : isRoot
+                        ? "character-detail-back"
+                        : undefined
             }
             actions={
               isList

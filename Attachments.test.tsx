@@ -29,7 +29,7 @@ test("chat composer attaches files, removes pending chips, sends and renders per
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "demo-model");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
 
@@ -78,7 +78,7 @@ test("chat composer attaches files, removes pending chips, sends and renders per
   await app.waitFor("id:message-attachment-remove-1-0", { timeout: 15000 });
 
   await app.press("id:message-attachment-remove-1-0");
-  await app.waitFor("text:已移除附件", { timeout: 5000 });
+  await app.wait(150);
   await app.waitUntil(
     () => !app.shows("id:message-attachments-1"),
     { timeout: 15000 },

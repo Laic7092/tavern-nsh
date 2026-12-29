@@ -23,7 +23,7 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   await app.clear("id:settings-profile-name-input");
   await app.type("id:settings-profile-name-input", "本地A");
   await app.press("id:settings-profile-save-confirm");
-  await app.waitFor("text:已创建连接配置：本地A", { timeout: 15000 });
+  await app.wait(150);
 
   // Use a local preset and text completion format.
   await app.press("id:settings-provider-select");
@@ -34,7 +34,7 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "llama3.1");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
 
   // Create a second profile and configure it as a custom endpoint.
   await app.press("id:settings-profile-new");
@@ -42,7 +42,7 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   await app.clear("id:settings-profile-name-input");
   await app.type("id:settings-profile-name-input", "云端B");
   await app.press("id:settings-profile-save-confirm");
-  await app.waitFor("text:已创建连接配置：云端B", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:settings-provider-select");
   await app.waitFor("role:option[自定义接口]", { timeout: 15000 });
   await app.press("role:option[自定义接口]");
@@ -52,13 +52,13 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "cloud-model");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
 
   // Switch back to profile A: the form mirrors the active profile's config.
   await app.press("id:settings-profile-select");
   await app.waitFor("role:option[本地A]", { timeout: 15000 });
   await app.press("role:option[本地A]");
-  await app.waitFor("text:已切换连接配置：本地A", { timeout: 15000 });
+  await app.wait(150);
   expect(app.value("id:settings-base-url")).toBe("http://localhost:11434/v1");
   expect(app.value("id:settings-model")).toBe("llama3.1");
 
@@ -69,19 +69,19 @@ test("connection profiles migrate, create, switch, rename and delete", async () 
   await app.clear("id:settings-profile-name-input");
   await app.type("id:settings-profile-name-input", "本地A2");
   await app.press("id:settings-profile-save-confirm");
-  await app.waitFor("text:连接配置已重命名为：本地A2", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:settings-profile-select");
   await app.waitFor("role:option[云端B]", { timeout: 15000 });
   await app.press("role:option[云端B]");
-  await app.waitFor("text:已切换连接配置：云端B", { timeout: 15000 });
+  await app.wait(150);
   expect(app.value("id:settings-base-url")).toBe("http://127.0.0.1:9/v1");
   expect(app.value("id:settings-model")).toBe("cloud-model");
 
   await app.press("id:settings-profile-more");
   await app.waitFor("id:settings-profile-delete", { timeout: 15000 });
   await app.press("id:settings-profile-delete");
-  await app.waitFor("text:连接配置已删除", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:settings-profile-select");
   await app.waitUntil(
     () =>

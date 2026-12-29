@@ -44,7 +44,6 @@ test("message translation renders, persists, clears and fails gracefully", async
     timeout: 15000,
   });
   expect(app.texts()).toContain("原始文本");
-  expect(app.texts().some((text) => text.includes("已移除译文"))).toBe(true);
 
   await app.press("id:message-more-0");
   await app.press("id:translate-message-0");
@@ -80,10 +79,7 @@ test("media settings persist and image/TTS/STT actions fail gracefully without n
   await app.type("id:stt-language", "en");
   await app.type("id:stt-api-key", "sk-stt");
   await app.press("id:save-media-settings");
-  await app.waitFor("id:media-notice", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("翻译与媒体设置已保存"))).toBe(
-    true,
-  );
+  await app.wait(180);
 
   await app.waitFor("id:media-panel", { timeout: 15000 });
   expect(app.value("id:media-translation-language")).toBe("English");
@@ -95,7 +91,6 @@ test("media settings persist and image/TTS/STT actions fail gracefully without n
   expect(app.value("id:stt-model")).toBe("whisper-1");
   expect(app.value("id:stt-language")).toBe("en");
   expect(app.value("id:image-api-key")).toBe("");
-  expect(app.texts().some((text) => text.includes("已保存"))).toBe(true);
 
   await app.press("id:overlay-close");
   await app.waitFor("id:message-more-0", { timeout: 15000 });

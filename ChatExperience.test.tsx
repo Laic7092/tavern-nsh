@@ -60,15 +60,11 @@ test("chat swipes import, switch, edit, delete and duplicate", async () => {
   await app.press("id:delete-swipe-0");
   await app.waitUntil(() => !app.shows("id:swipe-indicator-0"), { timeout: 15000 });
   await app.waitFor("text:候选一", { timeout: 15000 });
-  expect(app.texts()).toContain("候选回复已删除");
 
   await app.press("id:chat-more");
   await app.press("id:duplicate-chat");
   await app.waitFor("id:chat-row-swipes 副本.jsonl", { timeout: 15000 });
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已复制聊天：swipes 副本.jsonl")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
   expect(app.texts()).toContain("候选一");
 
   await app.press("id:chat-more");
@@ -97,10 +93,6 @@ test("chat export and import JSON object format", async () => {
   await app.press("id:import-chat");
   await pickDeviceFile(app);
   await app.waitFor("id:chat-row-bundle.jsonl", { timeout: 15000 });
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已导入聊天")),
-    { timeout: 15000 },
-  );
   await app.waitFor("text:欢迎回来", { timeout: 15000 });
   await app.waitFor("text:你好", { timeout: 15000 });
   await app.press("id:chat-more");
@@ -110,5 +102,4 @@ test("chat export and import JSON object format", async () => {
   await app.type("id:rename-chat-input", "导入会话");
   await app.press("id:save-rename-chat");
   await app.waitFor("id:chat-row-导入会话.jsonl", { timeout: 15000 });
-  await app.waitFor("text:聊天已重命名", { timeout: 15000 });
 });

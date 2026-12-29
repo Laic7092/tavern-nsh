@@ -57,11 +57,6 @@ test("chat message branch and delete undo", async () => {
   await app.press("id:message-more-1");
   await app.press("id:branch-message-1");
   await app.waitFor("id:chat-row-分支源会话 分支.jsonl", { timeout: 15000 });
-  await app.waitUntil(
-    () =>
-      app.texts().some((text) => text.includes("已创建分支：分支源会话 分支.jsonl")),
-    { timeout: 15000 },
-  );
   await app.waitUntil(() => !app.shows("id:message-more-2"), { timeout: 15000 });
   await app.waitFor("id:message-more-1", { timeout: 15000 });
   expect(app.shows("id:message-more-0")).toBe(true);
@@ -72,10 +67,6 @@ test("chat message branch and delete undo", async () => {
   await app.waitFor("id:undo-delete-message", { timeout: 15000 });
   await app.press("id:undo-delete-message");
   await app.waitFor("id:message-more-1", { timeout: 15000 });
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已恢复消息")),
-    { timeout: 15000 },
-  );
   await app.press("id:message-more-1");
   await app.press("id:delete-message-1");
   await app.waitFor("id:dismiss-delete-undo", { timeout: 15000 });

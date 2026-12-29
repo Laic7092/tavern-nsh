@@ -27,10 +27,7 @@ test("terminal path picker imports a character from a typed path", async () => {
   await app.waitUntil(() => !app.shows("id:file-picker-dialog"), {
     timeout: 15000,
   });
-  await app.waitFor("id:characters-notice", { timeout: 15000 });
-  expect(
-    app.texts().some((text) => text.includes("已导入：Seraphina")),
-  ).toBe(true);
+  await app.waitFor("id:character-detail", { timeout: 15000 });
 });
 
 test("terminal file browser navigates directories and imports by clicking a file", async () => {
@@ -59,10 +56,7 @@ test("terminal file browser navigates directories and imports by clicking a file
   await app.waitUntil(() => !app.shows("id:file-picker-dialog"), {
     timeout: 15000,
   });
-  await app.waitFor("id:characters-notice", { timeout: 15000 });
-  expect(
-    app.texts().some((text) => text.includes("已导入：Seraphina")),
-  ).toBe(true);
+  await app.waitFor("id:character-detail", { timeout: 15000 });
 });
 
 test("terminal file picker reports unreadable paths and cancels cleanly", async () => {

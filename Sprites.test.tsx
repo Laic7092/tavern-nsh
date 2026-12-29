@@ -41,9 +41,6 @@ test("character expression sprite maps, persists, renders in chat and falls back
   await pickDeviceFile(app);
   await app.waitFor("id:sprite-row-happy", { timeout: 15000 });
   await app.waitFor("id:sprite-preview-happy", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("已保存表情立绘"))).toBe(
-    true,
-  );
   expect(app.texts().some((text) => text.includes("smile.png"))).toBe(true);
 
   // Mapping metadata persists when the detail view is remounted.
@@ -79,7 +76,4 @@ test("character expression sprite maps, persists, renders in chat and falls back
   await app.waitUntil(() => !app.shows("id:sprite-row-happy"), {
     timeout: 15000,
   });
-  expect(app.texts().some((text) => text.includes("已移除表情立绘"))).toBe(
-    true,
-  );
 });

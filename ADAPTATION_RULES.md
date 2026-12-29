@@ -73,10 +73,10 @@ App 只负责聊天根界面、覆盖层宿主（管理与资产 / 设置 / 搜�
 - 聊天是唯一根界面：`ChatPage` 常驻挂载，不随覆盖层打开而卸载；覆盖层关闭时只隐藏，保留聊天侧栏、搜索与滚动状态。
 - 桌面端聊天侧栏通过 `ListDetailLayout` 的 `sidebarHidden` 收起 / 恢复；split 布局使用受控 `SplitView.columnVisibility`（`all` / `detailOnly`），内联回退使用 `sidebarVisible` 响应式条件。收起按钮位于侧栏标题右端，收起后由聊天内容左缘竖条按钮恢复；仅宽度变化，不改变功能暴露。桌面端上下文检查器在切换聊天时保持打开并跟随当前对话。
 - 全局只有三个表面：聊天、统一面板（资产 + 设置）、搜索。`page` 只有 `chat | panel | search`；`panelVisited` / `searchVisited` 让访问过的覆盖层保活，聊天始终挂载。
-- 统一面板由 `PanelPage` 承载，分类注册表 `PANEL_ENTRIES` 与原版 SillyTavern 的 9 个顶层 TAB 一一对应：AI 响应配置（`ai-config`）、API 连接（`api-connections`）、AI 响应格式（`ai-format`）、世界书（`worldinfo`）、用户设置（`user-settings`）、背景（`backgrounds`）、扩展（`extensions`）、人设管理（`persona`）、角色管理（`characters`）。桌面端左侧分类栏 + 当前 section，紧凑端 `panel-home` 分类列表 → section 页面。访问过的 section 用 `visitedSection` 保活；需要二级分组时用 `TabbedSection`（角色管理：角色 / 群聊；用户设置：偏好设置 / 数据与备份；扩展：扩展包 / 快捷回复 / 正则 / 翻译与媒体）。
+- 统一面板由 `PanelPage` 承载，分类注册表 `PANEL_ENTRIES` 与原版 SillyTavern 的 9 个顶层 TAB 一一对应：AI 响应配置（`ai-config`）、API 连接（`api-connections`）、AI 响应格式（`ai-format`）、世界书（`worldinfo`）、用户设置（`user-settings`）、背景（`backgrounds`）、扩展（`extensions`）、人设管理（`persona`）、角色管理（`characters`）。桌面端左侧分类栏 + 当前 section，紧凑端 `panel-home` 分类列表 → section 页面。访问过的 section 用 `visitedSection` 保活；需要二级分组时用 `TabbedSection`（用户设置：偏好设置 / 数据与备份；扩展：扩展包 / 快捷回复 / 正则 / 翻译与媒体）。角色与群聊共用 `characters` 分类下的统一列表，不再单列二级 TAB。
 - 面板导航只有一份状态 `panelStack`（`home | section`）：切换分类统一为 `[home, section]`，紧凑端返回 `home`，桌面端直接渲染栈顶 section（栈顶为 home 时回落到 `characters`）；不再按宽度改写路由。
 - 全局入口只有一个：聊天侧栏底部 / 紧凑端根列表头部提供搜索与「管理与设置」。不再有独立的设置覆盖层、管理/设置双入口或局部编辑模式。
-- 覆盖层（统一面板 / 搜索）共用一个宿主：非 compact 为聊天之上的居中面板，顶部只保留标题与关闭；compact 铺满可用区域，由页面自己的 `PageFrame` / `NavPage` 提供返回。
+- 非 compact 的覆盖层（统一面板 / 搜索）共用一个宿主：聊天之上的居中面板，顶部只保留标题与关闭。compact 不再走覆盖层宿主：`App` 根级 `NavStack` 承载 `chat | panel | search` 独立页面，进入管理/搜索走原生 push，关闭或返回走 pop；聊天页仍作为栈底页面保留状态。
 - `⌘K` 与 `⌘F` 打开同一个「搜索与跳转」浮层；快速跳转条目来自 `src/commands.ts`。
 - 对话头部只保留返回、角色 / 会话身份、右上角「本次对话」入口和模型缺失提示。
 - 上下文检查器只聚合本次对话的绑定、摘要、提示词预览、群发言者与上下文用量，并提供「角色详情」入口；不再放置全局资产 / 模型设置快捷按钮。从上下文进入角色详情、从聊天进入模型设置，都走统一面板的正常 section，返回语义与其它入口一致。
@@ -95,7 +95,7 @@ App 只负责聊天根界面、覆盖层宿主（管理与资产 / 设置 / 搜�
 - 跨断点时由 `ListDetailLayout` 的 `compactRoot` / `desktopRoot` 归一化同一份栈：桌面栈转紧凑时补列表根路由，紧凑栈转桌面时去掉列表根路由并回落到主详情；不维护第二套导航状态。
 - `initialListDetailRoutes(listRoute, detailRoute)`：compact 从列表开始，非 compact 从详情开始。
 - `showListDetailRoute(stack, route, { primaryKind })`：非 compact 的 primary 详情页替换详情栈，深一层页面（如角色 edit/book）保持压栈/返回关系；compact 按 kind 压栈或替换。
-- 桌面端（含内联回退）统一面板由内部侧栏切换分类；`PanelPage` 对访问过的分类保活（只隐藏旧页面，不卸载其栈与滚动/筛选状态）。移动端使用面板分类首页 + `LibrarySectionFrame` / `SettingsFrame` / 各 section 的 `ListDetailLayout`，分区根页通过 `rootBack` / `showLibraryHome()` 返回面板首页。
+- 桌面端（含内联回退）统一面板由内部侧栏切换分类；`PanelPage` 对访问过的分类保活（只隐藏旧页面，不卸载其栈与滚动/筛选状态）。移动端使用面板分类首页 + `LibrarySectionFrame` / `SettingsFrame` / 各 section 的 `ListDetailLayout`；从聊天打开面板先到分类首页，直接入口进入对应 section，返回时回到打开面板的表面。
 
 ### 页面内容
 

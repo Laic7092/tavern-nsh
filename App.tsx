@@ -1,5 +1,6 @@
-import { boot, closeOverlay, openPanelSection, openSearch, page, panelVisited, sending, searchVisited, notice } from "./src/store";
+import { appStack, boot, closeOverlay, openPanelSection, openSearch, page, panelVisited, sending, searchVisited, notice } from "./src/store";
 import { effect, keymap, mount, safeArea, Text, View } from "nsh";
+import { NavStack } from "nsh/base";
 import { ChatPage } from "./src/pages/ChatPage";
 import { PanelPage } from "./src/pages/PanelPage";
 import { SearchPage } from "./src/pages/SearchPage";
@@ -84,76 +85,85 @@ function App() {
         paddingBottom: isCompact() ? 0 : insets().bottom,
       }}
     >
-      <View
-        class="flex-1 flex-col"
-        style={{ display: page() === "chat" ? "flex" : "none" }}
-      >
-        <ChatPage />
-      </View>
+      <If when={isCompact()}>
+        {() => (
+          <>
+            <NavStack testID="app-nav" class="flex-1" state={appStack}>
+              {(route) => {
+                if (route === "chat") return <ChatPage />;
+                if (route === "panel") {
+                  return panelVisited() ? <PanelPage /> : <View />;
+                }
+                return searchVisited() ? <SearchPage /> : <View />;
+              }}
+            </NavStack>
+            {importPrompt() !== null ? <FilePickerPage /> : null}
+            <ToastHost />
+          </>
+        )}
+      </If>
+      <If when={!isCompact()}>
+        {() => (
+          <>
+            <View
+              class="flex-1 flex-col"
+              style={{ display: page() === "chat" ? "flex" : "none" }}
+            >
+              <ChatPage />
+            </View>
 
-      <View
-        testID="app-overlay"
-        class={
-          isCompact()
-            ? "flex-1 flex-col bg-background"
-            : "flex-1 flex-col items-center justify-center bg-black/25 p-5"
-        }
-        style={{ display: page() === "chat" ? "none" : "flex" }}
-      >
-        <View
-          testID="overlay-panel"
-          class={
-            isCompact()
-              ? "flex-1 flex-col bg-background"
-              : "flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
-          }
-          style={
-            isCompact()
-              ? undefined
-              : {
+            <View
+              testID="app-overlay"
+              class="flex-1 flex-col items-center justify-center bg-black/25 p-5"
+              style={{ display: page() === "chat" ? "none" : "flex" }}
+            >
+              <View
+                testID="overlay-panel"
+                class="flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
+                style={{
                   width: "100%",
                   maxWidth: 1180,
                   maxHeight: "100%",
-                }
-          }
-        >
-          {isCompact() ? null : (
-            <View
-              testID="overlay-header"
-              class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
-            >
-              <Text
-                class="flex-1 text-sm font-semibold text-card-foreground"
-                style={{ numberOfLines: 1 }}
+                }}
               >
-                {page() === "panel" ? t("shell.panel") : t("shell.search")}
-              </Text>
-              <ActionButton
-                testID="overlay-close"
-                label={t("shell.closeOverlay")}
-                icon="close"
-                tone="outline"
-                onPress={closeOverlay}
-              />
-            </View>
-          )}
+                <View
+                  testID="overlay-header"
+                  class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
+                >
+                  <Text
+                    class="flex-1 text-sm font-semibold text-card-foreground"
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {page() === "panel" ? t("shell.panel") : t("shell.search")}
+                  </Text>
+                  <ActionButton
+                    testID="overlay-close"
+                    label={t("shell.closeOverlay")}
+                    icon="close"
+                    tone="outline"
+                    onPress={closeOverlay}
+                  />
+                </View>
 
-          <View
-            class="flex-1 flex-col"
-            style={{ display: page() === "panel" ? "flex" : "none" }}
-          >
-            {panelVisited() ? <PanelPage /> : null}
-          </View>
-          <View
-            class="flex-1 flex-col"
-            style={{ display: page() === "search" ? "flex" : "none" }}
-          >
-            {searchVisited() ? <SearchPage /> : null}
-          </View>
-        </View>
-      </View>
-      {importPrompt() !== null ? <FilePickerPage /> : null}
-      <ToastHost />
+                <View
+                  class="flex-1 flex-col"
+                  style={{ display: page() === "panel" ? "flex" : "none" }}
+                >
+                  {panelVisited() ? <PanelPage /> : null}
+                </View>
+                <View
+                  class="flex-1 flex-col"
+                  style={{ display: page() === "search" ? "flex" : "none" }}
+                >
+                  {searchVisited() ? <SearchPage /> : null}
+                </View>
+              </View>
+            </View>
+            {importPrompt() !== null ? <FilePickerPage /> : null}
+            <ToastHost />
+          </>
+        )}
+      </If>
     </View>
   );
 }

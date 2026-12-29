@@ -56,9 +56,10 @@ export function ChatSidebar() {
                 <View
                   testID="continue-chat-card"
                   role="button"
+                  disabled={sending()}
                   accessibilityLabel={`继续上次对话：${entry().character.name}`}
                   onPress={() => session.actions.pickChat(entry().character, entry().chat)}
-                  class="gap-3 rounded-2xl border border-border bg-card p-4 active:opacity-85"
+                  class="gap-3 rounded-2xl border border-border bg-card p-4 active:opacity-85 disabled:opacity-50"
                 >
                   <View class="flex-row items-center gap-3">
                     <CharacterAvatar character={entry().character} size={52} />
@@ -98,9 +99,10 @@ export function ChatSidebar() {
                 <View
                   testID="continue-chat-card"
                   role="button"
+                  disabled={sending()}
                   accessibilityLabel={`继续上次对话：${entry().character.name}`}
                   onPress={() => session.actions.pickChat(entry().character, entry().chat)}
-                  class="flex-row items-center gap-3 rounded-xl border border-border bg-muted/60 px-3 py-2.5 active:opacity-85"
+                  class="flex-row items-center gap-3 rounded-xl border border-border bg-muted/60 px-3 py-2.5 active:opacity-85 disabled:opacity-50"
                 >
                   <CharacterAvatar character={entry().character} size={36} />
                   <View class="flex-1 gap-0.5">
@@ -171,12 +173,13 @@ export function ChatSidebar() {
                 <View
                   testID={`chat-row-${entry().chat.file_name}`}
                   role="button"
+                  disabled={sending()}
                   accessibilityLabel={`${entry().chat.file_name}，${entry().chat.chat_items} 条消息`}
                   accessibilityState={{
                     selected: !isCompact() && entry().current,
                   }}
                   onPress={() => session.actions.pickChat(entry().character, entry().chat)}
-                  class={`flex-row items-center gap-3 px-2 py-2.5 ${
+                  class={`flex-row items-center gap-3 px-2 py-2.5 disabled:opacity-50 ${
                     !isCompact() && entry().current
                       ? "rounded-xl bg-muted"
                       : ""
@@ -256,13 +259,14 @@ export function ChatSidebar() {
                       <View
                         testID={`character-row-${character().name}`}
                         role="button"
+                        disabled={sending()}
                         accessibilityLabel={`角色 ${character().name}，${count()} 个会话`}
                         accessibilityState={{
                           selected: active(),
                           expanded: expanded(),
                         }}
                         onPress={() => session.actions.focusCharacter(character())}
-                        class={`flex-row items-center gap-3 rounded-xl px-2 py-2 active:opacity-80 ${
+                        class={`flex-row items-center gap-3 rounded-xl px-2 py-2 active:opacity-80 disabled:opacity-50 ${
                           active() ? "bg-muted" : "bg-transparent"
                         }`}
                       >
@@ -384,6 +388,7 @@ export function ChatSidebar() {
                               <View
                                 testID={`chat-row-${chatRow().chat.file_name}`}
                                 role="button"
+                                disabled={sending()}
                                 accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
                                 accessibilityState={{
                                   selected: !isCompact() && chatRow().current,
@@ -391,7 +396,7 @@ export function ChatSidebar() {
                                 onPress={() =>
                                   session.actions.pickChat(chatRow().character, chatRow().chat)
                                 }
-                                class="flex-1 gap-0.5"
+                                class="flex-1 gap-0.5 disabled:opacity-50"
                               >
                                 <Text
                                   class={`text-sm text-card-foreground ${

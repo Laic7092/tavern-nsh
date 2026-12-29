@@ -82,7 +82,7 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
   await app.clear("id:world-edit-depth");
   await app.type("id:world-edit-depth", "6");
   await app.press("id:save-world-entry");
-  await app.waitFor("text:条目已保存", { timeout: 15000 });
+  
   await app.waitUntil(
     () =>
       app.texts().some((text) => text.includes("分组 ancient")) &&
@@ -109,9 +109,7 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
   );
 
   await app.press("id:world-mode-keyword");
-  await app.waitFor("text:世界书设置已保存：关键词动态模式（触发条目放尾部）", {
-    timeout: 15000,
-  });
+  await app.wait(150);
   await app.type("id:world-scan-text", "the ruins are quiet tonight");
   await app.press("id:world-scan-button");
   await app.waitFor("id:world-scan-result", { timeout: 15000 });
@@ -127,9 +125,7 @@ test("world advanced entry fields, defaults, keyword scan and budget", async () 
 
   await app.clear("id:world-settings-budget");
   await app.press("id:world-mode-static");
-  await app.waitFor("text:世界书设置已保存：静态全量模式（全部进入稳定前缀）", {
-    timeout: 15000,
-  });
+  await app.wait(150);
 });
 
 test("prompt preset manages layers, tail content and stable prefix hash", async () => {
@@ -155,7 +151,7 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   await app.clear("id:prompt-preset-name");
   await app.type("id:prompt-preset-name", "缓存测试预设");
   await app.press("id:save-prompt-preset");
-  await app.waitFor("text:提示词预设已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.waitUntil(
     () =>
       app
@@ -185,10 +181,7 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   await app.clear("id:prompt-layer-content-10");
   await app.type("id:prompt-layer-content-10", "动态尾部第二版：{{lastMessage}}");
   await app.press("id:save-prompt-preset");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("提示词预设已保存")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
   await app.press("id:prompt-preview-button");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("动态尾部第二版：")),
@@ -200,7 +193,7 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   await app.clear("id:prompt-preset-name");
   await app.type("id:prompt-preset-name", "未保存名称");
   await app.press("id:reload-prompt-preset");
-  await app.waitFor("text:已恢复已保存的提示词预设", { timeout: 15000 });
+  await app.wait(150);
   expect(app.value("id:prompt-preset-name")).toBe("缓存测试预设");
   expect(app.value("id:prompt-layer-content-10")).toBe(
     "动态尾部第二版：{{lastMessage}}",
@@ -211,9 +204,7 @@ test("prompt preset manages layers, tail content and stable prefix hash", async 
   expect(app.value("id:prompt-preset-name")).toBe("默认预设");
 
   await app.press("id:prompt-preset-use-default");
-  await app.waitFor("text:已切换到内置默认分层", {
-    timeout: 15000,
-  });
+  await app.wait(150);
   await app.waitUntil(
     () =>
       app
@@ -330,7 +321,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
   await app.press("id:import-prompt-preset");
   await pickDeviceFile(app);
   await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已导入预设：破限预设")),
+    () => app.value("id:prompt-preset-name") === "破限预设",
     { timeout: 15000 },
   );
   expect(app.value("id:prompt-preset-name")).toBe("破限预设");
@@ -354,9 +345,7 @@ test("prompt preset imports SillyTavern JSON with jailbreak and prompt order", a
   );
 
   await app.press("id:prompt-preset-use-default");
-  await app.waitFor("text:已切换到内置默认分层", {
-    timeout: 15000,
-  });
+  await app.wait(150);
 });
 
 test("builtin jailbreak preset can be enabled with one click", async () => {
@@ -369,7 +358,10 @@ test("builtin jailbreak preset can be enabled with one click", async () => {
 
   await app.press("id:prompt-more");
   await app.press("id:builtin-jailbreak-preset");
-  await app.waitFor("text:已启用内置破限预设", { timeout: 15000 });
+  await app.waitUntil(
+    () => app.value("id:prompt-preset-name") === "内置破限",
+    { timeout: 15000 },
+  );
   expect(app.value("id:prompt-preset-name")).toBe("内置破限");
   expect(app.value("id:prompt-post-history")).toContain("虚构情境指令");
 
@@ -384,7 +376,5 @@ test("builtin jailbreak preset can be enabled with one click", async () => {
   );
 
   await app.press("id:prompt-preset-use-default");
-  await app.waitFor("text:已切换到内置默认分层", {
-    timeout: 15000,
-  });
+  await app.wait(150);
 });

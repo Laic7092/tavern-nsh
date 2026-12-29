@@ -20,7 +20,6 @@ test("quick replies can be created, edited, used and deleted", async () => {
   await app.type("id:quick-reply-label-1", "告别");
   await app.type("id:quick-reply-message-1", "后会有期");
   await app.waitFor("id:quick-reply-set-测试快捷集", { timeout: 15000 });
-  expect(app.texts().some((text) => text.includes("已保存"))).toBe(true);
   await app.press("id:quick-reply-copy-1");
   await app.waitUntil(
     () => app.clipboard() === "后会有期",

@@ -44,10 +44,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
   });
 
   function persist(patch: Parameters<typeof updatePreferences>[0]) {
-    void updatePreferences(
-      patch,
-      preferences().locale === "en" ? "Preferences saved" : "已保存偏好设置",
-    );
+    void updatePreferences(patch);
   }
 
   const folderName = signal("");
@@ -375,39 +372,31 @@ export function MediaSettingsPage() {
         translation_target_language: language,
       });
       if (!savedPrefs) return;
-      const updated = await saveMediaSettings(
-        {
-          image: {
-            base_url: imageBaseUrl(),
-            model: imageModel(),
-            size: imageSize(),
-            api_key: imageKey(),
-          },
-          tts: {
-            base_url: ttsBaseUrl(),
-            model: ttsModel(),
-            voice: ttsVoice(),
-            format: ttsFormat(),
-            api_key: ttsKey(),
-          },
-          stt: {
-            base_url: sttBaseUrl(),
-            model: sttModel(),
-            language: sttLanguage(),
-            api_key: sttKey(),
-          },
+      const updated = await saveMediaSettings({
+        image: {
+          base_url: imageBaseUrl(),
+          model: imageModel(),
+          size: imageSize(),
+          api_key: imageKey(),
         },
-        "",
-      );
+        tts: {
+          base_url: ttsBaseUrl(),
+          model: ttsModel(),
+          voice: ttsVoice(),
+          format: ttsFormat(),
+          api_key: ttsKey(),
+        },
+        stt: {
+          base_url: sttBaseUrl(),
+          model: sttModel(),
+          language: sttLanguage(),
+          api_key: sttKey(),
+        },
+      });
       if (!updated) return;
       imageKey.set("");
       ttsKey.set("");
       sttKey.set("");
-      mediaNotice.set(
-        preferences().locale === "en"
-          ? "Media settings saved"
-          : "翻译与媒体设置已保存",
-      );
     } finally {
       saving.set(false);
     }

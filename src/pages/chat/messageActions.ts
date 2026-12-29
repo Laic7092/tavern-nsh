@@ -150,7 +150,6 @@ export function applyTokenAlternative(
       .join("");
     setTokenDialogIndex(-1);
     void editMessage(character, chat.file_name, messageIndex, text);
-    notice.set("已应用候选 Token");
   }
 
 export function runMessageAction(

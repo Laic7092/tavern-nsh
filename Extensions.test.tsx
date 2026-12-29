@@ -106,9 +106,6 @@ test("extension packages validate, import applied content, disable, enable and r
   await app.press("id:extensions-import");
   await pickDeviceFile(app);
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
-  expect(
-    app.texts().some((text) => text.includes("已导入扩展包：示例扩展包")),
-  ).toBe(true);
   expect(app.texts().some((text) => text.includes("快捷回复 1"))).toBe(true);
   expect(app.texts().some((text) => text.includes("主题"))).toBe(true);
 
@@ -137,10 +134,7 @@ test("extension packages validate, import applied content, disable, enable and r
   await app.press("id:panel-entry-extensions");
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
   await app.press("id:extension-toggle-demo-pack");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("扩展包已停用")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
   await app.press("id:overlay-close");
   await app.press("id:open-panel");
   await app.press("id:panel-entry-extensions");
@@ -160,10 +154,7 @@ test("extension packages validate, import applied content, disable, enable and r
   await app.press("id:panel-entry-extensions");
   await app.waitFor("id:extension-package-demo-pack", { timeout: 15000 });
   await app.press("id:extension-toggle-demo-pack");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("扩展包已启用")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
   await app.press("id:overlay-close");
   await app.press("id:open-panel");
   await app.press("id:panel-entry-extensions");
@@ -179,7 +170,6 @@ test("extension packages validate, import applied content, disable, enable and r
   await app.waitUntil(() => !app.shows("id:extension-package-demo-pack"), {
     timeout: 15000,
   });
-  expect(app.texts().some((text) => text.includes("扩展包已移除"))).toBe(true);
   await app.press("id:overlay-close");
   await app.press("id:open-panel");
   await app.press("id:panel-entry-extensions");

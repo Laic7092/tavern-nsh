@@ -195,7 +195,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       };
       await saveOptions(data);
       savedModulesSnapshot.set(snapshot);
-      pageNotice.set("提示词模块设置已保存");
     } catch (caught) {
       error.set(`保存模块设置失败：${messageOf(caught)}`);
     } finally {
@@ -343,7 +342,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       if (record) {
         selectedPresetId.set(record.id);
         applyPreset(record);
-        pageNotice.set(`已启用预设：${record.name}`);
       }
     } catch (caught) {
       error.set(`启用预设失败：${messageOf(caught)}`);
@@ -352,7 +350,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
     }
   }
 
-  async function activateDefaultPreset(message: string) {
+  async function activateDefaultPreset() {
     if (presetSaving() || presetImporting()) return;
     presetSaving.set(true);
     error.set("");
@@ -361,7 +359,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       await savePromptPreset(null);
       selectedPresetId.set("");
         applyPreset(null);
-      pageNotice.set(message);
     } catch (caught) {
       error.set(`切换内置默认预设失败：${messageOf(caught)}`);
     } finally {
@@ -389,7 +386,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       const saved = await savePromptPreset(copy);
       if (saved) {
         applyPresetRecord(saved);
-        pageNotice.set(`已复制预设：${saved.name}`);
       }
     } catch (caught) {
       error.set(`复制预设失败：${messageOf(caught)}`);
@@ -417,7 +413,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       if (selectedPresetId() === preset.id) {
         applyPresetRecord(active);
       }
-      pageNotice.set(`已删除预设：${preset.name}`);
     } catch (caught) {
       error.set(`删除预设失败：${messageOf(caught)}`);
     } finally {
@@ -455,7 +450,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       const saved = await savePromptPreset(payload);
       if (saved) {
         applyPresetRecord(saved);
-        pageNotice.set("提示词预设已保存");
       }
     } catch (caught) {
       error.set(`保存预设失败：${messageOf(caught)}`);
@@ -483,7 +477,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       if (saved) {
         applyPresetRecord(saved);
       }
-      pageNotice.set("已启用内置破限预设");
     } catch (caught) {
       error.set(`启用内置破限失败：${messageOf(caught)}`);
     } finally {
@@ -508,11 +501,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       if (saved) {
         applyPresetRecord(saved);
       }
-      pageNotice.set(
-        `已导入预设：${saved?.name || preset.name}（${
-          saved?.layers?.length ?? preset.layers?.length ?? 0
-        } 层）`,
-      );
     } catch (caught) {
       error.set(`导入预设失败：${messageOf(caught)}`);
     } finally {
@@ -530,7 +518,6 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       applyPreset(config().prompt_preset);
     }
     error.set("");
-    pageNotice.set("已恢复已保存的提示词预设");
   }
 
   function resetDefaultLayers() {
@@ -667,7 +654,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 tone="outline"
                 disabled={presetSaving()}
                 onPress={() =>
-                  void activateDefaultPreset("已切换到内置默认分层")
+                  void activateDefaultPreset()
                 }
               />
             ) : null}

@@ -105,16 +105,12 @@ export function ConversationContext(props: {
   void loadWorldBooks();
   void refreshConversationBindings();
 
-  async function patchBindings(
-    patch: Record<string, unknown>,
-    message: string,
-  ) {
+  async function patchBindings(patch: Record<string, unknown>) {
     if (bindingsSaving()) return;
     try {
       bindingsSaving.set(true);
       chatError.set("");
       await updateChatBindings(patch);
-      notice.set(message);
     } catch (error) {
       chatError.set(`更新聊天绑定失败：${messageOf(error)}`);
     } finally {
@@ -128,8 +124,6 @@ export function ConversationContext(props: {
     try {
       chatError.set("");
       await setGroupSpeaker(group.id, speakerId);
-      const member = group.members.find((item) => item.character === speakerId);
-      notice.set(`已切换发言者：${member?.name ?? speakerId}`);
     } catch (error) {
       chatError.set(`切换发言者失败：${messageOf(error)}`);
     }
@@ -469,10 +463,7 @@ export function ConversationContext(props: {
               value={chatBindings()?.persona_id ?? ""}
               accessibilityLabel="聊天人设"
               onChange={(event) => {
-                void patchBindings(
-                  { persona_id: event.value || null },
-                  "聊天人设绑定已更新",
-                );
+                void patchBindings({ persona_id: event.value || null });
               }}
             />
             <Text
@@ -502,10 +493,7 @@ export function ConversationContext(props: {
               value={chatBindings()?.prompt_preset_id ?? ""}
               accessibilityLabel="聊天提示词预设"
               onChange={(event) => {
-                void patchBindings(
-                  { prompt_preset_id: event.value || null },
-                  "聊天提示词预设已更新",
-                );
+                void patchBindings({ prompt_preset_id: event.value || null });
               }}
             />
             <Text class="text-xs text-muted-foreground">
@@ -558,10 +546,7 @@ export function ConversationContext(props: {
                             const next = base.includes(book().file_id)
                               ? base.filter((id) => id !== book().file_id)
                               : [...base, book().file_id];
-                            void patchBindings(
-                              { active_world_books: next },
-                              "聊天世界书绑定已更新",
-                            );
+                            void patchBindings({ active_world_books: next });
                           }}
                         />
                       </View>
@@ -575,10 +560,10 @@ export function ConversationContext(props: {
                     tone="ghost"
                     disabled={bindingsSaving()}
                     onPress={() =>
-                      void patchBindings(
-                        { active_world_books: null, chat_lore: null },
-                        "已恢复跟随全局世界书",
-                      )
+                      void patchBindings({
+                        active_world_books: null,
+                        chat_lore: null,
+                      })
                     }
                   />
                   {chatBindings()?.chat_lore ? (
@@ -612,10 +597,7 @@ export function ConversationContext(props: {
               value={chatBindings()?.chat_lore ?? ""}
               accessibilityLabel="聊天世界书"
               onChange={(event) => {
-                void patchBindings(
-                  { chat_lore: event.value || null },
-                  "聊天世界书已更新",
-                );
+                void patchBindings({ chat_lore: event.value || null });
               }}
             />
             <Field
@@ -634,15 +616,12 @@ export function ConversationContext(props: {
                 tone="outline"
                 disabled={bindingsSaving()}
                 onPress={() =>
-                  void patchBindings(
-                    {
-                      prompt_override:
-                        promptOverrideDraft().trim() === ""
-                          ? null
-                          : promptOverrideDraft().trim(),
-                    },
-                    "聊天附加提示词已保存",
-                  )
+                  void patchBindings({
+                    prompt_override:
+                      promptOverrideDraft().trim() === ""
+                        ? null
+                        : promptOverrideDraft().trim(),
+                  })
                 }
               />
             </View>

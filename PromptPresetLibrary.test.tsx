@@ -50,7 +50,10 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   );
 
   await app.press("id:prompt-preset-use-预设 A");
-  await app.waitFor("text:已启用预设：预设 A", { timeout: 15000 });
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("当前预设：预设 A")),
+    { timeout: 15000 },
+  );
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("当前预设：预设 A")),
     { timeout: 15000 },
@@ -71,20 +74,15 @@ test("prompt presets can be managed as a multi-entry library", async () => {
   await app.press("id:prompt-preset-duplicate-预设 A");
   await app.waitFor("id:prompt-preset-row-预设 A 副本", { timeout: 15000 });
   await app.waitUntil(
-    () =>
-      app.texts().some((text) => text.includes("已复制预设：预设 A 副本")) &&
-      app.texts().some((text) => text.includes("当前预设：预设 A 副本")),
+    () => app.texts().some((text) => text.includes("当前预设：预设 A 副本")),
     { timeout: 15000 },
   );
 
   await app.press("id:prompt-preset-more-预设 B");
   await app.press("id:prompt-preset-delete-预设 B");
-  await app.waitUntil(
-    () =>
-      !app.shows("id:prompt-preset-row-预设 B") &&
-      app.texts().some((text) => text.includes("已删除预设：预设 B")),
-    { timeout: 15000 },
-  );
+  await app.waitUntil(() => !app.shows("id:prompt-preset-row-预设 B"), {
+    timeout: 15000,
+  });
   expect(app.shows("id:prompt-preset-row-预设 A 副本")).toBe(true);
 
   await app.press("id:prompt-preset-more-预设 A 副本");
@@ -113,7 +111,7 @@ test("prompt presets can be managed as a multi-entry library", async () => {
     { timeout: 15000 },
   );
   await app.press("id:prompt-preset-use-default");
-  await app.waitFor("text:已切换到内置默认分层", { timeout: 15000 });
+  await app.wait(150);
   await app.waitUntil(
     () =>
       app.texts().some((text) => text.includes("当前使用内置默认分层")) &&

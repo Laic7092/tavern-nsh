@@ -1,14 +1,14 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
-import { page, panelSection, panelSubTab, selectPanelSection, type PanelSection } from "../store";
+import { page, panelSection, panelStack, panelSubTab, selectPanelSection, type PanelSection } from "../store";
 import { isCompact } from "../adaptation";
 
-import { ActionButton } from "../components/ui";
+import { ActionButton, PageScaffold } from "../components/ui";
+import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { AppIcon } from "../icons";
 import { PANEL_ENTRIES, type PanelEntry } from "../panelEntries";
 import { t } from "../i18n";
 import { CharactersPage } from "./CharactersPage";
-import { GroupPage } from "./GroupPage";
 import { PersonaPage } from "./PersonaPage";
 import { WorldInfoPage } from "./WorldInfoPage";
 import { PromptPage } from "./PromptPage";
@@ -169,23 +169,7 @@ function TabbedSection(props: { section: string; tabs: SectionTab[] }) {
 }
 
 function CharactersSection() {
-  return (
-    <TabbedSection
-      section="characters"
-      tabs={[
-        {
-          key: "characters",
-          label: t("library.characters"),
-          render: () => <CharactersPage />,
-        },
-        {
-          key: "groups",
-          label: t("library.groups"),
-          render: () => <GroupPage />,
-        },
-      ]}
-    />
-  );
+  return <CharactersPage />;
 }
 
 function UserSettingsSection() {
@@ -238,6 +222,16 @@ function ExtensionsSection() {
   );
 }
 
+function PanelHome() {
+  return (
+    <LibrarySectionFrame testID="panel-home" title={t("shell.panel")}>
+      <PageScaffold testID="panel-home-list" maxWidth={860}>
+        <PanelEntries />
+      </PageScaffold>
+    </LibrarySectionFrame>
+  );
+}
+
 function sectionContent(section: PanelSection) {
   switch (section) {
     case "ai-config":
@@ -262,7 +256,15 @@ function sectionContent(section: PanelSection) {
 }
 
 export function PanelPage() {
-  const visibleSection = computed<PanelSection | null>(() => panelSection());
+  const panelHomeActive = computed(
+    () =>
+      isCompact() &&
+      (panelStack.routes()[panelStack.routes().length - 1] ?? "home") ===
+        "home",
+  );
+  const visibleSection = computed<PanelSection | null>(() =>
+    panelHomeActive() ? null : panelSection(),
+  );
   const seen = {} as Record<PanelSection, () => boolean>;
   for (const entry of ALL_ENTRIES) {
     seen[entry.section] = visitedSection(entry.section, visibleSection);
@@ -271,7 +273,19 @@ export function PanelPage() {
   return (
     <View testID="panel-desktop" class="flex-1 flex-row bg-background">
       {isCompact() ? null : <PanelSidebar />}
-      <View class="flex-1 flex-col">
+      {isCompact() ? (
+        <View
+          testID="panel-home-host"
+          class="flex-1 flex-col"
+          style={{ display: panelHomeActive() ? "flex" : "none" }}
+        >
+          <PanelHome />
+        </View>
+      ) : null}
+      <View
+        class="flex-1 flex-col"
+        style={{ display: panelHomeActive() ? "none" : "flex" }}
+      >
         <Each of={ALL_ENTRIES} key={(entry) => entry.section}>
           {(entry) => {
             const active = () => panelSection() === entry().section;

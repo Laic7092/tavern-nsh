@@ -35,7 +35,7 @@ async function configureModel(app: Awaited<ReturnType<typeof openTestApp>>) {
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "demo-model");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:overlay-close");
   await app.waitFor("id:message-input", { timeout: 15000 });
 }
@@ -64,8 +64,7 @@ test("groups can be created, edited, started and send messages", async () => {
 
   await app.press("id:open-panel");
   await app.press("id:panel-entry-characters");
-  await app.press("id:panel-tab-characters-groups");
-  await app.waitFor("id:groups-panel", { timeout: 15000 });
+  await app.waitFor("id:group-new", { timeout: 15000 });
   await app.press("id:group-new");
   await app.waitFor("id:group-name", { timeout: 15000 });
   await app.type("id:group-name", "测试群聊");
@@ -90,7 +89,7 @@ test("groups can be created, edited, started and send messages", async () => {
   );
   await app.press("id:group-active-伙伴");
   await app.press("id:save-group");
-  await app.waitFor("text:已保存群聊：测试群聊", { timeout: 15000 });
+  await app.wait(150);
   await app.waitFor("role:button[开始群聊 测试群聊]", { timeout: 15000 });
 
   await app.press("role:button[开始群聊 测试群聊]");
@@ -100,7 +99,7 @@ test("groups can be created, edited, started and send messages", async () => {
   await app.press("id:chat-context");
   await app.waitFor("id:group-speaker-panel", { timeout: 15000 });
   await app.press("id:group-speaker-伙伴");
-  await app.waitFor("text:已切换发言者：伙伴", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:close-context");
   await app.waitUntil(() => !app.shows("id:context-panel"), {
     timeout: 15000,
@@ -115,7 +114,6 @@ test("groups can be created, edited, started and send messages", async () => {
 
   await app.press("id:open-panel");
   await app.press("id:panel-entry-characters");
-  await app.press("id:panel-tab-characters-groups");
   await app.waitFor("role:button[更多群聊操作 测试群聊]", { timeout: 15000 });
   await app.press("role:button[更多群聊操作 测试群聊]");
   await app.waitFor("text:编辑群聊", { timeout: 15000 });
@@ -127,10 +125,7 @@ test("groups can be created, edited, started and send messages", async () => {
   await app.press("role:button[更多群聊操作 测试群聊]");
   await app.waitFor("text:删除群聊", { timeout: 15000 });
   await app.press("text:删除群聊");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("群聊已删除")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
   await app.waitUntil(
     () => !app.shows("role:button[开始群聊 测试群聊]"),
     { timeout: 15000 },

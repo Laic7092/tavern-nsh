@@ -107,10 +107,6 @@ test("checkpoints save, restore with backup and delete", async () => {
   await app.waitFor("id:checkpoints-dialog");
   await app.type("id:checkpoint-name-input", "存档A");
   await app.press("id:save-checkpoint");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("检查点已保存")),
-    { timeout: 15000 },
-  );
   await app.waitFor("text:存档A", { timeout: 15000 });
   await app.press("id:close-checkpoints");
   await app.waitUntil(() => !app.shows("id:checkpoints-dialog"), {
@@ -133,9 +129,7 @@ test("checkpoints save, restore with backup and delete", async () => {
   await app.waitFor("id:confirm-restore-checkpoint-0");
   await app.press("id:confirm-restore-checkpoint-0");
   await app.waitUntil(
-    () =>
-      app.texts().some((text) => text.includes("已恢复检查点")) &&
-      app.texts().some((text) => text.includes("终点消息")),
+    () => app.texts().some((text) => text.includes("终点消息")),
     { timeout: 15000 },
   );
   await app.waitUntil(() => !app.shows("id:checkpoints-dialog"), {
@@ -188,10 +182,7 @@ test("prompt modules configure author note, context template, instruct mode and 
   await app.type("id:prompt-utility-continue", "自定义续写指令");
   await app.type("id:prompt-stop-strings", "STOP\nEND");
   await app.press("id:save-prompt-modules");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("提示词模块设置已保存")),
-    { timeout: 15000 },
-  );
+  await app.wait(180);
 
   await app.press("id:toggle-prompt-preview");
   await app.press("id:prompt-preview-button");
@@ -236,10 +227,6 @@ test("chat summary manual edit, injection and clear with graceful no-model error
   await app.type("id:summary-edit-input", "摘要：主角在图书馆找到密信");
   await app.press("id:save-summary");
   await app.waitUntil(
-    () => app.texts().some((text) => text.includes("摘要已保存")),
-    { timeout: 15000 },
-  );
-  await app.waitUntil(
     () =>
       app
         .texts()
@@ -260,10 +247,6 @@ test("chat summary manual edit, injection and clear with graceful no-model error
   await app.press("id:summary-clear");
   await app.waitFor("id:confirm-clear-summary");
   await app.press("id:confirm-clear-summary");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("摘要已清除")),
-    { timeout: 15000 },
-  );
   await app.press("id:prompt-preview-button");
   await app.waitUntil(
     () =>
@@ -431,7 +414,7 @@ test("world book export, alternate greetings editing and character favorites/fil
 
   await app.press("id:character-favorite-Beta");
   await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已收藏角色：Beta")),
+    () => app.texts().some((text) => text.includes("★")),
     { timeout: 15000 },
   );
 

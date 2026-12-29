@@ -25,8 +25,6 @@ export type PanelSection =
 export type Page = "chat" | "panel" | "search";
 export type PanelRoute = "home" | PanelSection;
 export type ChatRoute = "list" | "chat" | "context" | "checkpoints";
-
-export const page = signal<Page>("chat");
 /** Requests the characters section to open on its list or a character detail. */
 export const characterDeepLink = signal<
   { id: number; avatar: string; target: "list" | "detail" } | null
@@ -56,11 +54,24 @@ export function openChatPane() {
  */
 export const panelVisited = signal(false);
 export const searchVisited = signal(false);
+export const appStack = createNavStack<Page>(["chat"]);
+export const page = computed<Page>(() => {
+  const routes = appStack.routes();
+  return routes[routes.length - 1] ?? "chat";
+});
 export function showPage(next: Page) {
   batch(() => {
     if (next === "panel") panelVisited.set(true);
     if (next === "search") searchVisited.set(true);
-    page.set(next);
+    const routes = appStack.routes();
+    const top = routes[routes.length - 1] ?? "chat";
+    if (next === "chat") {
+      if (routes.length !== 1 || routes[0] !== "chat") {
+        appStack.setRoutes(["chat"]);
+      }
+    } else if (top !== next) {
+      appStack.setRoutes(["chat", next]);
+    }
   });
 }
 export function closeOverlay() {
@@ -94,7 +105,7 @@ function setPanelSection(
   preserveCharacterDetail = false,
 ) {
   panelSubTab.set(subTab);
-  panelStack.setRoutes([section]);
+  panelStack.setRoutes(isCompact() ? ["home", section] : [section]);
   if (section === "characters" && !preserveCharacterDetail) {
     characterDeepLinkSeq += 1;
     characterDeepLink.set({
@@ -120,7 +131,11 @@ export function openPanel(section?: PanelSection) {
     return;
   }
   panelOrigin.set(page() === "search" ? "search" : "chat");
-  setPanelSection(panelSection(), "", false);
+  if (isCompact()) {
+    panelStack.setRoutes(["home"]);
+  } else {
+    setPanelSection(panelSection(), "", false);
+  }
   showPage("panel");
 }
 /** Panel back always returns to the surface that opened it. */
@@ -330,7 +345,6 @@ export async function saveGroup(group: Partial<GroupInfo>): Promise<GroupInfo | 
     if (current && isGroupCharacter(current) && current.group_id === saved.id) {
       selected.set(groupVirtualCharacter(saved));
     }
-    notice.set(`已保存群聊：${saved.name}`);
     return saved;
   } catch (error) {
     groupError.set(`保存群聊失败：${messageOf(error)}`);
@@ -353,7 +367,6 @@ export async function deleteGroup(groupId: string) {
       contextStats.set(null);
     }
     await refreshGroups();
-    notice.set("群聊已删除");
   } catch (error) {
     groupError.set(`删除群聊失败：${messageOf(error)}`);
   }
@@ -369,7 +382,6 @@ export async function importGroup(json: string): Promise<GroupInfo> {
     notice.set("");
     const group = JSON.parse(await Tavern.importGroup(json)) as GroupInfo;
     await refreshGroups();
-    notice.set(`已导入群聊：${group.name}`);
     return group;
   } catch (error) {
     groupError.set(`导入群聊失败：${messageOf(error)}`);
@@ -585,13 +597,6 @@ export async function deleteChat(
       const next = list[0];
       if (next) await reloadChat(character, next.file_name);
     }
-    notice.set(
-      mode === "tree"
-        ? "已删除分支树"
-        : mode === "promote"
-          ? "已删除分支，子分支已上移"
-          : "聊天已删除",
-    );
   } catch (error) {
     chatError.set(`删除聊天失败：${messageOf(error)}`);
   }
@@ -624,7 +629,6 @@ export async function renameChat(
     } else {
       currentChat.set(null);
     }
-    notice.set("聊天已重命名");
     return true;
   } catch (error) {
     chatError.set(`重命名失败：${messageOf(error)}`);
@@ -648,7 +652,6 @@ export async function editMessage(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("消息已修改");
   } catch (error) {
     chatError.set(`修改消息失败：${messageOf(error)}`);
   }
@@ -676,13 +679,6 @@ export async function setMessageVisibility(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set(
-      visibility === "visible"
-        ? "消息已恢复显示"
-        : visibility === "hidden"
-          ? "消息已隐藏（不进入提示词）"
-          : "消息已设为仅提示词",
-    );
   } catch (error) {
     chatError.set(`设置消息可见性失败：${messageOf(error)}`);
   }
@@ -708,7 +704,6 @@ export async function deleteMessage(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("消息已删除");
   } catch (error) {
     chatError.set(`删除消息失败：${messageOf(error)}`);
   }
@@ -735,7 +730,6 @@ export async function restoreDeletedMessage() {
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("已恢复消息");
   } catch (error) {
     chatError.set(`恢复消息失败：${messageOf(error)}`);
   }
@@ -764,7 +758,6 @@ export async function branchChat(
     );
     await refreshChatList(character);
     await reloadChat(character, created);
-    notice.set(`已创建分支：${created}`);
   } catch (error) {
     chatError.set(`创建分支失败：${messageOf(error)}`);
   }
@@ -866,7 +859,6 @@ export async function deleteSwipe(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("候选回复已删除");
   } catch (error) {
     chatError.set(`删除候选回复失败：${messageOf(error)}`);
   }
@@ -880,7 +872,6 @@ export async function duplicateChat(character: CharacterItem, file: string) {
     const created = await Tavern.duplicateChat(characterId(character), file, "");
     await refreshChatList(character);
     await reloadChat(character, created);
-    notice.set(`已复制聊天：${created}`);
   } catch (error) {
     chatError.set(`复制聊天失败：${messageOf(error)}`);
   }
@@ -925,7 +916,6 @@ export async function importChat() {
     const created = await Tavern.importChat(characterId(character), picked.name, content);
     await refreshChatList(character);
     await reloadChat(character, created);
-    notice.set(`已导入聊天：${created}`);
   } catch (error) {
     chatError.set(`导入聊天失败：${messageOf(error)}`);
   }
@@ -1031,7 +1021,6 @@ export async function importCharacter() {
     ) as ImportCharacterResult;
     await refreshCharactersInternal(result.character.avatar);
     await showCharacterDetail(result.character);
-    notice.set(`已导入：${result.character.name}`);
   } catch (error) {
     charactersError.set(`导入失败：${messageOf(error)}`);
   } finally {
@@ -1084,7 +1073,6 @@ export async function createCharacter(
     created = await applyCharacterAvatar(created, avatarBytes);
     await refreshCharactersInternal(created.avatar);
     await showCharacterDetail(created);
-    notice.set(`已创建角色：${created.name}`);
     return true;
   } catch (error) {
     charactersError.set(`创建失败：${messageOf(error)}`);
@@ -1113,7 +1101,6 @@ export async function updateCharacter(
     if (selected()?.avatar === updated.avatar) {
       selected.set(updated);
     }
-    notice.set(`已保存角色：${updated.name}`);
     return true;
   } catch (error) {
     charactersError.set(`保存失败：${messageOf(error)}`);
@@ -1130,7 +1117,6 @@ export async function duplicateCharacter(character: CharacterItem) {
     ) as CharacterItem;
     await refreshCharactersInternal(duplicated.avatar);
     await showCharacterDetail(duplicated);
-    notice.set(`已复制角色：${duplicated.name}`);
   } catch (error) {
     charactersError.set(`复制失败：${messageOf(error)}`);
   }
@@ -1190,7 +1176,6 @@ export async function deleteCharacter(character: CharacterItem) {
     } else {
       characterDetail.set(null);
     }
-    notice.set(`已删除：${character.name}`);
   } catch (error) {
     charactersError.set(`删除失败：${messageOf(error)}`);
   }
@@ -1285,9 +1270,6 @@ export async function toggleActiveWorldBook(fileId: string) {
       ? current.filter((name) => name !== fileId)
       : [...current, fileId];
     await saveOptions({ active_world_books: next });
-    worldNotice.set(
-      next.includes(fileId) ? `已启用到提示词：${fileId}` : `已停用：${fileId}`,
-    );
   } catch (error) {
     worldError.set(`切换启用失败：${messageOf(error)}`);
   }
@@ -1378,6 +1360,7 @@ async function runGeneration(
   afterStart: (() => Promise<void>) | undefined,
   action: GenerationAction,
   targetIndex = -1,
+  onStartFailure?: () => void,
 ) {
   if (sending()) return;
   batch(() => {
@@ -1388,8 +1371,10 @@ async function runGeneration(
   });
   chatError.set("");
   notice.set("");
+  let started = false;
   try {
     const id = await start();
+    started = true;
     streamId.set(id);
     if (afterStart) await afterStart();
     await pollGeneration(id, character, file);
@@ -1400,6 +1385,7 @@ async function runGeneration(
       streamingText.set("");
       chatError.set(messageOf(error));
     });
+    if (!started && onStartFailure) onStartFailure();
     await reloadChat(character, file);
   } finally {
     batch(() => {
@@ -1465,7 +1451,6 @@ export async function removeMessageAttachment(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("已移除附件");
   } catch (error) {
     chatError.set(`移除附件失败：${messageOf(error)}`);
   }
@@ -1492,7 +1477,6 @@ export async function addMessageAttachment(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("已添加附件");
   } catch (error) {
     chatError.set(`添加附件失败：${messageOf(error)}`);
   }
@@ -1520,7 +1504,6 @@ export async function translateMessage(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("消息已翻译");
   } catch (error) {
     chatError.set(`翻译失败：${messageOf(error)}`);
   } finally {
@@ -1543,7 +1526,6 @@ export async function clearMessageTranslation(
     contextStats.set(null);
     currentChat.set(chat);
     await refreshChatList(character);
-    notice.set("已移除译文");
   } catch (error) {
     chatError.set(`移除译文失败：${messageOf(error)}`);
   }
@@ -1582,6 +1564,13 @@ export async function sendMessage() {
           : Tavern.sendMessage(characterId(character), file, text),
     () => reloadChat(character, file),
     "send",
+    -1,
+    () => {
+      if (draft().trim() === "") draft.set(text);
+      if (pendingAttachments().length === 0 && attachments.length > 0) {
+        pendingAttachments.set(attachments);
+      }
+    },
   );
 }
 
@@ -1729,7 +1718,6 @@ export async function saveChatSummary(text: string): Promise<boolean> {
     ) as ChatData;
     contextStats.set(null);
     currentChat.set(updated);
-    notice.set(text.trim() ? "摘要已保存" : "摘要已清除");
     return true;
   } catch (error) {
     chatError.set(`保存摘要失败：${messageOf(error)}`);
@@ -1749,7 +1737,6 @@ export async function clearChatSummary(): Promise<boolean> {
     ) as ChatData;
     contextStats.set(null);
     currentChat.set(updated);
-    notice.set("摘要已清除");
     return true;
   } catch (error) {
     chatError.set(`清除摘要失败：${messageOf(error)}`);
@@ -1774,7 +1761,6 @@ export async function summarizeChatWithModel(): Promise<boolean> {
     ) as ChatData;
     contextStats.set(null);
     currentChat.set(updated);
-    notice.set("摘要已生成");
     return true;
   } catch (error) {
     chatError.set(`生成摘要失败：${messageOf(error)}`);
@@ -1808,7 +1794,6 @@ export async function saveChatCheckpoint(
       position,
     );
     const list = JSON.parse(raw) as ChatCheckpointItem[];
-    notice.set("检查点已保存");
     return list;
   } catch (error) {
     chatError.set(`保存检查点失败：${messageOf(error)}`);
@@ -1857,7 +1842,6 @@ export async function deleteChatCheckpoint(
       id,
     );
     const list = JSON.parse(raw) as ChatCheckpointItem[];
-    notice.set("检查点已删除");
     return list;
   } catch (error) {
     chatError.set(`删除检查点失败：${messageOf(error)}`);
@@ -1963,9 +1947,6 @@ export async function toggleCharacterFavorite(
   const fields = characterFieldsOf(character);
   fields.fav = !(character.fav === true);
   const ok = await updateCharacter(character, fields);
-  if (ok) {
-    notice.set(fields.fav ? `已收藏角色：${character.name}` : `已取消收藏：${character.name}`);
-  }
   return ok;
 }
 
@@ -2143,7 +2124,6 @@ export async function importChatLore() {
     chatBindings.set(view);
     const list = JSON.parse(await Tavern.listWorldBooks()) as WorldBookItem[];
     worldBooks.set(list);
-    notice.set(`已导入聊天世界书：${view.chat_lore ?? picked.name}`);
   } catch (error) {
     chatError.set(`导入聊天世界书失败：${messageOf(error)}`);
   }
@@ -2304,7 +2284,6 @@ export async function importWorldBook() {
       await Tavern.importWorldBook(picked.name, picked.bytes),
     ) as { name: string };
     await loadWorldBooks(result.name);
-    worldNotice.set(`已导入世界书：${result.name}`);
   } catch (error) {
     worldError.set(`导入世界书失败：${messageOf(error)}`);
   }
@@ -2326,7 +2305,6 @@ export async function deleteWorldBook(book: WorldBookItem) {
       await saveOptions({ active_world_books: remaining });
     }
     await loadWorldBooks();
-    worldNotice.set(`已删除世界书：${book.name}`);
   } catch (error) {
     worldError.set(`删除世界书失败：${messageOf(error)}`);
   }
@@ -2342,7 +2320,6 @@ export async function saveWorldEntry(
     worldNotice.set("");
     await Tavern.saveWorldEntry(fileId, entryId, JSON.stringify(patch));
     await reloadWorldEntries(fileId);
-    worldNotice.set("条目已保存");
   } catch (error) {
     worldError.set(`保存条目失败：${messageOf(error)}`);
   }
@@ -2354,7 +2331,6 @@ export async function addWorldEntry(fileId: string, patch: WorldEntryPatch) {
     worldNotice.set("");
     await Tavern.addWorldEntry(fileId, JSON.stringify(patch));
     await reloadWorldEntries(fileId);
-    worldNotice.set("条目已添加");
   } catch (error) {
     worldError.set(`添加条目失败：${messageOf(error)}`);
   }
@@ -2366,7 +2342,6 @@ export async function deleteWorldEntry(fileId: string, entryId: string) {
     worldNotice.set("");
     await Tavern.deleteWorldEntry(fileId, entryId);
     await reloadWorldEntries(fileId);
-    worldNotice.set("条目已删除");
   } catch (error) {
     worldError.set(`删除条目失败：${messageOf(error)}`);
   }

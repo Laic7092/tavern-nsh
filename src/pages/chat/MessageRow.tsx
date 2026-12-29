@@ -26,7 +26,7 @@ import {
   messageActionItems,
   runMessageAction,
 } from "./messageActions";
-import { messageAttachmentTray } from "./MessageAttachments";
+import { MessageAttachmentTray } from "./MessageAttachments";
 import { groupSpeakerCharacter, groupActiveSpeakerName } from "./chatGroup";
 import { useChat } from "./context";
 
@@ -82,6 +82,18 @@ export function MessageRow(props: MessageRowProps) {
       ttsBusy: session.media.ttsBusy(),
     }),
   );
+  function runAction(action: string) {
+    runMessageAction(index(), message(), isLast(), action, {
+      openCheckpoints: (position: number) =>
+        void session.checkpoints.openCheckpointsDialog(position),
+      openImageDialog: session.media.openImageDialog,
+      speakMessage: session.media.speakMessage,
+      setEditingIndex: (value: number) => session.ui.editingIndex.set(value),
+      setEditingText: (value: string) => session.ui.editingText.set(value),
+      setTokenDialogIndex: (value: number) =>
+        session.ui.tokenDialogIndex.set(value),
+    });
+  }
 
     return (
       <View
@@ -195,6 +207,7 @@ export function MessageRow(props: MessageRowProps) {
               <Input
                 testID="message-edit-input"
                 accessibilityLabel="编辑消息"
+                autoFocus
                 value={session.ui.editingText()}
                 multiline
                 onChange={(event: { value: string }) =>
@@ -295,9 +308,9 @@ export function MessageRow(props: MessageRowProps) {
               </Text>
             </View>
           ) : null}
-          {attachments().length > 0
-            ? messageAttachmentTray(message(), index())
-            : null}
+          {attachments().length > 0 ? (
+            <MessageAttachmentTray message={message} index={index} />
+          ) : null}
         </View>
 
         {!isEditing() ? (
@@ -363,22 +376,29 @@ export function MessageRow(props: MessageRowProps) {
                 />
               </View>
             ) : null}
+            <ActionButton
+              testID={`message-copy-${index()}`}
+              label="复制"
+              tone="ghost"
+              class="h-7 px-2"
+              onPress={() => runAction("copy")}
+            />
+            {!message().is_user && isLast() && !sending() ? (
+              <ActionButton
+                testID={`message-regenerate-${index()}`}
+                label="重新生成"
+                tone="ghost"
+                class="h-7 px-2"
+                onPress={() => runAction("regenerate")}
+              />
+            ) : null}
             <MoreMenu
               testID={`message-more-${index()}`}
               tone="ghost"
               accessibilityLabel="消息操作"
               class="h-7 px-2"
               items={actionItems()}
-              onSelect={(id) =>
-                runMessageAction(index(), message(), isLast(), id, {
-                  openCheckpoints: (position: number) => void session.checkpoints.openCheckpointsDialog(position),
-                  openImageDialog: session.media.openImageDialog,
-                  speakMessage: session.media.speakMessage,
-                  setEditingIndex: (value: number) => session.ui.editingIndex.set(value),
-                  setEditingText: (value: string) => session.ui.editingText.set(value),
-                  setTokenDialogIndex: (value: number) => session.ui.tokenDialogIndex.set(value),
-                })
-              }
+              onSelect={runAction}
             />
           </View>
         ) : null}

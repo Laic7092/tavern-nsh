@@ -705,11 +705,6 @@ export function WorldInfoPage() {
       if (settingsSnapshot(worldSettings()) === snapshot) {
         worldSettings.set(draftWorldSettings(updated));
       }
-      worldNotice.set(
-        updated.activation === "keyword"
-          ? "世界书设置已保存：关键词动态模式（触发条目放尾部）"
-          : "世界书设置已保存：静态全量模式（全部进入稳定前缀）",
-      );
     } catch (error) {
       worldError.set(`保存世界书设置失败：${messageOf(error)}`);
     } finally {

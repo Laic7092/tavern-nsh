@@ -1,22 +1,25 @@
 import { effect, signal, untracked } from "nsh";
-import type { ScrollEvent, ScrollRef } from "nsh";
+import type { ListRef, ScrollEvent, ScrollRef } from "nsh";
 import {
   currentChat,
   generationAction,
   generationTargetIndex,
   sending,
-  streamingText,
 } from "../../store";
 import { keyboardHeight } from "../../adaptation";
 
+const AT_BOTTOM_EPSILON = 1;
+const SCROLL_AWAY_THRESHOLD = 120;
+
 export function createChatScroll() {
-  let messageScroll: ScrollRef | null = null;
+  let messageScroll: ScrollRef | ListRef | null = null;
   let lastScrollOffset = 0;
   let scrollFrame: number | null = null;
+  let leftBottom = false;
   const followOutput = signal(true);
   const showScrollToBottom = signal(false);
 
-  function setMessageScroll(node: ScrollRef | null) {
+  function setMessageScroll(node: ScrollRef | ListRef | null) {
     messageScroll = node;
   }
 
@@ -26,6 +29,8 @@ export function createChatScroll() {
       scrollFrame = requestAnimationFrame(() => {
         scrollFrame = null;
         if (followOutput() && messageScroll) {
+          leftBottom = false;
+          showScrollToBottom.set(false);
           messageScroll.scrollToEnd({ animated: false });
         }
       });
@@ -35,7 +40,6 @@ export function createChatScroll() {
   effect(() => {
     currentChat()?.file_name;
     currentChat()?.messages.length;
-    streamingText();
     sending();
     generationAction();
     generationTargetIndex();
@@ -50,18 +54,32 @@ export function createChatScroll() {
     const contentHeight = event.contentSize.height;
     const offset = event.offset.y;
     const distance = contentHeight - offset - event.size.height;
-    const scrolledUp = offset < lastScrollOffset - 0.5;
+    const scrolledUp =
+      offset > 0 && offset < lastScrollOffset - 0.5;
     lastScrollOffset = offset;
+
+    if (distance <= AT_BOTTOM_EPSILON) {
+      if (!followOutput()) followOutput.set(true);
+      if (leftBottom) {
+        leftBottom = false;
+        showScrollToBottom.set(false);
+      }
+      return;
+    }
+
+    // 一旦用户上滑就离开自动跟随，不再在“接近底部”时吸附回底。
     if (scrolledUp) {
       if (followOutput()) followOutput.set(false);
-    } else if (distance < 96) {
-      if (!followOutput()) followOutput.set(true);
+      if (distance > SCROLL_AWAY_THRESHOLD) {
+        leftBottom = true;
+        showScrollToBottom.set(true);
+      }
     }
-    showScrollToBottom.set(distance > event.size.height * 3);
   }
 
   function scrollToBottom() {
     followOutput.set(true);
+    leftBottom = false;
     showScrollToBottom.set(false);
     messageScroll?.scrollToEnd({ animated: true });
   }

@@ -55,10 +55,7 @@ test("character edit page uploads and saves a new avatar", async () => {
     { timeout: 15000 },
   );
   await app.press("id:save-character");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已保存角色：Seraphina")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
   await app.press("id:edit-character");
   await app.waitFor("id:character-avatar-editor", { timeout: 15000 });
   expect(app.shows("id:character-avatar-pick")).toBe(true);

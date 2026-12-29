@@ -75,7 +75,6 @@ export async function importCharacterSprite(
     );
     const parsed = JSON.parse(raw) as CharacterSpriteLibrary;
     characterSprites.set(parsed);
-    spritesNotice.set(`已保存表情立绘：${label}`);
     return parsed;
   } catch (error) {
     spritesError.set(`保存表情立绘失败：${messageOf(error)}`);
@@ -100,7 +99,6 @@ export async function removeCharacterSprite(
     );
     const parsed = JSON.parse(raw) as CharacterSpriteLibrary;
     characterSprites.set(parsed);
-    spritesNotice.set(`已移除表情立绘：${emotion}`);
     return parsed;
   } catch (error) {
     spritesError.set(`移除表情立绘失败：${messageOf(error)}`);

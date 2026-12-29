@@ -120,12 +120,6 @@ export async function saveCharacterBook(): Promise<boolean> {
     }
     bookCharacter.set({ ...character, ...updated });
     bookDraft.set(await parseCharacterBook(serialized, updated.name));
-    const world = bookWorld();
-    bookNotice.set(
-      world
-        ? `角色世界书已保存，并同步世界书：${world}`
-        : "角色世界书已保存",
-    );
     return true;
   } catch (error) {
     bookError.set(`保存角色世界书失败：${messageOf(error)}`);

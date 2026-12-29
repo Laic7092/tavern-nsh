@@ -76,10 +76,6 @@ test("chat branch tree shows nesting, breadcrumb, search path and delete modes",
 
   await app.press("id:chat-more");
   await app.press("id:delete-chat");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已删除分支，子分支已上移")),
-    { timeout: 15000 },
-  );
   await app.waitUntil(() => !app.shows("id:chat-row-树源.jsonl"), {
     timeout: 15000,
   });
@@ -102,10 +98,6 @@ test("chat branch tree shows nesting, breadcrumb, search path and delete modes",
   await app.press("id:chat-more");
   await app.press("id:delete-chat");
   await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已删除分支树")),
-    { timeout: 15000 },
-  );
-  await app.waitUntil(
     () =>
       !app.shows("id:chat-row-树源 分支.jsonl") &&
       !app.shows("id:chat-row-树源 分支 分支.jsonl"),
@@ -122,10 +114,6 @@ test("message visibility marks, hides, reveals and exports TXT", async () => {
 
   await app.press("id:message-more-1");
   await app.press("id:visibility-hidden-1");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("消息已隐藏")),
-    { timeout: 15000 },
-  );
   await app.waitFor("id:chat-input-actions", { timeout: 15000 });
   await app.waitUntil(() => !app.shows("text:将被隐藏"), { timeout: 15000 });
 
@@ -137,10 +125,6 @@ test("message visibility marks, hides, reveals and exports TXT", async () => {
 
   await app.press("id:message-more-2");
   await app.press("id:visibility-prompt-only-2");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("消息已设为仅提示词")),
-    { timeout: 15000 },
-  );
   await app.waitFor("id:message-visibility-2", { timeout: 15000 });
   expect(
     app.texts().some((text) => text.includes("仅提示词")),
@@ -159,10 +143,6 @@ test("message visibility marks, hides, reveals and exports TXT", async () => {
 
   await app.press("id:message-more-1");
   await app.press("id:visibility-visible-1");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("消息已恢复显示")),
-    { timeout: 15000 },
-  );
   await app.waitUntil(() => !app.shows("id:message-visibility-1"), {
     timeout: 15000,
   });

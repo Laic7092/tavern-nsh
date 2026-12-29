@@ -42,7 +42,6 @@ export async function saveRegexScript(script: RegexScript): Promise<boolean> {
     regexNotice.set("");
     const raw = await Tavern.saveRegexScript(JSON.stringify(script));
     applyList(raw);
-    regexNotice.set(`已保存正则脚本：${script.name}`);
     return true;
   } catch (error) {
     regexError.set(`保存正则脚本失败：${messageOf(error)}`);
@@ -56,7 +55,6 @@ export async function deleteRegexScript(id: string): Promise<boolean> {
     regexNotice.set("");
     const raw = await Tavern.deleteRegexScript(id);
     applyList(raw);
-    regexNotice.set("正则脚本已删除");
     return true;
   } catch (error) {
     regexError.set(`删除正则脚本失败：${messageOf(error)}`);

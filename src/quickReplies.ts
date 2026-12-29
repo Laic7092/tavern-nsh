@@ -70,7 +70,6 @@ export async function saveQuickReplySet(
     };
     const raw = await Tavern.saveQuickReplySet(JSON.stringify(payload));
     applyList(raw, setName);
-    quickRepliesNotice.set(`快捷回复集已保存：${setName}`);
     return true;
   } catch (error) {
     quickRepliesError.set(`保存快捷回复失败：${messageOf(error)}`);
@@ -86,7 +85,6 @@ export async function deleteQuickReplySet(name: string) {
     quickRepliesNotice.set("");
     const raw = await Tavern.deleteQuickReplySet(name);
     applyList(raw);
-    quickRepliesNotice.set(`已删除快捷回复集：${name}`);
   } catch (error) {
     quickRepliesError.set(`删除快捷回复失败：${messageOf(error)}`);
   }

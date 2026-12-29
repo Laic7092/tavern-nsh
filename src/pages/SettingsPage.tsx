@@ -336,9 +336,6 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
       settingsError.set("");
       const updated = await activateConnectionProfile(profileId);
       syncFromConfig(updated);
-      notice.set(
-        `已切换连接配置：${updated.connection_profiles?.find((profile) => profile.id === profileId)?.name ?? profileId}`,
-      );
     } catch (error) {
       settingsError.set(`切换连接配置失败：${messageOf(error)}`);
     } finally {
@@ -357,7 +354,6 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
         const updated = await saveConnectionProfile({ name });
         syncFromConfig(updated);
         profileDialog.set("");
-        notice.set(`已创建连接配置：${name}`);
       } else if (mode === "rename") {
         const id = activeProfileId();
         const name = profileNameDraft().trim();
@@ -365,7 +361,6 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
         const updated = await renameConnectionProfile(id, name);
         syncFromConfig(updated);
         profileDialog.set("");
-        notice.set(`连接配置已重命名为：${name}`);
       }
     } catch (error) {
       settingsError.set(`操作连接配置失败：${messageOf(error)}`);
@@ -459,7 +454,6 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
         activeProfileId,
         updated.active_connection_profile_id ?? activeProfileId(),
       );
-      notice.set(t("settings.model.saved"));
     } catch (error) {
       settingsError.set(`保存失败：${messageOf(error)}`);
     } finally {
@@ -557,7 +551,6 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                           settingsError.set("");
                           const updated = await deleteConnectionProfile(profileId);
                           syncFromConfig(updated);
-                          notice.set(t("settings.model.profileDeleted"));
                         } catch (error) {
                           settingsError.set(`删除连接配置失败：${messageOf(error)}`);
                         } finally {

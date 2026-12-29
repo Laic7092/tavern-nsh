@@ -33,7 +33,6 @@ export async function loadMediaSettings(): Promise<MediaSettings> {
 
 export async function saveMediaSettings(
   patch: MediaSettingsPatch,
-  successMessage = "媒体设置已保存",
 ): Promise<MediaSettings | null> {
   try {
     mediaError.set("");
@@ -42,7 +41,6 @@ export async function saveMediaSettings(
       await Tavern.saveMediaSettings(JSON.stringify(patch)),
     ) as MediaSettings;
     mediaSettings.set(raw);
-    if (successMessage) mediaNotice.set(successMessage);
     return raw;
   } catch (error) {
     mediaError.set(`保存媒体设置失败：${messageOf(error)}`);

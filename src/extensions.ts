@@ -58,9 +58,6 @@ export async function importExtensionManifest(text: string): Promise<boolean> {
     extensionsNotice.set("");
     parsePackages(await Tavern.importExtensionPackage(text));
     await refreshAppliedStores();
-    extensionsNotice.set(
-      manifestName ? `已导入扩展包：${manifestName}` : "已导入扩展包",
-    );
     return true;
   } catch (error) {
     extensionsError.set(`导入扩展包失败：${messageOf(error)}`);
@@ -81,7 +78,6 @@ export async function setExtensionEnabled(
     extensionsNotice.set("");
     parsePackages(await Tavern.setExtensionPackageEnabled(id, enabled));
     await refreshAppliedStores();
-    extensionsNotice.set(enabled ? "扩展包已启用" : "扩展包已停用");
     return true;
   } catch (error) {
     extensionsError.set(`切换扩展包失败：${messageOf(error)}`);
@@ -99,7 +95,6 @@ export async function removeExtensionPackage(id: string): Promise<boolean> {
     extensionsNotice.set("");
     parsePackages(await Tavern.removeExtensionPackage(id));
     await refreshAppliedStores();
-    extensionsNotice.set("扩展包已移除");
     return true;
   } catch (error) {
     extensionsError.set(`移除扩展包失败：${messageOf(error)}`);

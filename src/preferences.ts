@@ -26,7 +26,6 @@ export async function loadPreferences(): Promise<UserPreferences> {
 
 export async function updatePreferences(
   patch: Partial<UserPreferences>,
-  successMessage = "",
 ): Promise<UserPreferences | null> {
   try {
     preferencesError.set("");
@@ -36,7 +35,6 @@ export async function updatePreferences(
       await Tavern.savePreferences(JSON.stringify(patch)),
     ) as UserPreferences;
     preferences.set(next);
-    if (successMessage) preferencesNotice.set(successMessage);
     return next;
   } catch (error) {
     preferencesError.set(`保存偏好设置失败：${messageOf(error)}`);

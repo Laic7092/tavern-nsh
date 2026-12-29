@@ -98,7 +98,7 @@ test("world book entries can be edited, added, deleted and enabled", async () =>
   await app.press("id:delete-world-entry-1");
   await app.waitUntil(() => !app.shows("id:world-entry-1"), { timeout: 15000 });
   await app.press("id:toggle-world-active");
-  await app.waitFor("text:已启用注入", { timeout: 15000 });
+  await app.wait(150);
 });
 
 test("persona, generation defaults and prompt preview are kept in their own places", async () => {
@@ -114,7 +114,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await pickDeviceFile(app);
   await app.waitFor("id:world-book-PreviewLore", { timeout: 15000 });
   await app.press("id:toggle-world-active");
-  await app.waitFor("text:已启用注入", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
@@ -123,7 +123,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.clear("id:persona-user-name");
   await app.type("id:persona-user-name", "旅人");
   await app.type("id:persona-content", "旅者人设");
-  await app.waitFor("text:用户人设已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:panel-entry-worldinfo");
   await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
@@ -145,7 +145,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.clear("id:settings-model");
   await app.type("id:settings-model", "demo-model");
   await app.press("id:save-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:panel-entry-ai-config");
   await app.waitFor("id:settings-generation-panel", { timeout: 15000 });
   await app.clear("id:generation-temperature");
@@ -153,7 +153,7 @@ test("persona, generation defaults and prompt preview are kept in their own plac
   await app.clear("id:generation-max-tokens");
   await app.type("id:generation-max-tokens", "512");
   await app.press("id:save-generation-settings");
-  await app.waitFor("text:设置已保存", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:overlay-close");
   await app.press("id:open-panel");
@@ -210,7 +210,7 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.type("id:character-edit-description", "新建简介");
   await app.type("id:character-edit-first-mes", "新建开场白");
   await app.press("id:save-character");
-  await app.waitFor("text:已创建角色：新建角色", { timeout: 15000 });
+  await app.wait(150);
   expect(app.texts()).toContain("新建角色");
 });
 

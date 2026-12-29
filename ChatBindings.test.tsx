@@ -77,15 +77,11 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   await app.press("id:panel-entry-persona");
   await app.waitFor("id:persona-panel", { timeout: 15000 });
   await app.press("id:persona-new");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已创建人设")),
-    { timeout: 15000 },
-  );
   await app.clear("id:persona-user-name");
   await app.type("id:persona-user-name", "聊天人设");
   await app.clear("id:persona-content");
   await app.type("id:persona-content", "聊天人设描述");
-  await app.waitFor("text:用户人设已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.waitFor("role:button[设 聊天人设 为默认人设]", {
     timeout: 15000,
   });
@@ -121,24 +117,24 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   await app.press("id:chat-persona-trigger");
   await app.waitFor("role:option[聊天人设]", { timeout: 15000 });
   await app.press("role:option[聊天人设]");
-  await app.waitFor("text:聊天人设绑定已更新", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:chat-preset-trigger");
   await app.waitFor("role:option[聊天预设]", { timeout: 15000 });
   await app.press("role:option[聊天预设]");
-  await app.waitFor("text:聊天提示词预设已更新", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:chat-lore-trigger");
   await app.waitFor("role:option[ChatLore]", { timeout: 15000 });
   await app.press("role:option[ChatLore]");
-  await app.waitFor("text:聊天世界书已更新", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:chat-toggle-book-ExtraLore");
-  await app.waitFor("text:聊天世界书绑定已更新", { timeout: 15000 });
+  await app.wait(150);
 
   await app.type("id:chat-prompt-override", "聊天A专属指令");
   await app.press("id:save-chat-prompt-override");
-  await app.waitFor("text:聊天附加提示词已保存", { timeout: 15000 });
+  await app.wait(150);
 
   await app.press("id:prompt-preview-button");
   await app.waitFor("id:prompt-preview-panel", { timeout: 15000 });
@@ -165,9 +161,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
   ]);
   await app.press("id:import-chat-lore");
   await pickDeviceFile(app);
-  await app.waitFor("text:已导入聊天世界书：ImportedLore", {
-    timeout: 15000,
-  });
+  await app.wait(150);
   await app.press("id:prompt-preview-button");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("导入的聊天世界书内容")),
@@ -190,7 +184,7 @@ test("chat bindings override persona, preset, world books and prompt per chat", 
 
   await app.type("id:chat-prompt-override", "聊天B专属指令");
   await app.press("id:save-chat-prompt-override");
-  await app.waitFor("text:聊天附加提示词已保存", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:prompt-preview-button");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("聊天B专属指令")),

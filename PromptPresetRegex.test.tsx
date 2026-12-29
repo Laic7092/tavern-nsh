@@ -64,8 +64,7 @@ async function importPreset(app: Awaited<ReturnType<typeof openTestApp>>) {
   await app.press("id:import-prompt-preset");
   await pickDeviceFile(app);
   await app.waitUntil(
-    () =>
-      app.texts().some((text) => text.includes("已导入预设：显示正则预设")),
+    () => app.texts().some((text) => text.includes("当前预设：显示正则预设")),
     { timeout: 15000 },
   );
 }
@@ -101,10 +100,7 @@ test("preset regex scripts render display text without mutating chat and apply p
   await app.press("id:toggle-prompt-layers");
   await app.waitFor("id:save-prompt-preset", { timeout: 15000 });
   await app.press("id:save-prompt-preset");
-  await app.waitUntil(
-    () => app.texts().some((text) => text.includes("提示词预设已保存")),
-    { timeout: 15000 },
-  );
+  await app.wait(150);
 
   await app.press("id:overlay-close");
   await app.waitUntil(
@@ -131,7 +127,7 @@ test("preset regex scripts render display text without mutating chat and apply p
   await app.press("id:panel-entry-ai-format");
   await app.waitFor("id:prompt-preset-use-default", { timeout: 15000 });
   await app.press("id:prompt-preset-use-default");
-  await app.waitFor("text:已切换到内置默认分层", { timeout: 15000 });
+  await app.wait(150);
   await app.press("id:overlay-close");
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("CAT says hi")),
@@ -151,9 +147,7 @@ test("duplicating a preset preserves embedded regex scripts", async () => {
   await app.press("id:prompt-preset-more-显示正则预设");
   await app.press("id:prompt-preset-duplicate-显示正则预设");
   await app.waitUntil(
-    () =>
-      app.texts().some((text) => text.includes("已复制预设：显示正则预设 副本")) &&
-      app.texts().some((text) => text.includes("当前预设：显示正则预设 副本")),
+    () => app.texts().some((text) => text.includes("当前预设：显示正则预设 副本")),
     { timeout: 15000 },
   );
 
