@@ -5,6 +5,7 @@ import {
   generationAction,
   generationTargetIndex,
   sending,
+  streamingText,
 } from "../../store";
 import { keyboardHeight } from "../../adaptation";
 
@@ -40,6 +41,7 @@ export function createChatScroll() {
   effect(() => {
     currentChat()?.file_name;
     currentChat()?.messages.length;
+    streamingText();
     sending();
     generationAction();
     generationTargetIndex();

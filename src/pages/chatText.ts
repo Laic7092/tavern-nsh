@@ -28,3 +28,35 @@ export function promptPreviewText(detail: PromptPreviewDetail | null): string {
   const hash = detail.prefix_hash ? detail.prefix_hash.slice(0, 12) : "无";
   return `${preset} · 稳定前缀 ${detail.prefix_len} 条 · hash ${hash}`;
 }
+
+
+/** Split inline reasoning blocks out of streaming/message text. */
+export function parseReasoningBlocks(text: string): {
+  reasoning: string;
+  content: string;
+} {
+  const reasoning: string[] = [];
+  const content: string[] = [];
+  let rest = text;
+  while (true) {
+    const open = /<(think|thinking|reasoning|thought)>/i.exec(rest);
+    if (!open) {
+      content.push(rest);
+      break;
+    }
+    content.push(rest.slice(0, open.index));
+    const afterOpen = rest.slice(open.index + open[0].length);
+    const close = /<\/(think|thinking|reasoning|thought)>/i.exec(afterOpen);
+    if (close) {
+      reasoning.push(afterOpen.slice(0, close.index).trim());
+      rest = afterOpen.slice(close.index + close[0].length);
+    } else {
+      reasoning.push(afterOpen.trim());
+      break;
+    }
+  }
+  return {
+    reasoning: reasoning.filter(Boolean).join("\n\n"),
+    content: content.join("").trim(),
+  };
+}

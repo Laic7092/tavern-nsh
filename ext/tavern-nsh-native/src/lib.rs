@@ -1252,10 +1252,11 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                 }
             }
             Ok(outcome) if !outcome.tool_calls.is_empty() => {
-                let assistant_content = if outcome.text.trim().is_empty() {
+                let (clean_text, _) = crate::model::split_reasoning(&outcome.text);
+                let assistant_content = if clean_text.trim().is_empty() {
                     Value::Null
                 } else {
-                    json!(outcome.text)
+                    json!(clean_text)
                 };
                 let tool_calls_json: Vec<Value> = outcome
                     .tool_calls
@@ -1601,7 +1602,8 @@ async fn summarize_chat_impl(
         |_| {},
     )
     .await?;
-    let summary = outcome.text.trim();
+    let (clean_summary, _) = crate::model::split_reasoning(&outcome.text);
+    let summary = clean_summary.trim();
     if summary.is_empty() {
         return Err("模型没有返回摘要内容".to_string());
     }

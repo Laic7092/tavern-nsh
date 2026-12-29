@@ -156,3 +156,34 @@ export function spriteForMessage(
   if (!asset || !asset.data_url) return null;
   return asset;
 }
+
+
+const STANDARD_EMOTION_LABELS = new Set([
+  "default",
+  "happy",
+  "calm",
+  "sad",
+  "angry",
+  "fear",
+  "surprised",
+  "shy",
+  "thinking",
+]);
+
+/** Remove emotion control markers from display text while keeping asset lookup. */
+export function stripEmotionMarkers(
+  text: string,
+  library: CharacterSpriteLibrary = characterSprites(),
+): string {
+  if (!text) return text;
+  let result = text.replace(/\{\{\s*emotion\s*:\s*[^}]+\}\}/gi, "");
+  const labels = new Set<string>(STANDARD_EMOTION_LABELS);
+  for (const key of Object.keys(library.emotions ?? {})) {
+    labels.add(key.trim().toLowerCase());
+  }
+  if (library.default) labels.add("default");
+  result = result.replace(/\[([^\[\]\r\n]{1,40})\]/g, (match, label: string) =>
+    labels.has(label.trim().toLowerCase()) ? "" : match,
+  );
+  return result.replace(/[ \t]+\n/g, "\n").trim();
+}

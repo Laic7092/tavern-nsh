@@ -7,6 +7,7 @@ import {
   currentChat,
   editMessage,
   generationAction,
+  generationStatus,
   generationTargetIndex,
   isGroupCharacter,
   selected,
@@ -17,8 +18,9 @@ import {
 } from "../../store";
 import type { ChatMessage } from "../../types";
 import { t } from "../../i18n";
+import { parseReasoningBlocks } from "../chatText";
 import { messageAvatarSize, preferences } from "../../preferences";
-import { characterSprites, spriteForMessage } from "../../sprites";
+import { characterSprites, spriteForMessage, stripEmotionMarkers } from "../../sprites";
 import { isCompact, isTerminalIdiom } from "../../adaptation";
 import { swipeList, swipePosition, type MessageRowData } from "./chatModel";
 import {
@@ -46,12 +48,19 @@ export function MessageRow(props: MessageRowProps) {
     const action = generationAction();
     return action === "continue" || action === "regenerate";
   });
+  const liveReasoning = computed(() => {
+    if (!isStreamingRow()) return "";
+    return parseReasoningBlocks(streamingText()).reasoning;
+  });
   const display = computed(() => {
       const current = message();
       if (isStreamingRow()) {
         const action = generationAction();
-        if (action === "continue") return current.mes + streamingText();
-        if (action === "regenerate") return streamingText() || current.mes;
+        const streaming = stripEmotionMarkers(
+          parseReasoningBlocks(streamingText()).content,
+        );
+        if (action === "continue") return current.mes + streaming;
+        if (action === "regenerate") return streaming || current.mes;
       }
     return session.data.displayText(
       current.mes,
@@ -176,7 +185,30 @@ export function MessageRow(props: MessageRowProps) {
             ) : null}
           </View>
 
-          {message().extra?.reasoning ? (
+          {isStreamingRow() && generationStatus() ? (
+            <Text
+              testID={`message-status-${index()}`}
+              class="text-xs font-medium text-muted-foreground"
+            >
+              {generationStatus()}
+            </Text>
+          ) : null}
+          {liveReasoning() ? (
+            <View
+              testID={`message-reasoning-${index()}`}
+              class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+            >
+              <Text class="text-xs font-medium text-muted-foreground">
+                思考过程
+              </Text>
+              <Text
+                testID={`message-reasoning-live-${index()}`}
+                class="text-xs text-muted-foreground"
+              >
+                {liveReasoning()}
+              </Text>
+            </View>
+          ) : message().extra?.reasoning ? (
             <View
               testID={`message-reasoning-${index()}`}
               class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"

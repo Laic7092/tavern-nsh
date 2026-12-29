@@ -17,6 +17,7 @@ import { renderMacros } from "../../macros";
 import type { CharacterItem, ChatItem } from "../../types";
 import { isCompact } from "../../adaptation";
 import { isRoxyCharacter, ROXY_QUICK_REPLIES } from "../../roxy";
+import { characterSprites, stripEmotionMarkers } from "../../sprites";
 import {
   buildChatLookup,
   buildChatRowsFor as buildChatRows,
@@ -45,9 +46,15 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
     const scripts = config().prompt_preset?.regex_scripts ?? [];
     return scripts.length > 0 ? JSON.stringify(scripts) : "";
   });
+  const displaySpriteKey = computed(() => {
+    const library = characterSprites();
+    return `${library.character}:${library.default?.name ?? ""}:${Object.keys(
+      library.emotions ?? {},
+    ).join(",")}`;
+  });
   const displayContextKey = computed(
     () =>
-      `${selectedCharacterName()}\u0000${configuredUserName()}\u0000${displayRegexJson()}`,
+      `${selectedCharacterName()}\u0000${configuredUserName()}\u0000${displayRegexJson()}\u0000${displaySpriteKey()}`,
   );
   const displayTextCache = new Map<string, Map<string, string>>();
   let displayTextCacheContext = "";
@@ -311,8 +318,9 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
       selectedCharacterName(),
       configuredUserName(),
     );
-    const result =
+    const displayed =
       placement <= 0 ? rendered : applyDisplayRegex(rendered, placement, depth);
+    const result = stripEmotionMarkers(displayed);
     if (displayTextCacheCount >= 512) {
       displayTextCache.clear();
       displayTextCacheCount = 0;

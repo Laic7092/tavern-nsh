@@ -152,6 +152,7 @@ export const currentChat = signal<ChatData | null>(null);
 export const draft = signal("");
 export const sending = signal(false);
 export const streamingText = signal("");
+export const generationStatus = signal("");
 export const streamId = signal("");
 export type GenerationAction =
   | "send"
@@ -1511,6 +1512,17 @@ export async function toggleActiveWorldBook(fileId: string) {
   }
 }
 
+const ROXY_TOOL_LABELS: Record<string, string> = Object.fromEntries(
+  ROXY_TOOLS.map((tool) => [
+    tool.function.name,
+    tool.function.description.split(/[：:。]/)[0] || tool.function.name,
+  ]),
+);
+
+function roxyToolLabel(name: string): string {
+  return ROXY_TOOL_LABELS[name] ?? name;
+}
+
 async function pollGeneration(id: string, character: CharacterItem, file: string) {
   const action = generationAction();
   let offset = 0;
@@ -1539,7 +1551,10 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
       await Tavern.nextGenerationChunk(id, offset),
     ) as GenerationChunk;
     offset = snapshot.offset;
-    if (snapshot.delta) queueDelta(snapshot.delta);
+    if (snapshot.delta) {
+      generationStatus.set("");
+      queueDelta(snapshot.delta);
+    }
     if (snapshot.status === "running") continue;
     if (snapshot.status === "tool_call") {
       flush();
@@ -1550,8 +1565,16 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
             arguments: string;
           }[])
         : [];
+      generationStatus.set(
+        calls.length > 0
+          ? `正在调用工具：${calls.map((call) => roxyToolLabel(call.name)).join("、")}`
+          : "正在处理工具调用…",
+      );
+      // Let the UI paint the tool status before running actions (some open dialogs).
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const results: { tool_call_id: string; content: string }[] = [];
       for (const call of calls) {
+        generationStatus.set(`正在调用工具：${roxyToolLabel(call.name)}`);
         let content: string;
         try {
           const parsed = call.arguments.trim()
@@ -1562,7 +1585,10 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
           content = JSON.stringify({ ok: false, error: messageOf(error) });
         }
         results.push({ tool_call_id: call.id, content });
+        generationStatus.set("正在整理工具结果…");
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
+      generationStatus.set("正在继续生成…");
       await Tavern.continueToolGeneration(id, JSON.stringify(results));
       continue;
     }
@@ -1575,6 +1601,7 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
         sending.set(false);
         streamId.set("");
         streamingText.set("");
+        generationStatus.set("");
         if (action !== "impersonate" && nextChat) {
           currentChat.set(nextChat);
         }
@@ -1586,6 +1613,7 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
         sending.set(false);
         streamId.set("");
         streamingText.set("");
+        generationStatus.set("");
         chatError.set("");
         if (action !== "impersonate") {
           currentChat.set(nextChat);
@@ -1602,6 +1630,7 @@ async function pollGeneration(id: string, character: CharacterItem, file: string
         sending.set(false);
         streamId.set("");
         streamingText.set("");
+        generationStatus.set("");
         chatError.set(
           snapshot.status === "cancelled"
             ? snapshot.error ?? "已取消生成"
@@ -1629,6 +1658,7 @@ async function runGeneration(
     generationTargetIndex.set(targetIndex);
     sending.set(true);
     streamingText.set("");
+    generationStatus.set("");
   });
   chatError.set("");
   notice.set("");
@@ -1644,6 +1674,7 @@ async function runGeneration(
       sending.set(false);
       streamId.set("");
       streamingText.set("");
+      generationStatus.set("");
       chatError.set(messageOf(error));
     });
     if (!started && onStartFailure) onStartFailure();

@@ -58,7 +58,8 @@ export const ROXY_PROMPT_POST_HISTORY = `【Roxy 助手运行规则】
 - 功能细节依据内嵌世界书《酒馆使用手册》和当前状态；不确定时明确说明，不要编造不存在的菜单或能力。
 - 需要查询或修改酒馆数据时，调用提供的工具（ToolCall / function calling），不要输出文本形式的动作代码块或伪造工具调用。
 - 只读查询可以直接调用；普通写入按用户明确要求执行；删除、重置等破坏性操作会要求用户确认后才能执行。
-- 如果当前模型或 API 格式不支持 ToolCall，请明确告诉用户，不要假装操作已执行。`;
+- 如果当前模型或 API 格式不支持 ToolCall，请明确告诉用户，不要假装操作已执行。
+- 每条回复开头必须先输出一个情绪标签，只能从 [happy] [calm] [sad] [angry] [fear] [surprised] [shy] [thinking] [default] 中选择最贴合当前语气的一个；标签用于界面表情立绘，不要在正文里解释或重复标签。`;
 interface RoxyManualEntryDraft {
   comment: string;
   keys: string[];

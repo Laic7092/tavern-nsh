@@ -164,6 +164,142 @@ pub(crate) fn extract_delta(raw: &str) -> Option<String> {
     None
 }
 
+fn reasoning_text_of_value(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => {
+            let mut output = String::new();
+            for item in items {
+                match item {
+                    Value::String(text) => output.push_str(text),
+                    Value::Object(object) => {
+                        for key in ["text", "summary", "content", "reasoning"] {
+                            if let Some(text) = object.get(key).and_then(Value::as_str) {
+                                output.push_str(text);
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            output
+        }
+        Value::Object(object) => {
+            for key in ["text", "summary", "content", "reasoning"] {
+                if let Some(text) = object.get(key).and_then(Value::as_str) {
+                    return text.to_string();
+                }
+            }
+            String::new()
+        }
+        _ => String::new(),
+    }
+}
+
+fn extract_reasoning_from_value(value: &Value) -> String {
+    if let Some(choices) = value.get("choices").and_then(Value::as_array)
+        && let Some(choice) = choices.first()
+    {
+        for container in [choice.get("delta"), choice.get("message"), Some(choice)] {
+            if let Some(container) = container {
+                for key in [
+                    "reasoning_content",
+                    "reasoning",
+                    "thinking",
+                    "reasoning_details",
+                    "reasoning_content_delta",
+                ] {
+                    if let Some(item) = container.get(key) {
+                        let text = reasoning_text_of_value(item);
+                        if !text.is_empty() {
+                            return text;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(kind) = value.get("type").and_then(Value::as_str) {
+        match kind {
+            "content_block_delta" => {
+                if let Some(delta) = value.get("delta")
+                    && delta.get("type").and_then(Value::as_str) == Some("thinking_delta")
+                    && let Some(text) = delta.get("thinking").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    return text.to_string();
+                }
+            }
+            "content_block_start" => {
+                if let Some(block) = value.get("content_block")
+                    && block.get("type").and_then(Value::as_str) == Some("thinking")
+                    && let Some(text) = block.get("thinking").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    return text.to_string();
+                }
+            }
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                if let Some(text) = value.get("delta").and_then(Value::as_str)
+                    && !text.is_empty()
+                {
+                    return text.to_string();
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(content) = value.get("content").and_then(Value::as_array) {
+        let mut output = String::new();
+        for block in content {
+            if block.get("type").and_then(Value::as_str) == Some("thinking")
+                && let Some(text) = block.get("thinking").and_then(Value::as_str)
+            {
+                output.push_str(text);
+            }
+        }
+        if !output.is_empty() {
+            return output;
+        }
+    }
+    if let Some(candidates) = value.get("candidates").and_then(Value::as_array)
+        && let Some(candidate) = candidates.first()
+        && let Some(parts) = candidate
+            .pointer("/content/parts")
+            .and_then(Value::as_array)
+    {
+        let mut output = String::new();
+        for part in parts {
+            if part.get("thought").and_then(Value::as_bool) != Some(true) {
+                continue;
+            }
+            if let Some(text) = part.get("text").and_then(Value::as_str) {
+                output.push_str(text);
+            }
+        }
+        if !output.is_empty() {
+            return output;
+        }
+    }
+    String::new()
+}
+
+pub(crate) fn extract_reasoning_delta(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let raw = raw.strip_prefix("data:").map(str::trim).unwrap_or(raw);
+    if raw.is_empty() || raw == "[DONE]" {
+        return None;
+    }
+    let value: Value = serde_json::from_str(raw).ok()?;
+    let text = extract_reasoning_from_value(&value);
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
 pub struct ProviderRequest {
     #[allow(dead_code)]
     pub include_path: bool,
@@ -1163,6 +1299,41 @@ impl<'a> StopFilter<'a> {
     }
 }
 
+fn feed_stream_line(
+    line: &str,
+    filter: &mut StopFilter,
+    on_delta: &mut dyn FnMut(&str),
+    in_reasoning: &mut bool,
+    logprobs: &mut Vec<TokenProbability>,
+) -> bool {
+    if let Some(reasoning) = extract_reasoning_delta(line) {
+        if !*in_reasoning {
+            if filter.push("<think>", on_delta) {
+                return true;
+            }
+            *in_reasoning = true;
+        }
+        if filter.push(&reasoning, on_delta) {
+            return true;
+        }
+    }
+    if let Some((delta, tokens)) = line_payload(line) {
+        logprobs.extend(tokens);
+        if !delta.is_empty() {
+            if *in_reasoning {
+                if filter.push("</think>", on_delta) {
+                    return true;
+                }
+                *in_reasoning = false;
+            }
+            if filter.push(&delta, on_delta) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub async fn stream_completion(
     config: &LlmConfig,
     api_key: &str,
@@ -1202,8 +1373,18 @@ pub async fn stream_completion(
     let mut logprobs: Vec<TokenProbability> = Vec::new();
     let mut tool_calls_map: BTreeMap<usize, ToolCall> = BTreeMap::new();
     let mut stopped = false;
+    let mut in_reasoning = false;
+    let close_reasoning = |filter: &mut StopFilter,
+                           on_delta: &mut dyn FnMut(&str),
+                           in_reasoning: &mut bool| {
+        if *in_reasoning {
+            let _ = filter.push("</think>", on_delta);
+            *in_reasoning = false;
+        }
+    };
     'stream: while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
+            close_reasoning(&mut filter, &mut on_delta, &mut in_reasoning);
             filter.flush(&mut on_delta);
             return Ok(StreamOutcome {
                 text: filter.text,
@@ -1220,16 +1401,20 @@ pub async fn stream_completion(
             let line = buffer[..index].trim_end_matches('\r').to_string();
             buffer.drain(..=index);
             collect_tool_calls_from_line(&line, &mut tool_calls_map);
-            if let Some((delta, tokens)) = line_payload(&line) {
-                logprobs.extend(tokens);
-                if !delta.is_empty() && filter.push(&delta, &mut on_delta) {
-                    stopped = true;
-                    break 'stream;
-                }
+            if feed_stream_line(
+                &line,
+                &mut filter,
+                &mut on_delta,
+                &mut in_reasoning,
+                &mut logprobs,
+            ) {
+                stopped = true;
+                break 'stream;
             }
         }
     }
     if cancel.load(Ordering::Relaxed) {
+        close_reasoning(&mut filter, &mut on_delta, &mut in_reasoning);
         filter.flush(&mut on_delta);
         return Ok(StreamOutcome {
             text: filter.text,
@@ -1239,6 +1424,7 @@ pub async fn stream_completion(
         });
     }
     if stopped {
+        close_reasoning(&mut filter, &mut on_delta, &mut in_reasoning);
         return Ok(StreamOutcome {
             text: filter.text,
             cancelled: false,
@@ -1250,32 +1436,51 @@ pub async fn stream_completion(
         collect_tool_calls_from_line(&buffer, &mut tool_calls_map);
     }
     if !buffer.trim().is_empty()
-        && let Some((delta, tokens)) = line_payload(&buffer)
+        && feed_stream_line(
+            &buffer,
+            &mut filter,
+            &mut on_delta,
+            &mut in_reasoning,
+            &mut logprobs,
+        )
     {
-        logprobs.extend(tokens);
-        if !delta.is_empty() {
-            filter.push(&delta, &mut on_delta);
-        }
+        close_reasoning(&mut filter, &mut on_delta, &mut in_reasoning);
+        return Ok(StreamOutcome {
+            text: filter.text,
+            cancelled: false,
+            logprobs,
+            tool_calls: into_tool_calls(tool_calls_map),
+        });
     }
     if filter.text.is_empty() {
         for line in raw_body.lines() {
-            if let Some((delta, tokens)) = line_payload(line) {
-                logprobs.extend(tokens);
-                if !delta.is_empty() && filter.push(&delta, &mut on_delta) {
-                    break;
-                }
+            if feed_stream_line(
+                line,
+                &mut filter,
+                &mut on_delta,
+                &mut in_reasoning,
+                &mut logprobs,
+            ) {
+                break;
             }
         }
         if filter.text.is_empty()
             && let Ok(value) = serde_json::from_str::<Value>(&raw_body)
         {
             logprobs.extend(parse_probability_tokens(&value));
+            let reasoning = extract_reasoning_from_value(&value);
+            if !reasoning.is_empty() {
+                filter.push("<think>", &mut on_delta);
+                filter.push(&reasoning, &mut on_delta);
+                filter.push("</think>", &mut on_delta);
+            }
             let full = extract_full_text(&value);
             if !full.is_empty() {
                 filter.push(&full, &mut on_delta);
             }
         }
     }
+    close_reasoning(&mut filter, &mut on_delta, &mut in_reasoning);
     filter.flush(&mut on_delta);
     Ok(StreamOutcome {
         text: filter.text,
@@ -1302,7 +1507,8 @@ pub async fn complete_text(
         |_delta| {},
     )
     .await?;
-    let text = outcome.text.trim().to_string();
+    let (clean, _) = crate::model::split_reasoning(&outcome.text);
+    let text = clean.trim().to_string();
     if text.is_empty() {
         return Err("模型没有返回内容".to_string());
     }
@@ -1451,6 +1657,39 @@ mod tests {
         assert_eq!(streamed, "你好");
         assert!(!outcome.cancelled);
         let _ = server.join();
+    }
+
+    #[test]
+    fn extracts_reasoning_deltas_from_provider_formats() {
+        assert_eq!(
+            extract_reasoning_delta(
+                r#"{"choices":[{"delta":{"reasoning_content":"先想","content":null}}]}"#
+            ),
+            Some("先想".to_string())
+        );
+        assert_eq!(
+            extract_reasoning_delta(
+                r#"{"choices":[{"delta":{"reasoning":"想一下"}}]}"#
+            ),
+            Some("想一下".to_string())
+        );
+        assert_eq!(
+            extract_reasoning_delta(
+                r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"思考"}}"#
+            ),
+            Some("思考".to_string())
+        );
+        assert_eq!(
+            extract_reasoning_delta(
+                r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"推理"},{"text":"答案"}]}}]}"#
+            ),
+            Some("推理".to_string())
+        );
+        assert_eq!(extract_delta(r#"{"choices":[{"delta":{"content":null}}]}"#), None);
+        assert_eq!(
+            extract_delta(r#"{"choices":[{"delta":{"reasoning_content":"想"}}]}"#),
+            None
+        );
     }
 
     #[test]

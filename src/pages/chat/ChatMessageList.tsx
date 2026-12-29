@@ -4,6 +4,7 @@ import { CharacterAvatar } from "../../components/CharacterAvatar";
 import {
   config,
   currentChat,
+  generationStatus,
   isGroupCharacter,
   selected,
   sending,
@@ -12,6 +13,8 @@ import {
 import { isCompact, isTerminalIdiom, keyboardHeight } from "../../adaptation";
 import { chatWidthStyle, messageAvatarSize } from "../../preferences";
 import { renderMacros } from "../../macros";
+import { parseReasoningBlocks } from "../chatText";
+import { stripEmotionMarkers } from "../../sprites";
 import { MessageRow } from "./MessageRow";
 import {
   groupActiveSpeakerCharacter,
@@ -22,21 +25,11 @@ import { useChat } from "./context";
 export function ChatMessageList() {
   const chat = useChat();
   const insets = safeArea;
-  const empty = () => {
-    if (chat.data.showStreamingBubble()) return <ChatStreamingBubble />;
-    if (
-      currentChat() &&
-      currentChat()!.messages.length === 0 &&
-      !sending()
-    ) {
-      return <ChatWelcome />;
-    }
-    return null;
-  };
-  const footer = () =>
-    chat.data.messageRows().length > 0 && chat.data.showStreamingBubble()
-      ? <ChatStreamingBubble />
-      : null;
+  // Inline JSX slot expressions so List re-evaluates them as signals change;
+  // function slots are invoked once and would freeze the streaming bubble.
+  const showEmptyStreamingBubble = () => chat.data.showStreamingBubble();
+  const showFooterStreamingBubble = () =>
+    chat.data.messageRows().length > 0 && chat.data.showStreamingBubble();
   return (
     <View class="flex-1" style={{ position: "relative" }}>
       <View
@@ -71,8 +64,18 @@ export function ChatMessageList() {
           keyboardShouldPersistTaps="handled"
           ref={(node) => chat.scroll.setMessageScroll(node)}
           onScroll={chat.scroll.handleMessageScroll}
-          empty={empty}
-          footer={footer}
+          empty={
+            showEmptyStreamingBubble() ? (
+              <ChatStreamingBubble />
+            ) : currentChat() &&
+              currentChat()!.messages.length === 0 &&
+              !sending() ? (
+              <ChatWelcome />
+            ) : null
+          }
+          footer={
+            showFooterStreamingBubble() ? <ChatStreamingBubble /> : null
+          }
         >
           {(row) => <MessageRow row={row} />}
         </List>
@@ -82,6 +85,10 @@ export function ChatMessageList() {
 }
 
 function ChatStreamingBubble() {
+  const streaming = () => {
+    const parsed = parseReasoningBlocks(streamingText());
+    return { ...parsed, content: stripEmotionMarkers(parsed.content) };
+  };
   return (
     <View
       class="gap-2 rounded-2xl border border-border px-4 py-3"
@@ -102,16 +109,41 @@ function ChatStreamingBubble() {
             : selected()?.name}
         </Text>
       </View>
-      {streamingText() ? (
+      {generationStatus() ? (
+        <Text
+          testID="streaming-status"
+          class="text-xs font-medium text-muted-foreground"
+        >
+          {generationStatus()}
+        </Text>
+      ) : null}
+      {streaming().reasoning ? (
+        <View
+          testID="streaming-reasoning"
+          class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+        >
+          <Text class="text-xs font-medium text-muted-foreground">
+            思考过程
+          </Text>
+          <Text
+            testID="streaming-reasoning-text"
+            class="text-xs text-muted-foreground"
+          >
+            {streaming().reasoning}
+          </Text>
+        </View>
+      ) : null}
+      {streaming().content ? (
         <TextView
+          testID="streaming-content"
           class="text-sm"
-          markdown={streamingText()}
+          markdown={streaming().content}
           options={{ streaming: true }}
           streamingCaret={
             <Text class="text-sm text-muted-foreground">▍</Text>
           }
         />
-      ) : (
+      ) : streaming().reasoning || generationStatus() ? null : (
         <Text class="text-sm text-muted-foreground">正在思考…</Text>
       )}
     </View>
