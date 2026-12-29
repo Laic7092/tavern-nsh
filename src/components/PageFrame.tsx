@@ -100,6 +100,7 @@ export function PageFrame(props: {
           />
         ) : undefined
       }
+      headerBackVisible={!props.rootBack}
       headerRight={
         (usesNativeIOSHeader() && !hasAvatarAction()) ||
         allActions().length === 0
