@@ -18,6 +18,7 @@ test("character detail groups advanced fields and guards delete", async () => {
   await app.press("id:cancel-edit-character");
   await app.waitFor("id:character-detail", { timeout: 15000 });
 
+  await app.press("id:character-more");
   await app.press("id:delete-character");
   await app.waitUntil(() => app.dialogs().length === 1, { timeout: 15000 });
   expect(app.dialogs()[0].title).toBe("删除角色");

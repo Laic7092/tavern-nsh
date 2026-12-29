@@ -52,8 +52,6 @@ export function ChatComposer() {
   const composerFallbackStyle = () => {
     const dark = colorScheme() === "dark";
     return {
-      borderWidth: 1,
-      borderColor: dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.72)",
       backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
       backdropFilter: "blur(32px) saturate(190%)",
       overflow: "hidden" as const,
@@ -102,7 +100,7 @@ export function ChatComposer() {
                   {chat.media.imageDialogOpen() && currentChat() ? (
                     <View
                       testID="image-gen-dialog"
-                      class="gap-2 rounded-2xl border border-border bg-card p-3"
+                      class="gap-2 rounded-2xl bg-foreground/5 p-3"
                     >
                       <Text class="text-sm font-semibold text-card-foreground">
                         {t("chat.imageDialogTitle")}
@@ -140,7 +138,7 @@ export function ChatComposer() {
                   {chat.ui.quickTrayOpen() && currentChat() ? (
                     <View
                       testID="composer-quick-tray"
-                      class="gap-2 rounded-2xl border border-border bg-card p-3"
+                      class="gap-2 rounded-2xl bg-foreground/5 p-3"
                     >
                       <View class="flex-row items-center justify-between gap-2">
                         <Text class="text-xs font-semibold text-card-foreground">
@@ -198,7 +196,7 @@ export function ChatComposer() {
                   currentChat()?.file_name === deletedMessage()!.file ? (
                     <View
                       testID="undo-delete-bar"
-                      class="flex-row items-center justify-between gap-2 rounded-xl border border-border bg-secondary px-3 py-2"
+                      class="flex-row items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-2"
                     >
                       <Text class="flex-1 text-xs text-secondary-foreground">
                         已删除一条消息
@@ -221,9 +219,7 @@ export function ChatComposer() {
                   ) : null}
                   <View
                     testID="chat-composer"
-                    class={`gap-2 rounded-[28px] p-1.5 ${
-                      usesLiquidGlass() ? "" : "border"
-                    }`}
+                    class="gap-2 rounded-[28px] p-1.5"
                     style={
                       usesLiquidGlass()
                         ? composerGlassStyle()
@@ -239,7 +235,7 @@ export function ChatComposer() {
                         {(attachment, index) => (
                           <View
                             testID={`pending-attachment-${index()}`}
-                            class="flex-row items-center gap-2 rounded-xl border border-border/70 bg-background/75 px-2 py-1.5"
+                            class="flex-row items-center gap-2 rounded-xl bg-foreground/5 px-2 py-1.5"
                             style={{ maxWidth: "100%" }}
                           >
                             {isImageAttachment(attachment()) &&

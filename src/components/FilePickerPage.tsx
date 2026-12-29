@@ -1,5 +1,5 @@
-import { colorScheme, computed, List, safeArea, Scroll, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { computed, List, safeArea, Scroll, Text, View } from "nsh";
+import { Dialog, Input } from "nsh/base";
 import {
   cancelImportPrompt,
   chooseDeviceFile,
@@ -29,7 +29,7 @@ import {
 import { ActionButton } from "./ui";
 import { AppIcon } from "../icons";
 import { token } from "nsh";
-import { isCompact, usesLiquidGlass, usesPageSafeArea } from "../adaptation";
+import { isCompact, usesNativeSheet, usesPageSafeArea } from "../adaptation";
 import { fileMatchesExtensions } from "../fileFormats";
 
 function formatSize(bytes: number): string {
@@ -51,36 +51,6 @@ export function FilePickerPage() {
     usesPageSafeArea()
       ? insets()
       : { top: 0, right: 0, bottom: 0, left: 0 };
-  const closeFallbackStyle = () => {
-    const dark = colorScheme() === "dark";
-    return {
-      backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
-      borderWidth: 1,
-      borderColor: dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.72)",
-      backdropFilter: "blur(24px) saturate(190%)",
-      overflow: "hidden" as const,
-      boxShadow: [
-        {
-          x: 0,
-          y: 4,
-          blur: 14,
-          spread: 0,
-          color: dark ? "rgba(0,0,0,0.36)" : "rgba(15,23,42,0.16)",
-        },
-      ],
-    };
-  };
-  const closeGlassStyle = () => {
-    const dark = colorScheme() === "dark";
-    return {
-      glassTintColor: dark
-        ? "rgba(32,32,36,0.52)"
-        : "rgba(255,255,255,0.48)",
-      backdropFilter: "blur(24px) saturate(190%)",
-      glassEffect: "regular interactive" as const,
-      overflow: "hidden" as const,
-    };
-  };
   const busy = () =>
     filePathBusy() || remoteUrlBusy() || importDeviceBusy();
   const extensionHint = () => {
@@ -96,62 +66,37 @@ export function FilePickerPage() {
     );
   });
   if (!prompt()) return <View />;
-  return (
+  const sheet = () => usesNativeSheet();
+  const panel = (
     <View
-      testID="file-picker-dialog"
-      class="flex-1 bg-background"
+      class="gap-3"
       style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        top: 0,
-        bottom: 0,
-        zIndex: 1000,
+        alignSelf: "center",
+        width: "100%",
+        maxWidth: 760,
+        paddingLeft: (sheet() ? 20 : 20 + pageInsets().left),
+        paddingRight: (sheet() ? 20 : 20 + pageInsets().right),
+        paddingTop: sheet() ? 12 : 16 + pageInsets().top,
+        paddingBottom: sheet() ? 20 : 24 + pageInsets().bottom,
       }}
     >
-      <Scroll
-        testID="file-picker-panel"
-        class="flex-1"
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-      >
-        <View
-          class="gap-3"
-          style={{
-            alignSelf: "center",
-            width: "100%",
-            maxWidth: 760,
-            paddingLeft: 20 + pageInsets().left,
-            paddingRight: 20 + pageInsets().right,
-            paddingTop: 20 + pageInsets().top,
-            paddingBottom: 32 + pageInsets().bottom,
-          }}
-        >
-          <View class="flex-row items-start justify-between gap-2">
-            <View class="flex-1 gap-1">
-              <Text class="text-base font-semibold text-card-foreground">
-                {prompt()!.title}
-              </Text>
-              <Text class="text-xs text-muted-foreground">{extensionHint()}</Text>
-            </View>
-            <Button
-              testID="file-picker-cancel"
-              accessibilityLabel="取消"
-              disabled={busy()}
-              onPress={cancelImportPrompt}
-              class="h-8 w-8 items-center justify-center rounded-full active:opacity-80 disabled:opacity-45"
-              style={
-                usesLiquidGlass()
-                  ? closeGlassStyle()
-                  : closeFallbackStyle()
-              }
-            >
-              <AppIcon name="close" size={16} color={token("foreground")} />
-            </Button>
-          </View>
-
+      <View class="flex-row items-center justify-between gap-2">
+        <View class="flex-1 gap-1">
+          <Text class="text-base font-semibold text-card-foreground">
+            {prompt()!.title}
+          </Text>
+          <Text class="text-xs text-muted-foreground">{extensionHint()}</Text>
+        </View>
+        <ActionButton
+          testID="file-picker-cancel"
+          label="取消"
+          tone="ghost"
+          disabled={busy()}
+          onPress={cancelImportPrompt}
+        />
+      </View>
           {prompt()!.sources.length > 1 ? (
-            <View class="flex-row items-center gap-1.5 rounded-xl border border-border bg-muted p-1">
+            <View class="flex-row items-center gap-1.5 rounded-xl bg-muted p-1">
               {prompt()!.sources.map((source) => (
                 <ActionButton
                   testID={`file-picker-source-${source}`}
@@ -167,7 +112,7 @@ export function FilePickerPage() {
           ) : null}
 
           {importSource() === "device" ? (
-            <View class="items-center gap-3 rounded-xl border border-border bg-background px-4 py-6">
+            <View class="items-center gap-3 rounded-xl bg-foreground/5 px-4 py-6">
               <View class="h-12 w-12 items-center justify-center rounded-2xl bg-muted">
                 <AppIcon name="file" size={24} color={token("foreground")} />
               </View>
@@ -222,7 +167,7 @@ export function FilePickerPage() {
                         filePathValue.set(event.value)
                       }
                       onSubmit={() => void confirmFilePathPrompt()}
-                      class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                      class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                     />
                   </View>
                   <ActionButton
@@ -244,7 +189,7 @@ export function FilePickerPage() {
                 ) : null}
               </View>
 
-              <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+              <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
                 <View class="flex-row flex-wrap items-center justify-between gap-2">
                   <Text
                     testID="file-picker-dir"
@@ -278,7 +223,8 @@ export function FilePickerPage() {
                   keyExtractor={(entry) => entry.path}
                   estimatedItemSize={36}
                   style={{ height: 220 }}
-                  contentClass="gap-1"
+                  contentClass="pb-2"
+                  separator={<View class="h-px bg-border/60" />}
                   empty={
                     !fileBrowserLoading() ? (
                       <Text class="px-2 py-3 text-xs text-muted-foreground">
@@ -312,7 +258,7 @@ export function FilePickerPage() {
                           chooseLocalFile(entry().path);
                         }
                       }}
-                      class="flex-row items-center gap-2 rounded-lg px-2 py-1.5 active:opacity-80 hover:bg-muted"
+                      class="flex-row items-center gap-2 px-3 py-2.5 active:bg-muted/60"
                     >
                       <AppIcon name={entry().is_dir ? "folder" : "file"} size={16} color={token("foreground")} />
                       <Text
@@ -336,7 +282,7 @@ export function FilePickerPage() {
           ) : null}
 
           {importSource() === "url" ? (
-            <View class="gap-3 rounded-xl border border-border bg-background p-3">
+            <View class="gap-3 rounded-xl bg-foreground/5 p-3">
               <View class="gap-1">
                 <Text class="text-sm font-medium text-card-foreground">
                   文件链接
@@ -360,7 +306,7 @@ export function FilePickerPage() {
                       remoteUrlValue.set(event.value)
                     }
                     onSubmit={() => void confirmRemoteUrl()}
-                    class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                   />
                 </View>
                 <ActionButton
@@ -383,8 +329,78 @@ export function FilePickerPage() {
             </View>
           ) : null}
 
+    </View>
+  );
+  if (sheet()) {
+    return (
+      <Dialog
+        testID="file-picker-dialog"
+        open
+        presentation="pageSheet"
+        detents={["large"]}
+        defaultDetent="large"
+        grabber
+        animation="slide"
+        accessibilityLabel={prompt()!.title}
+        class="bg-background"
+        style={{ width: "100%", flex: 1 }}
+        backdropClass="bg-black/30"
+        closeOnSwipe={!busy()}
+        onCancel={() => {
+          if (!busy()) cancelImportPrompt();
+        }}
+      >
+        <View testID="file-picker-panel" class="flex-1 flex-col bg-background">
+          <Scroll
+            class="flex-1"
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+          >
+            {panel}
+          </Scroll>
         </View>
-      </Scroll>
+      </Dialog>
+    );
+  }
+  return (
+    <View
+      testID="file-picker-dialog"
+      class="items-center justify-center p-5"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        zIndex: 1000,
+      }}
+    >
+      <View
+        class="bg-black/25"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: 0,
+        }}
+        onPress={() => {
+          if (!busy()) cancelImportPrompt();
+        }}
+      />
+      <View
+        testID="file-picker-panel"
+        class="flex-col overflow-hidden rounded-2xl bg-background shadow-xl"
+        style={{ width: 560, maxWidth: "100%", maxHeight: "86%" }}
+      >
+        <Scroll
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+        >
+          {panel}
+        </Scroll>
+      </View>
     </View>
   );
 }

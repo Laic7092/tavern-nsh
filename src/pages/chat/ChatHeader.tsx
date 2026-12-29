@@ -167,7 +167,7 @@ export function ChatHeader() {
                                   onChange={(event: { value: string }) =>
                                     chat.ui.renameDraft.set(event.value)
                                   }
-                                  class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                                  class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                                 />
                               </View>
                               <ActionButton

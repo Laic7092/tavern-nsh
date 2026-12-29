@@ -564,7 +564,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
               {profileDialog() ? (
                 <View
                   testID="settings-profile-dialog"
-                  class="gap-2 rounded-xl border border-border bg-background p-3"
+                  class="gap-2 rounded-xl bg-foreground/5 p-3"
                 >
                   <Text class="text-xs font-medium text-muted-foreground">
                     {profileDialog() === "new"
@@ -742,7 +742,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
           >
               <View
                 testID="settings-custom-headers"
-                class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
+                class="gap-2 rounded-xl bg-foreground/5 px-3.5 py-3"
               >
                 <View class="flex-row items-center justify-between gap-2">
                   <Text class="text-xs font-medium text-muted-foreground">
@@ -774,7 +774,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                         onChange={(event: { value: string }) =>
                           updateHeader(index(), { name: event.value })
                         }
-                        class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
+                        class={`rounded-xl bg-foreground/5 px-3 py-1.5 text-sm text-foreground ${
                           isCompact() ? "w-full" : "flex-1"
                         }`}
                       />
@@ -788,7 +788,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                         onChange={(event: { value: string }) =>
                           updateHeader(index(), { value: event.value })
                         }
-                        class={`rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground ${
+                        class={`rounded-xl bg-foreground/5 px-3 py-1.5 text-sm text-foreground ${
                           isCompact() ? "w-full" : "flex-1"
                         }`}
                       />
@@ -920,7 +920,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
               }
               onChange={(value) => reasoningEffort.set(value)}
             />
-            <View class="gap-2 rounded-xl border border-border bg-background px-3.5 py-3">
+            <View class="gap-2 rounded-xl bg-foreground/5 px-3.5 py-3">
               <Text class="text-sm text-card-foreground">{t("settings.model.thinkingOutput")}</Text>
               <ChoiceGroup
                 accessibilityLabel={t("settings.model.thinkingOutput")}

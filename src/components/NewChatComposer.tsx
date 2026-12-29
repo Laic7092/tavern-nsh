@@ -71,13 +71,9 @@ export function NewChatComposer() {
   return (
     <View
       testID="new-chat-composer"
-      class="mx-2 mt-2 overflow-hidden rounded-2xl border border-border bg-card"
+      class="mx-2 mt-2 overflow-hidden rounded-2xl bg-muted"
     >
-      <View class="px-3 py-2">
-        <Text class="text-sm font-semibold text-card-foreground">新聊天</Text>
-      </View>
-
-      <View testID="new-chat-character" class="gap-2 border-t border-border px-3 py-2.5">
+      <View testID="new-chat-character" class="gap-2 px-3 py-2.5">
         <Text class="text-xs text-muted-foreground">角色</Text>
         <Scroll
           horizontal
@@ -96,31 +92,15 @@ export function NewChatComposer() {
                   accessibilityLabel={`角色 ${character().name}`}
                   accessibilityState={{ selected: active() }}
                   onPress={() => characterAvatar.set(character().avatar)}
-                  class="items-center gap-1 active:opacity-75"
+                  class="items-center active:opacity-75"
                 >
-                  <View
-                    class={`rounded-xl border-2 p-0.5 ${
-                      active()
-                        ? "border-primary"
-                        : "border-transparent"
+                  <CharacterAvatar
+                    character={character()}
+                    size={40}
+                    class={`rounded-lg ${
+                      active() ? "opacity-100" : "opacity-45"
                     }`}
-                  >
-                    <CharacterAvatar
-                      character={character()}
-                      size={40}
-                      class="rounded-lg"
-                    />
-                  </View>
-                  <Text
-                    class={`max-w-16 text-[11px] ${
-                      active()
-                        ? "font-semibold text-primary"
-                        : "text-muted-foreground"
-                    }`}
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {character().name}
-                  </Text>
+                  />
                 </View>
               );
             }}
@@ -128,7 +108,7 @@ export function NewChatComposer() {
         </Scroll>
       </View>
 
-      <View testID="new-chat-persona" class="flex-row items-center gap-2 border-t border-border px-3 py-2">
+      <View testID="new-chat-persona" class="flex-row items-center gap-2 px-3 py-2">
         <Text class="flex-1 text-sm text-card-foreground">人设</Text>
         <View style={{ width: 152 }}>
           <AppSelect
@@ -145,13 +125,14 @@ export function NewChatComposer() {
               })),
             ]}
             value={personaId()}
+            triggerClass="border-0 bg-card"
             accessibilityLabel="新聊天人设"
             onChange={(event) => personaId.set(event.value ?? "")}
           />
         </View>
       </View>
 
-      <View testID="new-chat-preset" class="flex-row items-center gap-2 border-t border-border px-3 py-2">
+      <View testID="new-chat-preset" class="flex-row items-center gap-2 px-3 py-2">
         <Text class="flex-1 text-sm text-card-foreground">预设</Text>
         <View style={{ width: 152 }}>
           <AppSelect
@@ -168,13 +149,14 @@ export function NewChatComposer() {
               })),
             ]}
             value={promptPresetId()}
+            triggerClass="border-0 bg-card"
             accessibilityLabel="新聊天提示词预设"
             onChange={(event) => promptPresetId.set(event.value ?? "")}
           />
         </View>
       </View>
 
-      <View testID="new-chat-world" class="flex-row items-center gap-2 border-t border-border px-3 py-2">
+      <View testID="new-chat-world" class="flex-row items-center gap-2 px-3 py-2">
         <Text class="flex-1 text-sm text-card-foreground">世界书</Text>
         <View style={{ width: 152 }}>
           <AppSelect
@@ -191,13 +173,14 @@ export function NewChatComposer() {
               })),
             ]}
             value={worldBookId()}
+            triggerClass="border-0 bg-card"
             accessibilityLabel="新聊天世界书"
             onChange={(event) => worldBookId.set(event.value ?? "")}
           />
         </View>
       </View>
 
-      <View class="border-t border-border px-3 py-2.5">
+      <View class="px-3 py-2.5">
         <ActionButton
           testID="new-chat"
           label={creating() ? "创建中…" : "开始聊天"}

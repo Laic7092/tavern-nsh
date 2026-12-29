@@ -45,7 +45,7 @@ function EntryEditor(props: {
   return (
     <View
       testID="book-entry-editor"
-      class="gap-4 rounded-2xl border border-primary bg-card p-5"
+      class="gap-4 rounded-2xl bg-primary/10 p-4"
     >
       <Text class="text-base font-semibold text-card-foreground">
         {props.isNew ? "新增世界书条目" : "编辑世界书条目"}
@@ -82,7 +82,7 @@ function EntryEditor(props: {
       <CollapsibleCard
         title="高级字段"
         toggleTestID="toggle-book-entry-advanced"
-        class="border-border bg-background p-4"
+        class="p-4"
       >
         <FormRow gap="md">
           <View class="flex-1">
@@ -361,7 +361,7 @@ export function CharacterBookEditor() {
             </Text>
           ) : bookDraft() ? (
             <View class="gap-4">
-              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+              <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
                     <Text class="text-base font-semibold text-card-foreground">
@@ -481,7 +481,7 @@ export function CharacterBookEditor() {
                   {(entry) => (
                     <View
                       testID={`book-entry-${entry().id}`}
-                      class="gap-3 rounded-2xl border border-border bg-card p-4"
+                      class="gap-3 rounded-2xl bg-foreground/5 p-4"
                     >
                       <View class="gap-1">
                         <Text class="text-sm font-semibold text-card-foreground">
@@ -499,7 +499,7 @@ export function CharacterBookEditor() {
                         <View class="flex-row flex-wrap gap-1.5">
                           <Each of={entry().keys} key="index">
                             {(key) => (
-                              <View class="rounded-lg border border-border bg-background px-2 py-0.5">
+                              <View class="rounded-lg bg-foreground/5 px-2 py-0.5">
                                 <Text class="text-xs text-muted-foreground">
                                   {key()}
                                 </Text>

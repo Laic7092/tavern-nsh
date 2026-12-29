@@ -423,13 +423,51 @@ pub async fn create_chat(
     set_chat_identity_in_header(&mut header, &identity)?;
     let mut records = vec![serde_json::to_string(&header).map_err(|error| error.to_string())?];
     if !first_message.is_empty() {
+        let mut raw_greetings: Vec<&str> = Vec::new();
+        for greeting in std::iter::once(character_dto.first_mes.as_str())
+            .chain(character_dto.alternate_greetings.iter().map(String::as_str))
+        {
+            if greeting.trim().is_empty() || raw_greetings.contains(&greeting) {
+                continue;
+            }
+            raw_greetings.push(greeting);
+        }
+        let mut ordered: Vec<&str> = Vec::new();
+        if let Some(position) = raw_greetings
+            .iter()
+            .position(|greeting| *greeting == first_message)
+        {
+            ordered.push(raw_greetings[position]);
+            for (index, greeting) in raw_greetings.iter().enumerate() {
+                if index != position {
+                    ordered.push(greeting);
+                }
+            }
+        } else {
+            ordered.push(first_message);
+        }
+        let expanded: Vec<String> = ordered
+            .into_iter()
+            .map(|greeting| {
+                crate::macros::expand_names(greeting, user_name, &character_dto.name)
+            })
+            .collect();
+        let extra = if expanded.len() > 1 {
+            json!({
+                "swipes": expanded.clone(),
+                "swipe_id": 0,
+                "swipe_info": expanded.iter().map(|_| json!({})).collect::<Vec<_>>()
+            })
+        } else {
+            json!({})
+        };
         let message = json!({
             "name": character_dto.name,
             "is_user": false,
             "is_system": false,
             "send_date": "",
-            "mes": crate::macros::expand_names(first_message, user_name, &character_dto.name),
-            "extra": {}
+            "mes": expanded.first().cloned().unwrap_or_default(),
+            "extra": extra
         });
         records.push(serde_json::to_string(&message).map_err(|error| error.to_string())?);
     }

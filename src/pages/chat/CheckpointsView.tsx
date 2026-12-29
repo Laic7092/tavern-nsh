@@ -40,7 +40,7 @@ export function CheckpointsView() {
                 onPress={chat.checkpoints.closeCheckpointsDialog}
               />
             </View>
-            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+            <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
               <Input
                 testID="checkpoint-name-input"
                 accessibilityLabel="检查点名称"
@@ -49,7 +49,7 @@ export function CheckpointsView() {
                 onChange={(event: { value: string }) =>
                   chat.checkpoints.checkpointName.set(event.value)
                 }
-                class="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
+                class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
               />
               <View class="flex-row justify-end">
                 <ActionButton
@@ -72,7 +72,7 @@ export function CheckpointsView() {
                   {(item, index) => (
                     <View
                       testID={`checkpoint-row-${index()}`}
-                      class="gap-2 rounded-xl border border-border bg-background p-2.5"
+                      class="gap-2 rounded-xl bg-foreground/5 p-2.5"
                     >
                       <View class="gap-0.5">
                         <Text class="text-sm font-medium text-card-foreground">
@@ -85,7 +85,7 @@ export function CheckpointsView() {
                         </Text>
                       </View>
                       {chat.checkpoints.confirmRestoreCheckpoint() === item().id ? (
-                        <View class="gap-2 rounded-lg border border-destructive bg-card p-2">
+                        <View class="gap-2 rounded-lg bg-destructive/10 p-2">
                           <Text class="text-xs text-muted-foreground">
                             恢复会覆盖当前消息；恢复前会自动保存一份「恢复前自动备份」。
                           </Text>

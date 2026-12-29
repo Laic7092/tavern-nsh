@@ -3,7 +3,7 @@ import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { closeOverlay } from "../store";
 import { deleteQuickReplySet, loadQuickReplySets, nextQuickReplyItemId, quickRepliesError, quickRepliesLoading, quickRepliesNotice, quickRepliesSaving, quickReplySets, saveQuickReplySet, selectedQuickReplySet, useQuickReply, type QuickReplyItem, type QuickReplySet } from "../quickReplies";
-import { confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
+import { confirmDelete, ItemContextMenu, PageScaffold, SwitchControl } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -94,6 +94,21 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
     userEditing.set(false);
     syncDraftFromSelected();
     if (isCompact()) stack.popToRoot();
+  }
+
+  async function removeSet(set: QuickReplySet) {
+    const ok = await confirmDelete({
+      title: "删除快捷回复集",
+      description: `删除「${set.name}」后无法恢复。`,
+    });
+    if (!ok) return;
+    await deleteQuickReplySet(set.name);
+    if (selectedQuickReplySet() === set.name) {
+      userEditing.set(false);
+      selectedQuickReplySet.set("");
+      syncDraftFromSelected("");
+    }
+    await refresh();
   }
 
   async function addItem() {
@@ -222,7 +237,8 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
         keyExtractor={(set) => set.name}
         estimatedItemSize={58}
         class="flex-1"
-        contentClass="gap-1 px-2 pb-4"
+        contentClass="pb-4"
+        separator={<View class="h-px bg-border/60" />}
         empty={
           quickRepliesLoading() ? (
             <Text class="px-2 py-2 text-xs text-muted-foreground">读取中…</Text>
@@ -232,16 +248,29 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
         }
       >
         {(set) => (
+          <ItemContextMenu
+            testID={`quick-reply-context-menu-${set().name}`}
+            actions={[
+              { id: "open", label: "打开快捷回复集", testID: `quick-reply-context-open-${set().name}` },
+              {
+                id: "delete",
+                label: "删除快捷回复集…",
+                testID: `quick-reply-context-delete-${set().name}`,
+                destructive: true,
+              },
+            ]}
+            onSelect={(id) => {
+              const current = set();
+              if (id === "open") void selectSet(current);
+              if (id === "delete") void removeSet(current);
+            }}
+            trigger={
           <View
             testID={`quick-reply-set-${set().name}`}
             onPress={() => void selectSet(set())}
-            class="gap-0.5 rounded-xl px-3 py-2 active:opacity-80"
-            style={{
-              backgroundColor:
-                selectedQuickReplySet() === set().name
-                  ? token("muted")
-                  : token("card"),
-            }}
+            class={`gap-0.5 px-4 py-2.5 active:bg-muted/60 ${
+              selectedQuickReplySet() === set().name ? "bg-muted" : ""
+            }`}
           >
             <Text
               class="text-sm font-medium text-card-foreground"
@@ -253,6 +282,8 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
               {set().items.length} 条快捷回复
             </Text>
           </View>
+            }
+          />
         )}
       </List>
     </>
@@ -269,7 +300,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                 value={draftName()}
                 placeholder="快捷回复集名称"
                 onChange={(event: { value: string }) => draftName.set(event.value)}
-                class="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                class="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
               />
             </View>
             <Button
@@ -283,7 +314,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
           </View>
 
           {draftItems().length === 0 ? (
-            <View class="items-center rounded-2xl border border-border bg-card py-10">
+            <View class="items-center rounded-2xl bg-foreground/5 py-10">
               <Text class="text-sm text-muted-foreground">还没有快捷回复</Text>
             </View>
           ) : null}
@@ -292,7 +323,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
             {(item, index) => (
               <View
                 testID={`quick-reply-item-${index()}`}
-                class="gap-3 rounded-2xl border border-border bg-card p-4"
+                class="gap-3 rounded-2xl bg-foreground/5 p-4"
               >
                 <View class="flex-row items-center gap-2">
                   <View class="flex-1 gap-1.5">
@@ -305,7 +336,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                       onChange={(event: { value: string }) =>
                         updateItem(index(), { label: event.value })
                       }
-                      class="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                      class="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                     />
                   </View>
                   <View class="mt-4">
@@ -330,7 +361,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                     onChange={(event: { value: string }) =>
                       updateItem(index(), { message: event.value })
                     }
-                    class="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    class="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                     style={{ minHeight: 76 }}
                   />
                 </View>

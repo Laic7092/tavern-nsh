@@ -11,7 +11,7 @@ import { speakerModeLabel } from "../groupPresentation";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, ItemContextMenu, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
 import { PageFrame } from "../components/PageFrame";
 import { isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
@@ -59,7 +59,7 @@ type ListEntry = CharacterEntry | GroupEntry;
 
 function CharacterSection(props: { title: string; content: string }) {
   return (
-    <View class="gap-2 rounded-2xl border border-border bg-card p-5">
+    <View class="gap-2 rounded-2xl bg-foreground/5 p-4">
       <Text class="text-sm font-semibold text-card-foreground">
         {props.title}
       </Text>
@@ -88,7 +88,7 @@ function Detail(props: {
 }) {
   return (
     <PageScaffold testID="character-detail" maxWidth={860}>
-        <View class="gap-5 rounded-2xl border border-border bg-card p-5">
+        <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
           <View class="flex-row flex-wrap items-start justify-between gap-4">
             <View
               class="flex-1 flex-row items-center gap-4"
@@ -138,6 +138,7 @@ function Detail(props: {
                   testID="toggle-character-favorite"
                   label={props.character.fav ? "取消收藏" : "收藏"}
                   tone={props.character.fav ? "primary" : "outline"}
+                  size="md"
                   onPress={props.onToggleFavorite}
                 />
               )}
@@ -146,6 +147,7 @@ function Detail(props: {
                   testID="edit-character"
                   label="编辑角色"
                   tone="outline"
+                  size="md"
                   onPress={props.onEdit}
                 />
               ) : null}
@@ -163,7 +165,7 @@ function Detail(props: {
             <View class="flex-row flex-wrap gap-1.5">
               <Each of={props.character.tags} key="index">
                 {(tag) => (
-                  <View class="rounded-full border border-border bg-background px-2.5 py-1">
+                  <View class="rounded-full bg-foreground/5 px-2.5 py-1">
                     <Text class="text-xs text-muted-foreground">{tag()}</Text>
                   </View>
                 )}
@@ -193,7 +195,7 @@ function Detail(props: {
               <View testID="character-multilingual-notes" class="gap-2">
                 {Object.entries(props.character.creator_notes_multilingual).map(
                   ([language, text]) => (
-                    <View class="gap-1 rounded-xl border border-border bg-background p-3">
+                    <View class="gap-1 rounded-xl bg-foreground/5 p-3">
                       <Text class="text-xs font-medium text-card-foreground">
                         {language}
                       </Text>
@@ -210,7 +212,7 @@ function Detail(props: {
           {props.tokenStats ? (
             <View
               testID="character-token-stats"
-              class="gap-1 rounded-xl border border-border bg-background p-3"
+              class="gap-1 rounded-xl bg-foreground/5 p-3"
             >
               <Text class="text-xs font-medium text-card-foreground">
                 角色 Token 估算：{props.tokenStats.total_tokens}
@@ -240,7 +242,7 @@ function Detail(props: {
                   key={(asset) => `${asset.type}-${asset.name}-${asset.uri}`}
                 >
                   {(asset, index) => (
-                    <View class="gap-1 rounded-xl border border-border bg-background p-3">
+                    <View class="gap-1 rounded-xl bg-foreground/5 p-3">
                       <Text class="text-xs font-medium text-card-foreground">
                         {asset().type} · {asset().name || `asset-${index() + 1}`} ·{" "}
                         {asset().ext || "bin"}
@@ -273,34 +275,33 @@ function Detail(props: {
                   { id: "duplicate", label: "复制角色", testID: "duplicate-character" },
                   { id: "copy", label: "复制 JSON", testID: "copy-character-json" },
                   { id: "png", label: "导出 PNG", testID: "export-character-png" },
+                  ...(!isRoxyCharacter(props.character)
+                    ? [
+                        {
+                          id: "delete",
+                          label: "删除角色",
+                          testID: "delete-character",
+                          destructive: true,
+                        },
+                      ]
+                    : []),
                 ]}
                 onSelect={(id) => {
                   if (id === "duplicate") props.onDuplicate();
                   if (id === "copy") props.onCopy();
                   if (id === "png") props.onExportPng();
+                  if (id === "delete") {
+                    void confirmDestructiveDelete({
+                      title: "删除角色",
+                      description: `删除「${props.character.name}」及其聊天记录后无法恢复。`,
+                    }).then((ok) => {
+                      if (ok) void deleteCharacter(props.character);
+                    });
+                  }
                 }}
               />
             </View>
           </View>
-
-          {!isRoxyCharacter(props.character) ? (
-            <View class="flex-row items-center justify-between gap-2 border-t border-border pt-4">
-              <Text class="text-xs text-muted-foreground">删除角色</Text>
-              <ActionButton
-                testID="delete-character"
-                label="删除"
-                tone="ghost"
-                onPress={() => {
-                  void confirmDestructiveDelete({
-                    title: "删除角色",
-                    description: `删除「${props.character.name}」及其聊天记录后无法恢复。`,
-                  }).then((ok) => {
-                    if (ok) void deleteCharacter(props.character);
-                  });
-                }}
-              />
-            </View>
-          ) : null}
         </View>
 
         <CharacterSpritesCard character={props.character} />
@@ -334,7 +335,7 @@ function Detail(props: {
             />
           ) : null}
           {props.character.alternate_greetings.length > 0 ? (
-            <View class="gap-3 rounded-2xl border border-border bg-card p-5">
+            <View class="gap-3 rounded-2xl bg-foreground/5 p-4">
               <View class="flex-row items-center justify-between gap-2">
                 <Text class="text-sm font-semibold text-card-foreground">
                   备选开场白
@@ -349,7 +350,7 @@ function Detail(props: {
                 {(greeting, index) => (
                   <View
                     testID={`alternate-greeting-${index()}`}
-                    class="gap-3 rounded-xl border border-border bg-background p-4"
+                    class="gap-3 rounded-xl bg-foreground/5 p-4"
                   >
                     <Text class="text-xs font-medium text-muted-foreground">
                       开场白 {index() + 1}
@@ -376,7 +377,7 @@ function Detail(props: {
           ) : null}
           {props.character.group_only_greetings &&
           props.character.group_only_greetings.length > 0 ? (
-            <View class="gap-3 rounded-2xl border border-border bg-card p-5">
+            <View class="gap-3 rounded-2xl bg-foreground/5 p-4">
               <Text class="text-sm font-semibold text-card-foreground">
                 群聊专用开场白
               </Text>
@@ -387,7 +388,7 @@ function Detail(props: {
                 {(greeting, index) => (
                   <View
                     testID={`group-only-greeting-${index()}`}
-                    class="rounded-xl border border-border bg-background p-3"
+                    class="rounded-xl bg-foreground/5 p-3"
                   >
                     <Text class="text-xs font-medium text-muted-foreground">
                       群聊开场白 {index() + 1}
@@ -963,7 +964,7 @@ export function CharactersPage() {
                 value={query()}
                 placeholder="搜索名称、作者、标签…"
                 onChange={(event: { value: string }) => query.set(event.value)}
-                class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
               />
               <View class="flex-row flex-wrap items-center gap-2">
                 {(preferences().tag_folders ?? []).length > 0 ? (
@@ -1032,7 +1033,8 @@ export function CharactersPage() {
                 keyExtractor={(entry) => entry.key}
                 estimatedItemSize={78}
                 class="flex-1"
-                contentClass="gap-1 p-2"
+                contentClass="pb-4"
+                separator={<View class="h-px bg-border/60" />}
                 header={
                   !ready() ? (
                     <Text class="px-2 py-4 text-xs text-muted-foreground">
@@ -1065,7 +1067,48 @@ export function CharactersPage() {
                   return (
                     <>
                       {character() ? (
-                        <View
+                        <ItemContextMenu
+                          testID={`character-context-menu-${character()!.name}`}
+                          actions={[
+                            { id: "start", label: "开始聊天", testID: `character-context-start-${character()!.name}` },
+                            {
+                              id: "favorite",
+                              label: character()!.fav ? "取消收藏" : "收藏角色",
+                              testID: `character-context-favorite-${character()!.name}`,
+                            },
+                            { id: "duplicate", label: "复制角色", testID: `character-context-duplicate-${character()!.name}` },
+                            { id: "copy", label: "复制 JSON", testID: `character-context-copy-${character()!.name}` },
+                            { id: "png", label: "导出 PNG", testID: `character-context-png-${character()!.name}` },
+                            ...(!isRoxyCharacter(character()!)
+                              ? [
+                                  {
+                                    id: "delete",
+                                    label: "删除角色…",
+                                    testID: `character-context-delete-${character()!.name}`,
+                                    destructive: true,
+                                  },
+                                ]
+                              : []),
+                          ]}
+                          onSelect={(id) => {
+                            const current = character();
+                            if (!current) return;
+                            if (id === "start") void startChatWith(current);
+                            if (id === "favorite") void toggleCharacterFavorite(current);
+                            if (id === "duplicate") void duplicateCharacter(current);
+                            if (id === "copy") void copyCharacter(current);
+                            if (id === "png") void exportCharacterPng(current);
+                            if (id === "delete") {
+                              void confirmDestructiveDelete({
+                                title: "删除角色",
+                                description: `删除「${current.name}」及其聊天记录后无法恢复。`,
+                              }).then((ok) => {
+                                if (ok) void deleteCharacter(current);
+                              });
+                            }
+                          }}
+                          trigger={
+                          <View
                           testID={`character-list-row-${character()!.name}`}
                           role="button"
                           accessibilityLabel={`查看角色 ${character()!.name}`}
@@ -1083,11 +1126,11 @@ export function CharactersPage() {
                             showRoute({ kind: "detail" });
                             void showCharacterDetail(character()!);
                           }}
-                          class={`flex-row items-center gap-3 px-2 py-2.5 ${
+                          class={`flex-row items-center gap-3 px-4 py-2.5 active:bg-muted/60 ${
                             !isCompact() &&
                             !editing() &&
                             characterDetail()?.avatar === character()!.avatar
-                              ? "rounded-xl bg-muted"
+                              ? "bg-muted"
                               : ""
                           }`}
                         >
@@ -1125,10 +1168,10 @@ export function CharactersPage() {
                             onPress={() =>
                               void toggleCharacterFavorite(character()!)
                             }
-                            class="h-8 w-8 items-center justify-center rounded-lg active:opacity-70"
+                            class="h-10 w-10 items-center justify-center rounded-xl active:opacity-70"
                           >
                             <Text
-                              class={`text-base ${
+                              class={`text-lg ${
                                 character()!.fav
                                   ? "text-primary"
                                   : "text-muted-foreground"
@@ -1137,12 +1180,35 @@ export function CharactersPage() {
                               {character()!.fav ? "★" : "☆"}
                             </Text>
                           </Button>
-                          <Text class="text-xs text-muted-foreground">›</Text>
                         </View>
+                          }
+                        />
                       ) : group() ? (
-                        <View
+                        <ItemContextMenu
+                          testID={`group-context-menu-${group()!.id}`}
+                          actions={[
+                            { id: "start", label: "开始群聊", testID: `group-context-start-${group()!.id}` },
+                            { id: "edit", label: "编辑群聊", testID: `group-context-edit-${group()!.id}` },
+                            { id: "export", label: "导出 JSON", testID: `group-context-export-${group()!.id}` },
+                            {
+                              id: "delete",
+                              label: "删除群聊…",
+                              testID: `group-context-delete-${group()!.id}`,
+                              destructive: true,
+                            },
+                          ]}
+                          onSelect={(id) => {
+                            const current = group();
+                            if (!current) return;
+                            if (id === "start") void startGroupChat(current);
+                            if (id === "edit") openGroup(current);
+                            if (id === "export") void exportGroupClipboard(current);
+                            if (id === "delete") void removeGroup(current);
+                          }}
+                          trigger={
+                          <View
                           testID={`group-row-${group()!.id}`}
-                          class="flex-row items-center gap-3 rounded-xl px-2 py-2.5"
+                          class="flex-row items-center gap-3 px-4 py-2.5"
                         >
                           <View
                             role="button"
@@ -1221,6 +1287,8 @@ export function CharactersPage() {
                             }}
                           />
                         </View>
+                          }
+                        />
                       ) : null}
                     </>
                   );
@@ -1249,7 +1317,7 @@ export function CharactersPage() {
       <SectionCard title="基础资料">
                       <View
                         testID="character-avatar-editor"
-                        class="flex-row flex-wrap items-center gap-4 rounded-xl border border-border bg-background p-3"
+                        class="flex-row flex-wrap items-center gap-4 rounded-xl bg-foreground/5 p-3"
                       >
                         {editingIsNew() ? (
                           <Avatar
@@ -1398,7 +1466,7 @@ export function CharactersPage() {
                           {(greeting, index) => (
                             <View
                               testID={`character-alt-greeting-row-${index()}`}
-                              class="gap-2 rounded-xl border border-border bg-background p-2.5"
+                              class="gap-2 rounded-xl bg-foreground/5 p-2.5"
                             >
                               <Field
                                 label={`备选开场白 ${index() + 1}`}
@@ -1454,7 +1522,7 @@ export function CharactersPage() {
                           {(greeting, index) => (
                             <View
                               testID={`character-group-greeting-row-${index()}`}
-                              class="gap-2 rounded-xl border border-border bg-background p-2.5"
+                              class="gap-2 rounded-xl bg-foreground/5 p-2.5"
                             >
                               <Field
                                 label={`群聊开场白 ${index() + 1}`}
@@ -1538,7 +1606,7 @@ export function CharactersPage() {
                         </View>
                         <Each of={multilingualNotes()} key="index">
                           {(item, index) => (
-                            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+                            <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
                               <Field
                                 label="语言代码"
                                 testID={`character-multilingual-language-${index()}`}
@@ -1604,7 +1672,7 @@ export function CharactersPage() {
                         </View>
                         <Each of={assets()} key="index">
                           {(asset, index) => (
-                            <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+                            <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
                               <Field
                                 label="类型 type"
                                 testID={`character-asset-type-${index()}`}

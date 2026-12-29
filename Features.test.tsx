@@ -201,6 +201,11 @@ test("character import, edit, alternate greeting and create", async () => {
   await app.waitFor("text:修改后的简介", { timeout: 15000 });
   await app.press("id:use-alternate-greeting-0");
   await app.waitFor("text:另一句开场白", { timeout: 15000 });
+  await app.waitFor("id:swipe-indicator-0", { timeout: 15000 });
+  await app.press("id:swipe-next-0");
+  await app.waitFor("text:欢迎来到集市！", { timeout: 15000 });
+  await app.press("id:swipe-prev-0");
+  await app.waitFor("text:另一句开场白", { timeout: 15000 });
   await app.press("id:open-panel");
   await app.press("id:panel-entry-characters");
   await app.waitFor("id:characters-new", { timeout: 15000 });

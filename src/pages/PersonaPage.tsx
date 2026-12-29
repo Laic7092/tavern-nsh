@@ -10,7 +10,7 @@ import {
   worldBooks,
 } from "../store";
 import type { Persona, PersonaLibrary } from "../types";
-import { ActionButton, AppSelect, confirmDelete, Field, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
+import { ActionButton, AppSelect, confirmDelete, Field, ItemContextMenu, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 import { toastSignal } from "../toast";
 
@@ -275,28 +275,57 @@ export function PersonaPage() {
   return (
     <LibrarySectionFrame testID="persona" title="用户人设">
     <PageScaffold testID="persona-panel" maxWidth={860}>
-      <SectionCard
-        title="人设库"
-        action={
+      <View class="gap-3">
+        <View class="flex-row flex-wrap items-center justify-between gap-2 px-1">
+          <Text class="text-sm font-semibold text-card-foreground">人设库</Text>
           <ActionButton
             testID="persona-new"
             label="新建人设"
             tone="outline"
             onPress={() => void createPersona()}
           />
-        }
-      >
+        </View>
         <Each of={sortedPersonas()} key={(persona) => persona.id}>
-          {(persona) => {
+          {(persona, index) => {
             const active = () => library().active_id === persona().id;
             const selected = () => selectedId() === persona().id;
             return (
+              <>
+              {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+              <ItemContextMenu
+                testID={`persona-context-menu-${persona().id}`}
+                actions={[
+                  { id: "edit", label: "编辑人设", testID: `persona-context-edit-${persona().id}` },
+                  ...(!active()
+                    ? [
+                        {
+                          id: "activate",
+                          label: "设为默认",
+                          testID: `persona-context-activate-${persona().id}`,
+                        },
+                      ]
+                    : []),
+                  { id: "duplicate", label: "复制人设", testID: `persona-context-duplicate-${persona().id}` },
+                  {
+                    id: "delete",
+                    label: "删除人设…",
+                    testID: `persona-context-delete-${persona().id}`,
+                    destructive: true,
+                    disabled: library().personas.length <= 1,
+                  },
+                ]}
+                onSelect={(id) => {
+                  const current = persona();
+                  if (id === "edit") void switchTo(current.id);
+                  if (id === "activate") void activatePersona(current);
+                  if (id === "duplicate") void duplicatePersona(current);
+                  if (id === "delete") void removePersona(current);
+                }}
+                trigger={
               <View
                 testID={`persona-row-${persona().id}`}
-                class={`flex-row flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5 ${
-                  selected()
-                    ? "border-primary bg-muted"
-                    : "border-border bg-background"
+                class={`flex-row flex-wrap items-center gap-2 px-4 py-2.5 active:bg-muted/60 ${
+                  selected() ? "bg-muted" : ""
                 }`}
               >
                 <ActionButton
@@ -343,13 +372,16 @@ export function PersonaPage() {
                   }}
                 />
               </View>
+                }
+              />
+              </>
             );
           }}
         </Each>
         {library().personas.length === 0 ? (
-          <Text class="text-xs text-muted-foreground">还没有人设</Text>
+          <Text class="px-4 py-3 text-xs text-muted-foreground">还没有人设</Text>
         ) : null}
-      </SectionCard>
+      </View>
 
       <SectionCard title="编辑当前人设">
         <Field

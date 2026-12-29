@@ -20,7 +20,7 @@ export function chatContextMenu(
       <ContextMenu
         testID={`chat-context-menu-${chat.file_name}`}
         trigger={trigger}
-        popupClass="min-w-48 rounded-xl border border-border bg-card p-1.5"
+        popupClass="min-w-48 rounded-xl bg-card p-1.5 shadow-lg"
         items={[
           { id: "open", label: "打开聊天", disabled: disabled || isCurrent },
           { id: "rename", label: "重命名…", disabled },

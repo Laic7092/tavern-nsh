@@ -2,7 +2,7 @@ import { colorScheme, computed, List, safeArea, safeAreaInsets, Scroll, signal, 
 import type { JSX, Signal } from "nsh";
 import { toasts } from "../toast";
 import { AppIcon, type IconName } from "../icons";
-import { AlertDialog, Button, Collapsible, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch } from "nsh/base";
+import { AlertDialog, Button, Collapsible, ContextMenu, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
 import { isCompact, pageSpacing, usesLiquidGlass, usesNativeMenu, usesNativeSheet, usesPageSafeArea } from "../adaptation";
 
@@ -204,7 +204,7 @@ export function PickerSheet(props: {
               returnKeyType="search"
               ios={{ keyboardAppearance: colorScheme() }}
               onChange={(event: { value: string }) => query.set(event.value)}
-              class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+              class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
             />
           ) : null}
         </View>
@@ -338,7 +338,7 @@ export function AppSelect(props: {
             const item = props.items[Number(event.id)];
             if (item && !item.disabled) props.onChange({ value: item.value });
           }}
-          class={`w-full flex-row items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 active:bg-muted disabled:opacity-45 ${props.triggerClass ?? ""}`}
+          class={`w-full flex-row items-center justify-between gap-2 rounded-xl bg-foreground/5 px-3 active:bg-muted disabled:opacity-45 ${props.triggerClass ?? ""}`}
           style={{ minHeight: 36 }}
         >
           {props.triggerContent ? (
@@ -386,8 +386,8 @@ export function AppSelect(props: {
         searchPlaceholder={props.searchPlaceholder}
         empty={props.empty}
         renderItem={props.renderItem}
-        popupClass="min-w-56 rounded-xl border border-border bg-card p-1.5"
-        searchClass="mx-1 mt-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+        popupClass="min-w-56 rounded-xl bg-card p-1.5 shadow-lg"
+        searchClass="mx-1 mt-1 rounded-lg bg-foreground/5 px-3 py-2 text-sm text-foreground"
         itemClass="group rounded-xl focus:bg-muted selected:bg-muted"
         trigger={fallbackTrigger}
         onChange={props.onChange}
@@ -402,7 +402,7 @@ export function AppSelect(props: {
         accessibilityLabel={props.accessibilityLabel}
         accessibilityState={{ expanded: open() }}
         onPress={() => open.set(true)}
-        class={`w-full flex-row items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 active:bg-muted disabled:opacity-45 ${props.triggerClass ?? ""}`}
+        class={`w-full flex-row items-center justify-between gap-2 rounded-xl bg-foreground/5 px-3 active:bg-muted disabled:opacity-45 ${props.triggerClass ?? ""}`}
         style={{ minHeight: 36 }}
       >
         {props.triggerContent ? (
@@ -468,7 +468,7 @@ export function Field(props: {
         autoCorrect={false}
         ios={{ keyboardAppearance: colorScheme() }}
         onChange={(event: { value: string }) => props.onChange(event.value)}
-        class={`w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground ${
+        class={`w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground ${
           props.readOnly ? "text-muted-foreground" : ""
         }`}
         style={props.multiline ? { minHeight: props.minHeight ?? 92 } : undefined}
@@ -485,7 +485,7 @@ export function SectionCard(props: {
 }) {
   return (
     <View
-      class={`gap-3 rounded-2xl border border-border bg-card p-4 ${props.class ?? ""}`}
+      class={`gap-3 rounded-2xl bg-foreground/5 p-4 ${props.class ?? ""}`}
     >
       {props.title || props.action ? (
         <View class="flex-row items-start justify-between gap-3">
@@ -521,7 +521,7 @@ export function CollapsibleCard(props: {
   return (
     <View
       testID={props.testID}
-      class={`rounded-2xl border border-border bg-card p-4 ${props.class ?? ""}`}
+      class={`rounded-2xl bg-foreground/5 p-4 ${props.class ?? ""}`}
     >
       <Collapsible
         open={open()}
@@ -622,7 +622,7 @@ const BADGE_TONES: Record<string, string> = {
   muted: "bg-muted text-muted-foreground",
   primary: "bg-primary text-primary-foreground",
   secondary: "bg-secondary text-secondary-foreground",
-  outline: "border border-border bg-transparent text-muted-foreground",
+  outline: "bg-transparent text-muted-foreground",
   destructive: "bg-destructive text-primary-foreground",
 };
 
@@ -653,7 +653,7 @@ export function EmptyState(props: {
     <View
       class={`items-center justify-center gap-2.5 px-8 py-10 ${props.class ?? ""}`}
     >
-      <View class="h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card">
+      <View class="h-12 w-12 items-center justify-center rounded-2xl bg-foreground/5">
         <AppIcon name={props.icon ?? "sparkles"} size={20} />
       </View>
       <Text class="text-base font-medium text-foreground">{props.title}</Text>
@@ -694,7 +694,7 @@ const BUTTON_TONES: Record<
   secondary: { box: "bg-secondary", text: "text-secondary-foreground", icon: "secondary-foreground" },
   muted: { box: "bg-muted", text: "text-foreground", icon: "foreground" },
   destructive: { box: "bg-destructive", text: "text-primary-foreground", icon: "primary-foreground" },
-  outline: { box: "border border-border bg-card", text: "text-foreground", icon: "foreground" },
+  outline: { box: "bg-foreground/5", text: "text-foreground", icon: "foreground" },
   ghost: { box: "bg-transparent", text: "text-muted-foreground", icon: "muted-foreground" },
 };
 
@@ -757,7 +757,7 @@ export function MoreMenu(props: {
     <Menu
       placement="bottom"
       align="end"
-      popupClass="min-w-48 rounded-xl border border-border bg-card p-1.5"
+      popupClass="min-w-48 rounded-xl bg-card p-1.5 shadow-lg"
       trigger={
         <ActionButton
           testID={props.testID}
@@ -801,6 +801,54 @@ export function MoreMenu(props: {
   );
 }
 
+export interface ItemContextAction {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  destructive?: boolean;
+  testID?: string;
+}
+
+/** Long-press / right-click context menu for list items: native system menu on mobile, drawn menu elsewhere. */
+export function ItemContextMenu(props: {
+  testID?: string;
+  trigger: JSX.Element;
+  actions: ItemContextAction[];
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <ContextMenu
+      testID={props.testID}
+      trigger={props.trigger}
+      popupClass="min-w-48 rounded-xl bg-card p-1.5 shadow-lg"
+      items={props.actions}
+      onSelect={(event) => props.onSelect(event.id)}
+    >
+      <Each of={props.actions} key={(action) => action.id}>
+        {(action) => (
+          <MenuItem
+            testID={action().testID}
+            disabled={action().disabled}
+            destructive={action().destructive}
+            onSelect={() => props.onSelect(action().id)}
+            class={`rounded-lg px-3 py-2 text-sm hover:bg-muted active:opacity-80 ${
+              action().destructive ? "text-destructive" : "text-card-foreground"
+            }`}
+          >
+            <Text
+              class={`text-sm ${
+                action().destructive ? "text-destructive" : "text-card-foreground"
+              }`}
+            >
+              {action().label}
+            </Text>
+          </MenuItem>
+        )}
+      </Each>
+    </ContextMenu>
+  );
+}
+
 /** Global transient feedback, rendered above every tab and dialog. */
 export function ToastHost() {
   const insets = safeArea;
@@ -828,10 +876,10 @@ export function ToastHost() {
               testID={item().testID}
               role="alert"
               accessibilityLabel={item().message}
-              class={`w-full rounded-xl border px-3.5 py-2.5 shadow-sm ${
+              class={`w-full rounded-xl px-3.5 py-2.5 shadow-lg ${
                 item().tone === "error"
-                  ? "border-destructive bg-card"
-                  : "border-border bg-card"
+                  ? "bg-destructive/10"
+                  : "bg-card"
               }`}
             >
               <Text
@@ -883,7 +931,7 @@ export function ActionButton(props: {
       testID={props.testID}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      hitSlop={props.hitSlop}
+      hitSlop={props.hitSlop ?? (size() === "sm" ? 6 : undefined)}
       accessibilityState={
         hasState()
           ? {

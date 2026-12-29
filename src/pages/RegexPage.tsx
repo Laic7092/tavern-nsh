@@ -3,7 +3,7 @@ import { createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { closeOverlay } from "../store";
 import { deleteRegexScript, loadRegexScripts, nextRegexScriptId, previewRegexScript, regexError, regexNotice, regexScripts, regexScriptsLoading, saveRegexScript, type RegexScript, type RegexTarget } from "../regexScripts";
-import { ActionButton, Badge, ChoiceGroup, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, ItemContextMenu, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -187,7 +187,8 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
         keyExtractor={(script) => script.id}
         estimatedItemSize={64}
         class="flex-1"
-        contentClass="gap-1.5 p-3"
+        contentClass="pb-4"
+        separator={<View class="h-px bg-border/60" />}
         empty={
           regexScriptsLoading() ? (
             <Text class="px-2 py-4 text-xs text-muted-foreground">
@@ -203,13 +204,51 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
         }
       >
         {(script) => (
+          <ItemContextMenu
+            testID={`regex-context-menu-${script().id}`}
+            actions={[
+              { id: "edit", label: "编辑脚本", testID: `regex-context-edit-${script().id}` },
+              {
+                id: "delete",
+                label: "删除脚本…",
+                testID: `regex-context-delete-${script().id}`,
+                destructive: true,
+              },
+            ]}
+            onSelect={(id) => {
+              const current = script();
+              if (id === "edit") selectScript(current);
+              if (id === "delete") {
+                void confirmDelete({
+                  title: "删除正则脚本",
+                  description: `删除脚本「${current.name}」后无法恢复。`,
+                }).then(async (ok) => {
+                  if (!ok) return;
+                  const deleted = await deleteRegexScript(current.id);
+                  if (!deleted) return;
+                  if (selectedId() === current.id) {
+                    const next = regexScripts().find((item) => item.id !== current.id);
+                    if (next) selectScript(next);
+                    else {
+                      selectedId.set("");
+                      draftName.set("");
+                      draftFind.set("");
+                      draftReplace.set("");
+                      previewOutput.set("");
+                      previewError.set("");
+                    }
+                  }
+                });
+              }
+            }}
+            trigger={
           <View
             testID={`regex-script-${script().id}`}
             onPress={() => selectScript(script())}
-            class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 ${
+            class={`gap-1 px-4 py-2.5 active:bg-muted/60 ${
               selectedId() === script().id
-                ? "border-border bg-muted"
-                : "border-transparent bg-card"
+                ? "bg-muted"
+                : ""
             }`}
           >
             <View class="flex-row items-center gap-2">
@@ -236,6 +275,8 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
               {targetValue(script())} · /{script().find}/{script().flags}
             </Text>
           </View>
+            }
+          />
         )}
       </List>
     </>
@@ -256,7 +297,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
           </View>
         </View>
 
-              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+              <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
                 <Field
                   label="名称"
                   testID="regex-name"
@@ -319,7 +360,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                 />
               </View>
 
-              <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+              <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
                 <Text class="text-base font-semibold text-card-foreground">
                   测试预览
                 </Text>
@@ -346,7 +387,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                 {previewOutput() ? (
                   <View
                     testID="regex-preview-output"
-                    class="gap-1.5 rounded-xl border border-border bg-background p-3.5"
+                    class="gap-1.5 rounded-xl bg-foreground/5 p-3.5"
                   >
                     <Text class="text-xs font-semibold text-muted-foreground">
                       替换结果

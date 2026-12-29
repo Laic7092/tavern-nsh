@@ -29,8 +29,8 @@ function BackupContent() {
 
   return (
     <View class="gap-3">
-      <View class="overflow-hidden rounded-2xl border border-border bg-card">
-        <View class="gap-4 p-5">
+      <View class="overflow-hidden rounded-2xl bg-foreground/5">
+        <View class="gap-4 p-4">
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
               <Text class="text-sm font-semibold text-card-foreground">
@@ -64,7 +64,7 @@ function BackupContent() {
 
         <View class="h-px bg-border" />
 
-        <View class="gap-4 p-5">
+        <View class="gap-4 p-4">
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
               <Text class="text-sm font-semibold text-card-foreground">
@@ -95,7 +95,7 @@ function BackupContent() {
 
         <View class="h-px bg-border" />
 
-        <View class="gap-2 p-5">
+        <View class="gap-2 p-4">
           <Text class="text-sm font-semibold text-card-foreground">
             当前数据目录
           </Text>
@@ -109,8 +109,8 @@ function BackupContent() {
         </View>
       </View>
 
-      <View class="overflow-hidden rounded-2xl border border-border bg-card">
-        <View class="gap-3 p-5">
+      <View class="overflow-hidden rounded-2xl bg-foreground/5">
+        <View class="gap-3 p-4">
           <View class="gap-1">
             <Text class="text-sm font-semibold text-card-foreground">
               重置数据

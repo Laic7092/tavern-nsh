@@ -19,7 +19,7 @@ export function MessageAttachmentTray(props: {
           {(attachment, itemIndex) => (
             <View
               testID={`message-attachment-${index()}-${itemIndex()}`}
-              class="gap-1 rounded-xl border border-border bg-background/80 p-1.5"
+              class="gap-1 rounded-xl bg-foreground/10 p-1.5"
             >
               {isImageAttachment(attachment()) && attachment().data_url ? (
                 <Image

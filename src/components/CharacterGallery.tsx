@@ -43,10 +43,10 @@ export function CharacterGallery(props: {
               selected: selected()?.avatar === character().avatar,
             }}
             onPress={() => select(character())}
-            class={`shrink-0 overflow-hidden rounded-2xl border-2 active:opacity-80 ${
+            class={`shrink-0 overflow-hidden rounded-2xl active:opacity-80 ${
               selected()?.avatar === character().avatar
-                ? "border-primary"
-                : "border-transparent"
+                ? "opacity-100"
+                : "opacity-50"
             }`}
           >
             <CharacterAvatar

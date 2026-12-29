@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 
 use crate::config::{
     CustomHeaderEntry, LlmConfig, ProviderSource, default_provider_base_url,
-    normalize_cache_ttl, normalize_provider, provider_api_format, provider_source,
-    provider_status_base_url, validate_custom_header,
+    is_local_provider, normalize_cache_ttl, normalize_provider, provider_api_format,
+    provider_source, provider_status_base_url, validate_custom_header,
 };
 
 pub(crate) fn validate_endpoint_url(base_url: &str) -> Result<(), String> {
@@ -558,6 +558,13 @@ fn build_openai_body(
     body.insert("model".to_string(), json!(config.model.trim()));
     body.insert("messages".to_string(), Value::Array(messages.to_vec()));
     body.insert("stream".to_string(), json!(stream));
+    let provider = normalize_provider(&config.provider).unwrap_or_default();
+    if stream && provider != "custom" && !is_local_provider(&provider) {
+        body.insert(
+            "stream_options".to_string(),
+            json!({ "include_usage": true }),
+        );
+    }
     if let Some(value) = config.temperature {
         body.insert("temperature".to_string(), json!(value));
     }
@@ -1101,11 +1108,118 @@ pub struct ToolCall {
     pub arguments: String,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct StreamUsage {
+    pub prompt_tokens: Option<u64>,
+    pub cached_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+}
+
+impl StreamUsage {
+    pub fn is_empty(&self) -> bool {
+        self.prompt_tokens.is_none()
+            && self.cached_tokens.is_none()
+            && self.completion_tokens.is_none()
+    }
+
+    pub fn cache_hit_rate(&self) -> Option<f64> {
+        let prompt = self.prompt_tokens?;
+        if prompt == 0 {
+            return None;
+        }
+        let cached = self.cached_tokens?;
+        Some(cached as f64 / prompt as f64)
+    }
+
+    fn apply(&mut self, usage: &Value) {
+        let number = |key: &str| usage.get(key).and_then(Value::as_u64);
+        let input_tokens = number("input_tokens");
+        let cache_read = number("cache_read_input_tokens");
+        let cache_creation = number("cache_creation_input_tokens");
+        if let Some(prompt) = number("prompt_tokens") {
+            self.prompt_tokens = Some(prompt);
+        } else if input_tokens.is_some() || cache_read.is_some() || cache_creation.is_some() {
+            let input = input_tokens.unwrap_or(0);
+            self.prompt_tokens =
+                Some(input + cache_read.unwrap_or(0) + cache_creation.unwrap_or(0));
+        } else if let Some(prompt) = number("promptTokenCount") {
+            self.prompt_tokens = Some(prompt);
+        }
+        if let Some(cached) = usage
+            .get("prompt_tokens_details")
+            .and_then(|details| details.get("cached_tokens"))
+            .and_then(Value::as_u64)
+        {
+            self.cached_tokens = Some(cached);
+        }
+        if let Some(cached) = usage
+            .get("input_tokens_details")
+            .and_then(|details| details.get("cached_tokens"))
+            .and_then(Value::as_u64)
+        {
+            self.cached_tokens = Some(cached);
+        }
+        if let Some(cached) = number("prompt_cache_hit_tokens") {
+            self.cached_tokens = Some(cached);
+        }
+        if let Some(cached) = cache_read {
+            self.cached_tokens = Some(cached);
+        }
+        if let Some(cached) = number("cachedContentTokenCount") {
+            self.cached_tokens = Some(cached);
+        }
+        if self.prompt_tokens.is_none()
+            && let (Some(hit), Some(miss)) = (
+                number("prompt_cache_hit_tokens"),
+                number("prompt_cache_miss_tokens"),
+            )
+        {
+            self.prompt_tokens = Some(hit + miss);
+        }
+        if let Some(completion) = number("completion_tokens") {
+            self.completion_tokens = Some(completion);
+        } else if let Some(completion) = number("output_tokens") {
+            self.completion_tokens = Some(completion);
+        } else if let Some(completion) = number("candidatesTokenCount") {
+            self.completion_tokens = Some(completion);
+        }
+    }
+
+    fn collect_from_value(&mut self, value: &Value) {
+        for usage in [
+            value.get("usage"),
+            value.get("usageMetadata"),
+            value.pointer("/message/usage"),
+            value.pointer("/response/usage"),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.apply(usage);
+        }
+    }
+}
+
+fn collect_usage_from_line(line: &str, usage: &mut StreamUsage) {
+    let trimmed = line.trim();
+    let data = trimmed
+        .strip_prefix("data:")
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if data.is_empty() || data == "[DONE]" {
+        return;
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(data) {
+        usage.collect_from_value(&value);
+    }
+}
+
 pub struct StreamOutcome {
     pub text: String,
     pub cancelled: bool,
     pub logprobs: Vec<TokenProbability>,
     pub tool_calls: Vec<ToolCall>,
+    pub usage: StreamUsage,
 }
 
 fn tool_call_slot<'a>(
@@ -1372,6 +1486,7 @@ pub async fn stream_completion(
     let mut filter = StopFilter::new(&stops);
     let mut logprobs: Vec<TokenProbability> = Vec::new();
     let mut tool_calls_map: BTreeMap<usize, ToolCall> = BTreeMap::new();
+    let mut usage = StreamUsage::default();
     let mut stopped = false;
     let mut in_reasoning = false;
     let close_reasoning = |filter: &mut StopFilter,
@@ -1391,6 +1506,7 @@ pub async fn stream_completion(
                 cancelled: true,
                 logprobs,
                 tool_calls: into_tool_calls(tool_calls_map),
+                usage: usage.clone(),
             });
         }
         let bytes = chunk.map_err(|error| error.to_string())?;
@@ -1401,6 +1517,7 @@ pub async fn stream_completion(
             let line = buffer[..index].trim_end_matches('\r').to_string();
             buffer.drain(..=index);
             collect_tool_calls_from_line(&line, &mut tool_calls_map);
+            collect_usage_from_line(&line, &mut usage);
             if feed_stream_line(
                 &line,
                 &mut filter,
@@ -1421,6 +1538,7 @@ pub async fn stream_completion(
             cancelled: true,
             logprobs,
             tool_calls: into_tool_calls(tool_calls_map),
+            usage: usage.clone(),
         });
     }
     if stopped {
@@ -1430,10 +1548,12 @@ pub async fn stream_completion(
             cancelled: false,
             logprobs,
             tool_calls: into_tool_calls(tool_calls_map),
+            usage: usage.clone(),
         });
     }
     if !buffer.trim().is_empty() {
         collect_tool_calls_from_line(&buffer, &mut tool_calls_map);
+        collect_usage_from_line(&buffer, &mut usage);
     }
     if !buffer.trim().is_empty()
         && feed_stream_line(
@@ -1450,6 +1570,7 @@ pub async fn stream_completion(
             cancelled: false,
             logprobs,
             tool_calls: into_tool_calls(tool_calls_map),
+            usage: usage.clone(),
         });
     }
     if filter.text.is_empty() {
@@ -1467,6 +1588,7 @@ pub async fn stream_completion(
         if filter.text.is_empty()
             && let Ok(value) = serde_json::from_str::<Value>(&raw_body)
         {
+            usage.collect_from_value(&value);
             logprobs.extend(parse_probability_tokens(&value));
             let reasoning = extract_reasoning_from_value(&value);
             if !reasoning.is_empty() {
@@ -1487,6 +1609,7 @@ pub async fn stream_completion(
         cancelled: false,
         logprobs,
         tool_calls: into_tool_calls(tool_calls_map),
+        usage,
     })
 }
 
@@ -1719,4 +1842,49 @@ mod tests {
         assert_eq!(parsed.len(), 1);
     }
 
+    #[test]
+    fn collects_usage_from_provider_stream_shapes() {
+        let mut openai = StreamUsage::default();
+        collect_usage_from_line(
+            r#"data: {"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":400},"completion_tokens":20}}"#,
+            &mut openai,
+        );
+        assert_eq!(openai.prompt_tokens, Some(1000));
+        assert_eq!(openai.cached_tokens, Some(400));
+        assert_eq!(openai.completion_tokens, Some(20));
+        assert!((openai.cache_hit_rate().unwrap() - 0.4).abs() < 1e-9);
+
+        let mut deepseek = StreamUsage::default();
+        collect_usage_from_line(
+            r#"data: {"usage":{"prompt_tokens":1000,"completion_tokens":30,"prompt_cache_hit_tokens":600,"prompt_cache_miss_tokens":400}}"#,
+            &mut deepseek,
+        );
+        assert_eq!(deepseek.prompt_tokens, Some(1000));
+        assert_eq!(deepseek.cached_tokens, Some(600));
+        assert!((deepseek.cache_hit_rate().unwrap() - 0.6).abs() < 1e-9);
+
+        let mut claude = StreamUsage::default();
+        collect_usage_from_line(
+            r#"data: {"type":"message_start","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":800,"cache_creation_input_tokens":100,"output_tokens":1}}}"#,
+            &mut claude,
+        );
+        collect_usage_from_line(
+            r#"data: {"type":"message_delta","usage":{"output_tokens":50}}"#,
+            &mut claude,
+        );
+        assert_eq!(claude.prompt_tokens, Some(1000));
+        assert_eq!(claude.cached_tokens, Some(800));
+        assert_eq!(claude.completion_tokens, Some(50));
+        assert!((claude.cache_hit_rate().unwrap() - 0.8).abs() < 1e-9);
+
+        let mut gemini = StreamUsage::default();
+        collect_usage_from_line(
+            r#"data: {"usageMetadata":{"promptTokenCount":2000,"cachedContentTokenCount":1500,"candidatesTokenCount":30}}"#,
+            &mut gemini,
+        );
+        assert_eq!(gemini.prompt_tokens, Some(2000));
+        assert_eq!(gemini.cached_tokens, Some(1500));
+        assert_eq!(gemini.completion_tokens, Some(30));
+        assert!((gemini.cache_hit_rate().unwrap() - 0.75).abs() < 1e-9);
+    }
 }

@@ -91,11 +91,11 @@ function ChatStreamingBubble() {
   };
   return (
     <View
-      class="gap-2 rounded-2xl border border-border px-4 py-3"
+      class="gap-2 rounded-2xl px-4 py-3"
       style={{
         maxWidth: isCompact() ? "92%" : "82%",
         alignSelf: "flex-start",
-        backgroundColor: token("card"),
+        backgroundColor: token("muted"),
       }}
     >
       <View class="flex-row items-center gap-2">
@@ -112,7 +112,7 @@ function ChatStreamingBubble() {
       {streaming().reasoning ? (
         <View
           testID="streaming-reasoning"
-          class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+          class="gap-1 rounded-lg bg-foreground/5 p-2"
         >
           <Text class="text-xs font-medium text-muted-foreground">
             思考过程
@@ -148,7 +148,7 @@ function ChatWelcome() {
   return (
     <View
       testID="chat-welcome"
-      class="items-center gap-3 self-center rounded-3xl border border-border bg-card px-6 py-7"
+      class="items-center gap-3 self-center rounded-3xl bg-foreground/5 px-6 py-7"
       style={{ maxWidth: 520, width: "100%" }}
     >
       <CharacterAvatar character={selected()!} size={72} />

@@ -220,7 +220,7 @@ export function GroupEditor(props: {
             />
           </View>
 
-          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
             <Text class="text-xs font-medium text-muted-foreground">
               提示词拼接（Generation Mode）
             </Text>
@@ -297,7 +297,7 @@ export function GroupEditor(props: {
                 {(id, index) => (
                   <View
                     testID={`group-member-${id()}`}
-                    class="flex-row flex-wrap items-center gap-2 rounded-xl border border-border bg-background px-3 py-2"
+                    class="flex-row flex-wrap items-center gap-2 rounded-xl bg-foreground/5 px-3 py-2"
                   >
                     <Text class="flex-1 text-sm text-card-foreground">
                       {index() + 1}.{" "}
@@ -366,7 +366,7 @@ export function GroupEditor(props: {
                 key={(character) => character.avatar}
               >
                 {(character) => (
-                  <View class="flex-row items-center gap-2 rounded-xl border border-border bg-background px-3 py-2">
+                  <View class="flex-row items-center gap-2 rounded-xl bg-foreground/5 px-3 py-2">
                     <Text class="flex-1 text-sm text-card-foreground">
                       {character().name}
                     </Text>

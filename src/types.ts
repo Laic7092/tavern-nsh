@@ -96,6 +96,14 @@ export interface MessageTranslation {
   created_at?: number;
 }
 
+export interface MessageUsage {
+  prompt_tokens?: number;
+  cached_tokens?: number;
+  completion_tokens?: number;
+  /** Cached prompt tokens divided by total prompt tokens, 0..1. */
+  cache_hit_rate?: number;
+}
+
 export interface ChatMessageExtra {
   swipe_id?: number | null;
   swipes?: string[] | null;
@@ -104,6 +112,7 @@ export interface ChatMessageExtra {
   translation?: MessageTranslation | null;
   reasoning?: string | null;
   token_probabilities?: TokenProbabilityEntry[] | null;
+  usage?: MessageUsage | null;
   emotion?: string | null;
   [key: string]: unknown;
 }

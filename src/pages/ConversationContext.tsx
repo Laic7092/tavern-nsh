@@ -215,7 +215,7 @@ export function ConversationContext(props: {
           {selected() ? (
             <View
               testID="context-character-panel"
-              class="flex-row items-center gap-3 rounded-xl border border-border bg-background p-3"
+              class="flex-row items-center gap-3 rounded-xl bg-foreground/5 p-3"
             >
               <View class="flex-1 gap-0.5">
                 <Text class="text-xs font-semibold text-card-foreground">
@@ -248,7 +248,7 @@ export function ConversationContext(props: {
             </View>
           ) : null}
 
-          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
             <View class="flex-row items-center justify-between gap-2">
               <Text class="text-xs font-semibold text-card-foreground">
                 提示词
@@ -293,7 +293,7 @@ export function ConversationContext(props: {
                   <View class="gap-2">
                     <Each of={promptDetail()!.messages} key="index">
                       {(message) => (
-                        <View class="gap-1 rounded-lg border border-border bg-card p-2.5">
+                        <View class="gap-1 rounded-lg bg-foreground/5 p-2.5">
                           <Text class="text-xs font-semibold text-muted-foreground">
                             {roleLabel(message().role)}
                           </Text>
@@ -316,7 +316,7 @@ export function ConversationContext(props: {
           {activeGroup() ? (
             <View
               testID="group-speaker-panel"
-              class="gap-2 rounded-xl border border-border bg-background p-3"
+              class="gap-2 rounded-xl bg-foreground/5 p-3"
             >
               <Text class="text-xs font-semibold text-card-foreground">
                 群聊发言者
@@ -360,7 +360,7 @@ export function ConversationContext(props: {
 
           <View
             testID="chat-summary-panel"
-            class="gap-2 rounded-xl border border-border bg-background p-3"
+            class="gap-2 rounded-xl bg-foreground/5 p-3"
           >
             <View class="flex-row items-center justify-between gap-2">
               <Text class="text-xs font-semibold text-card-foreground">
@@ -408,7 +408,7 @@ export function ConversationContext(props: {
               </Text>
             )}
             {confirmClearSummary() ? (
-              <View class="gap-2 rounded-lg border border-destructive bg-card p-2.5">
+              <View class="gap-2 rounded-lg bg-destructive/10 p-2.5">
                 <Text class="text-xs text-muted-foreground">
                   确定清除当前聊天的摘要吗？
                 </Text>
@@ -463,7 +463,7 @@ export function ConversationContext(props: {
 
           <View
             testID="chat-bindings-panel"
-            class="gap-2 rounded-xl border border-border bg-background p-3"
+            class="gap-2 rounded-xl bg-foreground/5 p-3"
           >
             <Text class="text-xs font-semibold text-card-foreground">
               本次对话绑定
@@ -658,7 +658,7 @@ export function ConversationContext(props: {
             </View>
           </View>
 
-          <View class="gap-2 rounded-xl border border-border bg-background p-3">
+          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
             <Text class="text-xs font-semibold text-card-foreground">
               生成
             </Text>
@@ -695,7 +695,7 @@ export function ConversationContext(props: {
 
           <View
             testID="context-usage-panel"
-            class="gap-2 rounded-xl border border-border bg-background p-3"
+            class="gap-2 rounded-xl bg-foreground/5 p-3"
           >
             <Text class="text-xs font-semibold text-card-foreground">
               上下文用量

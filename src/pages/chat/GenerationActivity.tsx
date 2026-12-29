@@ -55,7 +55,7 @@ export function GenerationActivity(props: {
       {steps().length > 0 ? (
         <View
           testID={props.stepsTestID ?? "generation-steps"}
-          class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+          class="gap-1 rounded-lg bg-foreground/5 p-2"
         >
           {steps().map((step, index) => (
             <View class="flex-row items-start gap-1.5">

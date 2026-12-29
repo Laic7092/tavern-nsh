@@ -1024,6 +1024,26 @@ fn token_probability_values(tokens: &[provider::TokenProbability]) -> Option<Val
     serde_json::to_value(tokens).ok()
 }
 
+fn provider_usage_value(usage: &provider::StreamUsage) -> Option<Value> {
+    if usage.is_empty() {
+        return None;
+    }
+    let mut object = serde_json::Map::new();
+    if let Some(value) = usage.prompt_tokens {
+        object.insert("prompt_tokens".to_string(), json!(value));
+    }
+    if let Some(value) = usage.cached_tokens {
+        object.insert("cached_tokens".to_string(), json!(value));
+    }
+    if let Some(value) = usage.completion_tokens {
+        object.insert("completion_tokens".to_string(), json!(value));
+    }
+    if let Some(value) = usage.cache_hit_rate() {
+        object.insert("cache_hit_rate".to_string(), json!(value));
+    }
+    Some(Value::Object(object))
+}
+
 #[cfg(test)]
 async fn commit_generated_reply(
     state: &Arc<AppState>,
@@ -1041,6 +1061,7 @@ async fn commit_generated_reply(
         text,
         generation_action,
         &[],
+        &provider::StreamUsage::default(),
     )
     .await
 }
@@ -1053,7 +1074,9 @@ async fn commit_generated_reply_with_tokens(
     text: &str,
     generation_action: Option<&str>,
     token_probabilities: &[provider::TokenProbability],
+    usage: &provider::StreamUsage,
 ) -> Result<String, String> {
+    let usage_value = provider_usage_value(usage);
     let script_target = match target {
         GenerationTarget::Append { is_user: true } | GenerationTarget::Draft => "user",
         _ => "ai",
@@ -1075,18 +1098,27 @@ async fn commit_generated_reply_with_tokens(
                 generation_action,
             )
             .await?;
-            if !is_user
-                && let Some(tokens) = token_probability_values(token_probabilities)
-            {
-                attach_extra_to_last_message(
-                    state,
-                    character,
-                    file,
-                    "token_probabilities",
-                    tokens,
-                )
-                .await?;
-                chat = chat_store::read_chat_value(state, character, file).await?;
+            if !is_user {
+                let mut changed = false;
+                if let Some(tokens) = token_probability_values(token_probabilities) {
+                    attach_extra_to_last_message(
+                        state,
+                        character,
+                        file,
+                        "token_probabilities",
+                        tokens,
+                    )
+                    .await?;
+                    changed = true;
+                }
+                if let Some(usage) = usage_value.clone() {
+                    attach_extra_to_last_message(state, character, file, "usage", usage)
+                        .await?;
+                    changed = true;
+                }
+                if changed {
+                    chat = chat_store::read_chat_value(state, character, file).await?;
+                }
             }
             serde_json::to_string(&chat).map_err(|error| error.to_string())
         }
@@ -1101,15 +1133,23 @@ async fn commit_generated_reply_with_tokens(
                 Some((&speaker.id, &speaker.name)),
             )
             .await?;
-            if let Some(tokens) = token_probability_values(token_probabilities) {
-                attach_extra_to_last_message(
-                    state,
-                    character,
-                    file,
-                    "token_probabilities",
-                    tokens,
-                )
-                .await?;
+            if token_probability_values(token_probabilities).is_some()
+                || usage_value.is_some()
+            {
+                if let Some(tokens) = token_probability_values(token_probabilities) {
+                    attach_extra_to_last_message(
+                        state,
+                        character,
+                        file,
+                        "token_probabilities",
+                        tokens,
+                    )
+                    .await?;
+                }
+                if let Some(usage) = usage_value.clone() {
+                    attach_extra_to_last_message(state, character, file, "usage", usage)
+                        .await?;
+                }
                 chat = chat_store::read_chat_value(state, character, file).await?;
             }
             serde_json::to_string(&chat).map_err(|error| error.to_string())
@@ -1130,6 +1170,9 @@ async fn commit_generated_reply_with_tokens(
             insert_swipe_into_message(&mut message, text)?;
             if let Some(tokens) = token_probability_values(token_probabilities) {
                 insert_message_extra(&mut message, "token_probabilities", tokens)?;
+            }
+            if let Some(usage) = usage_value.clone() {
+                insert_message_extra(&mut message, "usage", usage)?;
             }
             lines[line_index] =
                 serde_json::to_string(&message).map_err(|error| error.to_string())?;
@@ -1162,6 +1205,9 @@ async fn commit_generated_reply_with_tokens(
                     merged.extend(items.iter().cloned());
                 }
                 insert_message_extra(&mut message, "token_probabilities", Value::Array(merged))?;
+            }
+            if let Some(usage) = usage_value.clone() {
+                insert_message_extra(&mut message, "usage", usage)?;
             }
             chat_store::set_generation_action(&mut message, generation_action);
             lines[line_index] =
@@ -1233,6 +1279,7 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                         &total,
                         pending.generation_action.as_deref(),
                         &outcome.logprobs,
+                        &outcome.usage,
                     )
                     .await
                     {
@@ -1320,6 +1367,7 @@ fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
                         &total,
                         pending.generation_action.as_deref(),
                         &outcome.logprobs,
+                        &outcome.usage,
                     )
                     .await
                     {
@@ -1451,6 +1499,7 @@ async fn start_generation_inner(
                         &outcome.text,
                         generation_action.as_deref(),
                         &outcome.logprobs,
+                        &outcome.usage,
                     )
                     .await
                     {
@@ -1484,6 +1533,7 @@ async fn start_generation_inner(
                     &outcome.text,
                     generation_action.as_deref(),
                     &outcome.logprobs,
+                    &outcome.usage,
                 )
                 .await
                 {

@@ -1,4 +1,5 @@
 import { effect, Image, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
 import { characterSprites, ensureCharacterSprites, importCharacterSprite, removeCharacterSprite, spriteCharacterId, spritesBusy, spritesError, spritesNotice } from "../sprites";
@@ -124,50 +125,66 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
           {t("characters.spriteEmpty")}
         </Text>
       ) : (
-        <View class="gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <Each of={rows()} key={(row) => row.emotion}>
             {(row) => (
               <View
                 testID={`sprite-row-${row().emotion}`}
-                class="flex-row items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5"
+                class="w-24 gap-1"
               >
-                {row().data_url ? (
-                  <Image
-                    testID={`sprite-preview-${row().emotion}`}
-                    src={row().data_url ?? undefined}
-                    class="h-12 w-12 shrink-0 overflow-hidden rounded-xl"
-                    style={{ width: 48, height: 48 }}
-                  />
-                ) : (
-                  <View class="h-12 w-12 items-center justify-center rounded-xl bg-muted">
-                    <Text class="text-xs text-muted-foreground">?</Text>
-                  </View>
-                )}
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-sm font-medium text-card-foreground">
-                    {row().emotion}
-                  </Text>
-                  <Text
-                    class="text-xs text-muted-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {row().name} · {formatAttachmentSize(row().size)}
-                  </Text>
+                <View class="relative">
+                  {row().data_url ? (
+                    <Image
+                      testID={`sprite-preview-${row().emotion}`}
+                      src={row().data_url ?? undefined}
+                      class="overflow-hidden rounded-xl"
+                      style={{ width: 96, height: 96 }}
+                    />
+                  ) : (
+                    <View
+                      class="items-center justify-center rounded-xl bg-foreground/5"
+                      style={{ width: 96, height: 96 }}
+                    >
+                      <Text class="text-xs text-muted-foreground">?</Text>
+                    </View>
+                  )}
+                  {!readOnly() ? (
+                    <Button
+                      testID={`sprite-remove-${row().emotion}`}
+                      accessibilityLabel={`移除 ${row().emotion}`}
+                      disabled={spritesBusy()}
+                      hitSlop={8}
+                      onPress={() => {
+                        if (characterSprites().character !== spriteCharacterId(props.character)) {
+                          return;
+                        }
+                        void removeCharacterSprite(props.character, row().emotion);
+                      }}
+                      class="items-center justify-center rounded-full bg-card/90 active:opacity-70 disabled:opacity-45"
+                      style={{
+                        position: "absolute",
+                        top: 4,
+                        right: 4,
+                        width: 24,
+                        height: 24,
+                      }}
+                    >
+                      <Text class="text-xs text-muted-foreground">×</Text>
+                    </Button>
+                  ) : null}
                 </View>
-                {!readOnly() ? (
-                  <ActionButton
-                    testID={`sprite-remove-${row().emotion}`}
-                    label="移除"
-                    tone="ghost"
-                    disabled={spritesBusy()}
-                    onPress={() => {
-                      if (characterSprites().character !== spriteCharacterId(props.character)) {
-                        return;
-                      }
-                      void removeCharacterSprite(props.character, row().emotion);
-                    }}
-                  />
-                ) : null}
+                <Text
+                  class="text-xs font-medium text-card-foreground"
+                  style={{ numberOfLines: 1 }}
+                >
+                  {row().emotion}
+                </Text>
+                <Text
+                  class="text-[10px] text-muted-foreground"
+                  style={{ numberOfLines: 1 }}
+                >
+                  {row().name} · {formatAttachmentSize(row().size)}
+                </Text>
               </View>
             )}
           </Each>

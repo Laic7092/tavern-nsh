@@ -52,6 +52,9 @@ export function MessageRow(props: MessageRowProps) {
     if (!isStreamingRow()) return "";
     return parseReasoningBlocks(streamingText()).reasoning;
   });
+  const regenerating = computed(
+    () => isStreamingRow() && generationAction() === "regenerate",
+  );
   const display = computed(() => {
       const current = message();
       if (isStreamingRow()) {
@@ -60,7 +63,7 @@ export function MessageRow(props: MessageRowProps) {
           parseReasoningBlocks(streamingText()).content,
         );
         if (action === "continue") return current.mes + streaming;
-        if (action === "regenerate") return streaming || current.mes;
+        if (action === "regenerate") return streaming;
       }
     return session.data.displayText(
       current.mes,
@@ -84,6 +87,12 @@ export function MessageRow(props: MessageRowProps) {
     () => translatingMessageIndex() === index(),
   );
   const tokenDialogOpen = computed(() => session.ui.tokenDialogIndex() === index());
+  const cacheHitLabel = computed(() => {
+    const rate = message().extra?.usage?.cache_hit_rate;
+    if (rate == null) return "";
+    const percent = Math.round(Math.max(0, Math.min(1, rate)) * 100);
+    return `CH: ${percent}%`;
+  });
   const attachments = computed(() => message().extra?.attachments ?? []);
   const actionItems = computed(() =>
     messageActionItems(index(), message(), isLast(), swipes().length, {
@@ -121,14 +130,12 @@ export function MessageRow(props: MessageRowProps) {
         }}
       >
         <View
-          class="gap-2 rounded-2xl border px-4 py-3"
+          class="gap-2 rounded-2xl px-4 py-3"
           style={{
             maxWidth: "100%",
             backgroundColor: message().is_user
               ? token("primary")
-              : token("card"),
-            borderWidth: message().is_user ? 0 : 1,
-            borderColor: token("border"),
+              : token("muted"),
           }}
         >
           <View class="flex-row flex-wrap items-center gap-2">
@@ -178,7 +185,7 @@ export function MessageRow(props: MessageRowProps) {
             {message().visibility !== "visible" ? (
               <Text
                 testID={`message-visibility-${index()}`}
-                class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
+                class="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
               >
                 {message().visibility === "hidden" ? "隐藏" : "仅提示词"}
               </Text>
@@ -188,7 +195,7 @@ export function MessageRow(props: MessageRowProps) {
           {liveReasoning() ? (
             <View
               testID={`message-reasoning-${index()}`}
-              class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+              class="gap-1 rounded-lg bg-foreground/5 p-2"
             >
               <Text class="text-xs font-medium text-muted-foreground">
                 思考过程
@@ -200,10 +207,10 @@ export function MessageRow(props: MessageRowProps) {
                 {liveReasoning()}
               </Text>
             </View>
-          ) : message().extra?.reasoning ? (
+          ) : !regenerating() && message().extra?.reasoning ? (
             <View
               testID={`message-reasoning-${index()}`}
-              class="gap-1 rounded-lg border border-border/70 bg-background/40 p-2"
+              class="gap-1 rounded-lg bg-foreground/5 p-2"
             >
               <ActionButton
                 testID={`toggle-reasoning-${index()}`}
@@ -237,7 +244,7 @@ export function MessageRow(props: MessageRowProps) {
                 onChange={(event: { value: string }) =>
                   session.ui.editingText.set(event.value)
                 }
-                class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                 style={{ minHeight: 88 }}
               />
               <View class="flex-row justify-end gap-2">
@@ -341,6 +348,64 @@ export function MessageRow(props: MessageRowProps) {
           {attachments().length > 0 ? (
             <MessageAttachmentTray message={message} index={index} />
           ) : null}
+          {!isEditing() && !message().is_user && swipes().length > 1 ? (
+            <View class="flex-row items-center justify-end gap-1">
+              <ActionButton
+                testID={`swipe-prev-${index()}`}
+                label="‹"
+                tone="ghost"
+                size="lg"
+                accessibilityLabel="上一个候选回复"
+                hitSlop={4}
+                class="h-10 w-10 rounded-full px-0"
+                disabled={sending() || swipePos() === 0}
+                onPress={() => {
+                  const character = selected();
+                  const chat = currentChat();
+                  if (!character || !chat) return;
+                  const position = swipePos();
+                  if (position > 0) {
+                    void switchSwipe(
+                      character,
+                      chat.file_name,
+                      index(),
+                      position - 1,
+                    );
+                  }
+                }}
+              />
+              <Text
+                testID={`swipe-indicator-${index()}`}
+                class="text-sm font-medium text-muted-foreground"
+              >
+                {`${swipePos() + 1}/${swipes().length}`}
+              </Text>
+              <ActionButton
+                testID={`swipe-next-${index()}`}
+                label="›"
+                tone="ghost"
+                size="lg"
+                accessibilityLabel="下一个候选回复"
+                hitSlop={4}
+                class="h-10 w-10 rounded-full px-0"
+                disabled={sending() || swipePos() >= swipes().length - 1}
+                onPress={() => {
+                  const character = selected();
+                  const chat = currentChat();
+                  if (!character || !chat) return;
+                  const position = swipePos();
+                  if (position < swipes().length - 1) {
+                    void switchSwipe(
+                      character,
+                      chat.file_name,
+                      index(),
+                      position + 1,
+                    );
+                  }
+                }}
+              />
+            </View>
+          ) : null}
         </View>
 
         {!isEditing() ? (
@@ -350,61 +415,13 @@ export function MessageRow(props: MessageRowProps) {
               justifyContent: message().is_user ? "flex-end" : "flex-start",
             }}
           >
-            {!message().is_user && swipes().length > 1 ? (
-              <View class="flex-row items-center gap-0.5">
-                <ActionButton
-                  testID={`swipe-prev-${index()}`}
-                  label="‹"
-                  tone="ghost"
-                  accessibilityLabel="上一个候选回复"
-                  hitSlop={8}
-                  class="h-7 px-2"
-                  disabled={sending() || swipePos() === 0}
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    if (!character || !chat) return;
-                    const position = swipePos();
-                    if (position > 0) {
-                      void switchSwipe(
-                        character,
-                        chat.file_name,
-                        index(),
-                        position - 1,
-                      );
-                    }
-                  }}
-                />
-                <Text
-                  testID={`swipe-indicator-${index()}`}
-                  class="text-xs text-muted-foreground"
-                >
-                  {`${swipePos() + 1}/${swipes().length}`}
-                </Text>
-                <ActionButton
-                  testID={`swipe-next-${index()}`}
-                  label="›"
-                  tone="ghost"
-                  accessibilityLabel="下一个候选回复"
-                  hitSlop={8}
-                  class="h-7 px-2"
-                  disabled={sending() || swipePos() >= swipes().length - 1}
-                  onPress={() => {
-                    const character = selected();
-                    const chat = currentChat();
-                    if (!character || !chat) return;
-                    const position = swipePos();
-                    if (position < swipes().length - 1) {
-                      void switchSwipe(
-                        character,
-                        chat.file_name,
-                        index(),
-                        position + 1,
-                      );
-                    }
-                  }}
-                />
-              </View>
+            {!message().is_user && cacheHitLabel() ? (
+              <Text
+                testID={`message-cache-hit-${index()}`}
+                class="px-1 text-[11px] text-muted-foreground"
+              >
+                {cacheHitLabel()}
+              </Text>
             ) : null}
             <ActionButton
               testID={`message-copy-${index()}`}
@@ -435,7 +452,7 @@ export function MessageRow(props: MessageRowProps) {
         {tokenDialogOpen() ? (
           <View
             testID="token-probabilities-dialog"
-            class="gap-2 rounded-xl border border-border bg-card p-2.5"
+            class="gap-2 rounded-xl bg-foreground/5 p-2.5"
             style={{ width: 380, maxWidth: "100%" }}
           >
             <View class="flex-row items-center justify-between gap-2">
@@ -466,7 +483,7 @@ export function MessageRow(props: MessageRowProps) {
                 return (
                   <View
                     testID={`token-row-${tokenIndex()}`}
-                    class="gap-1 rounded-xl border border-border bg-background p-2"
+                    class="gap-1 rounded-xl bg-foreground/5 p-2"
                   >
                     <View class="flex-row items-center justify-between gap-2">
                       <Text class="text-xs font-medium text-card-foreground">

@@ -4,7 +4,7 @@ import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
 import { addWorldEntry, config, currentChat, deleteWorldBook, deleteWorldEntry, exportWorldBook, importWorldBook, loadWorldBooks, messageOf, openWorldBook, runWorldScan, saveWorldEntry, saveWorldInfoSettings, selectedBookName, closeOverlay, toggleActiveWorldBook, worldBooks, worldEntries, worldError, worldLoading, worldNotice } from "../store";
 import type { WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, MoreMenu, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, ItemContextMenu, MoreMenu, SwitchControl, FormRow } from "../components/ui";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -229,7 +229,7 @@ function EntryEditor(props: {
   return (
     <View
       testID="world-entry-editor"
-      class="gap-4 rounded-2xl border border-primary bg-card p-5"
+      class="gap-4 rounded-2xl bg-primary/10 p-4"
     >
       <Text class="text-base font-semibold text-card-foreground">
         {props.isNew ? "新增条目" : "编辑条目"}
@@ -259,7 +259,7 @@ function EntryEditor(props: {
       <CollapsibleCard
         title="高级字段"
         toggleTestID="toggle-world-entry-advanced"
-        class="border-border bg-background p-4"
+        class="p-4"
       >
       <FormRow gap="md">
         <View class="flex-1">
@@ -314,7 +314,7 @@ function EntryEditor(props: {
         />
       </View>
 
-      <View class="gap-3 rounded-xl border border-border bg-background p-4">
+      <View class="gap-3 rounded-xl bg-foreground/5 p-4">
         <Text class="text-xs font-semibold text-muted-foreground">
           匹配规则与递归
         </Text>
@@ -407,7 +407,7 @@ function EntryEditor(props: {
         </View>
       </View>
 
-      <View class="gap-3 rounded-xl border border-border bg-background p-4">
+      <View class="gap-3 rounded-xl bg-foreground/5 p-4">
         <Text class="text-xs font-semibold text-muted-foreground">
           分组、扫描深度与角色
         </Text>
@@ -828,7 +828,8 @@ export function WorldInfoPage() {
                 keyExtractor={(book) => book.file_id}
                 estimatedItemSize={64}
                 class="flex-1"
-                contentClass="gap-1.5 p-3"
+                contentClass="pb-4"
+                separator={<View class="h-px bg-border/60" />}
                 header={
                   worldLoading() ? (
                     <Text class="px-2 py-4 text-xs text-muted-foreground">
@@ -844,6 +845,43 @@ export function WorldInfoPage() {
                 }
               >
                 {(book) => (
+                    <ItemContextMenu
+                      testID={`world-book-context-menu-${book().file_id}`}
+                      actions={[
+                        { id: "open", label: "打开世界书", testID: `world-context-open-${book().file_id}` },
+                        {
+                          id: "toggle",
+                          label: isActive(book().file_id) ? "停用注入" : "启用注入",
+                          testID: `world-context-toggle-${book().file_id}`,
+                        },
+                        { id: "export", label: "导出世界书 JSON", testID: `world-context-export-${book().file_id}` },
+                        {
+                          id: "delete",
+                          label: "删除世界书…",
+                          testID: `world-context-delete-${book().file_id}`,
+                          destructive: true,
+                        },
+                      ]}
+                      onSelect={(id) => {
+                        const current = book();
+                        if (id === "open") {
+                          editingId.set("");
+                          scanResult.set(null);
+                          showRoute({ kind: "detail" });
+                          void openWorldBook(current);
+                        }
+                        if (id === "toggle") void toggleActiveWorldBook(current.file_id);
+                        if (id === "export") void exportWorldBook(current);
+                        if (id === "delete") {
+                          void confirmDestructiveDelete({
+                            title: "删除世界书",
+                            description: `删除「${current.name || current.file_id}」后无法恢复。`,
+                          }).then((ok) => {
+                            if (ok) void deleteWorldBook(current);
+                          });
+                        }
+                      }}
+                      trigger={
                     <View
                       testID={`world-book-${book().file_id}`}
                       onPress={() => {
@@ -852,10 +890,10 @@ export function WorldInfoPage() {
                         showRoute({ kind: "detail" });
                         void openWorldBook(book());
                       }}
-                      class={`gap-1 rounded-2xl border px-3 py-2.5 active:opacity-80 ${
+                      class={`gap-1 px-4 py-2.5 active:bg-muted/60 ${
                         selectedBookName() === book().file_id
-                          ? "border-border bg-muted"
-                          : "border-transparent bg-card"
+                          ? "bg-muted"
+                          : ""
                       }`}
                     >
                       <View class="flex-row items-center gap-2">
@@ -880,6 +918,8 @@ export function WorldInfoPage() {
                         </Text>
                       ) : null}
                     </View>
+                      }
+                    />
                 )}
               </List>
             </View>
@@ -969,7 +1009,7 @@ export function WorldInfoPage() {
                     onChange={(event: { value: string }) =>
                       searchQuery.set(event.value)
                     }
-                    class="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
                   />
                 </View>
 
@@ -1112,7 +1152,7 @@ export function WorldInfoPage() {
                       >
                         {budgetSummary()}
                       </Text>
-                      <View class="gap-2 rounded-xl border border-border bg-background p-4">
+                      <View class="gap-2 rounded-xl bg-foreground/5 p-4">
                         <View class="flex-row flex-wrap items-center justify-between gap-2">
                           <Text class="text-xs font-semibold text-muted-foreground">
                             关键词扫描 / 测试
@@ -1144,7 +1184,7 @@ export function WorldInfoPage() {
                         {scanResult() ? (
                           <View
                             testID="world-scan-result"
-                            class="gap-2 rounded-xl border border-border bg-card p-3"
+                            class="gap-2 rounded-xl bg-foreground/5 p-3"
                           >
                             <Text class="text-xs font-medium text-card-foreground">
                               模式：{scanResult()!.mode} · 常驻{" "}
@@ -1159,7 +1199,7 @@ export function WorldInfoPage() {
                               {(entry) => (
                                 <View
                                   testID={`world-scan-static-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5"
+                                  class="flex-row flex-wrap items-center gap-2 rounded-lg bg-foreground/5 px-2.5 py-1.5"
                                 >
                                   <Badge tone="primary">
                                     <Text class="text-xs">常驻</Text>
@@ -1180,7 +1220,7 @@ export function WorldInfoPage() {
                               {(entry) => (
                                 <View
                                   testID={`world-scan-dynamic-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5"
+                                  class="flex-row flex-wrap items-center gap-2 rounded-lg bg-foreground/5 px-2.5 py-1.5"
                                 >
                                   <Badge tone="secondary">
                                     <Text class="text-xs">动态</Text>
@@ -1202,7 +1242,7 @@ export function WorldInfoPage() {
                               {(entry) => (
                                 <View
                                   testID={`world-scan-inactive-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5"
+                                  class="flex-row flex-wrap items-center gap-2 rounded-lg bg-foreground/5 px-2.5 py-1.5"
                                 >
                                   <Badge tone="outline">
                                     <Text class="text-xs">未激活</Text>
@@ -1236,10 +1276,36 @@ export function WorldInfoPage() {
                     ) : null}
 
                     <Each of={filteredEntries()} key={(entry) => entry.id}>
-                      {(entry) => (
+                      {(entry, index) => (
+                        <>
+                        {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+                        <ItemContextMenu
+                          testID={`world-entry-context-menu-${entry().id}`}
+                          actions={[
+                            { id: "edit", label: "编辑条目", testID: `world-entry-context-edit-${entry().id}` },
+                            {
+                              id: "delete",
+                              label: "删除条目…",
+                              testID: `world-entry-context-delete-${entry().id}`,
+                              destructive: true,
+                            },
+                          ]}
+                          onSelect={(id) => {
+                            const current = entry();
+                            if (id === "edit") beginEditEntry(current);
+                            if (id === "delete") {
+                              void confirmDestructiveDelete({
+                                title: "删除条目",
+                                description: `删除「${current.comment || `条目 #${current.id}`}」后无法恢复。`,
+                              }).then((ok) => {
+                                if (ok) void removeEntry(current.id);
+                              });
+                            }
+                          }}
+                          trigger={
                         <View
                           testID={`world-entry-${entry().id}`}
-                          class="gap-3 rounded-2xl border border-border bg-card p-4"
+                          class="gap-2 py-3"
                         >
                           <View class="gap-1">
                             <Text class="text-sm font-semibold text-card-foreground">
@@ -1265,7 +1331,7 @@ export function WorldInfoPage() {
                             <View class="flex-row flex-wrap gap-1.5">
                               <Each of={entry().keys} key="index">
                                 {(key) => (
-                                  <View class="rounded-lg border border-border bg-background px-2 py-0.5">
+                                  <View class="rounded-lg bg-foreground/5 px-2 py-0.5">
                                     <Text class="text-xs text-muted-foreground">
                                       {key()}
                                     </Text>
@@ -1279,7 +1345,7 @@ export function WorldInfoPage() {
                             {entry().content || "（空内容）"}
                           </Text>
 
-                          <View class="flex-row flex-wrap items-center gap-2 border-t border-border pt-3">
+                          <View class="flex-row flex-wrap items-center gap-2">
                             <ActionButton
                               testID={`edit-world-entry-${entry().id}`}
                               label="编辑"
@@ -1299,6 +1365,9 @@ export function WorldInfoPage() {
                             />
                           </View>
                         </View>
+                          }
+                        />
+                        </>
                       )}
                     </Each>
                   </View>

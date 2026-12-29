@@ -26,7 +26,7 @@ import {
   removeExtensionPackage,
   setExtensionEnabled,
 } from "../extensions";
-import { ActionButton, ChoiceGroup, Field, FormRow, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
+import { ActionButton, ChoiceGroup, Field, FormRow, ItemContextMenu, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
 import { HOTKEY_ACTIONS, resolveHotkeys } from "../hotkeys";
 import type { TagFolder } from "../types";
 import type { HeaderAction } from "../headerActions";
@@ -217,7 +217,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
         {currentFolders().map((folder, index) => (
           <View
             testID={`tag-folder-row-${index}`}
-            class="gap-2 rounded-xl border border-border bg-background p-2.5"
+            class="gap-2 rounded-xl bg-foreground/5 p-2.5"
           >
             <Field
               label={t("settings.appearance.tagFolderName")}
@@ -265,7 +265,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
             </View>
           </View>
         ))}
-        <View class="gap-2 rounded-xl border border-border bg-background p-2.5">
+        <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
           <Field
             label={t("settings.appearance.tagFolderNewName")}
             testID="tag-folder-new-name"
@@ -680,7 +680,7 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
       {extensionPackages().length === 0 ? (
         <View
           testID="extensions-empty"
-          class="items-center rounded-2xl border border-border bg-card px-4 py-8"
+          class="items-center rounded-2xl bg-foreground/5 px-4 py-8"
         >
           <Text class="text-sm text-muted-foreground">
             {extensionsLoading()
@@ -689,14 +689,39 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
           </Text>
         </View>
       ) : (
-        <View class="gap-2">
+        <View>
           <Each of={extensionPackages()} key={(pkg) => pkg.id}>
-            {(pkg) => {
+            {(pkg, index) => {
               const summary = () => packageSummary(pkg());
               return (
+              <>
+              {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+              <ItemContextMenu
+                testID={`extension-context-menu-${pkg().id}`}
+                actions={[
+                  {
+                    id: "toggle",
+                    label: pkg().enabled ? "停用扩展" : "启用扩展",
+                    testID: `extension-context-toggle-${pkg().id}`,
+                    disabled: extensionsBusy(),
+                  },
+                  {
+                    id: "remove",
+                    label: t("settings.extensions.remove"),
+                    testID: `extension-context-remove-${pkg().id}`,
+                    destructive: true,
+                    disabled: extensionsBusy(),
+                  },
+                ]}
+                onSelect={(id) => {
+                  const current = pkg();
+                  if (id === "toggle") void setExtensionEnabled(current.id, !current.enabled);
+                  if (id === "remove") void removeExtensionPackage(current.id);
+                }}
+                trigger={
               <View
                 testID={`extension-package-${pkg().id}`}
-                class="gap-3 rounded-2xl border border-border bg-card p-4"
+                class="gap-2 px-4 py-3"
               >
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
@@ -741,6 +766,9 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
                   </View>
                 </View>
               </View>
+                }
+              />
+              </>
               );
             }}
           </Each>
