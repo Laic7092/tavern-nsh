@@ -1,7 +1,7 @@
-import { Text, View } from "nsh";
-import { backupBusy, backupError, backupImported, backupNotice, backupSummary, exportBackup, importBackup } from "../backup";
+import { signal, Text, View } from "nsh";
+import { backupBusy, backupError, backupImported, backupNotice, backupSummary, exportBackup, importBackup, resetBusy, resetData, RESET_DATA_OPTIONS } from "../backup";
 import { dataRoot } from "../store";
-import { ActionButton, PageScaffold } from "../components/ui";
+import { ActionButton, confirmDelete, PageScaffold, SwitchControl } from "../components/ui";
 import { SettingsFrame } from "./settingsFrame";
 import { toastSignal } from "../toast";
 
@@ -21,6 +21,8 @@ function formatBytes(bytes: number): string {
 }
 
 function BackupContent() {
+  const selected = signal<Record<string, boolean>>({});
+  const chosen = () => RESET_DATA_OPTIONS.map((item) => item.key).filter((key) => selected()[key]);
   toastSignal(() => backupError(), () => backupError.set(""), { tone: "error", testID: "backup-error" });
 
   toastSignal(() => backupNotice(), () => backupNotice.set(""), { testID: "backup-notice" });
@@ -104,6 +106,55 @@ function BackupContent() {
           >
             {dataRoot()}
           </Text>
+        </View>
+      </View>
+
+      <View class="overflow-hidden rounded-2xl border border-border bg-card">
+        <View class="gap-3 p-5">
+          <View class="gap-1">
+            <Text class="text-sm font-semibold text-card-foreground">
+              重置数据
+            </Text>
+            <Text class="text-xs text-muted-foreground">
+              选择要清空的数据类别，重置前会再次确认。未勾选的数据和配置会保留。
+            </Text>
+          </View>
+          {RESET_DATA_OPTIONS.map((item) => (
+            <SwitchControl
+              testID={`reset-toggle-${item.key}`}
+              checked={selected()[item.key] === true}
+              label={item.label}
+              onChange={(checked) =>
+                selected.update((current) => ({
+                  ...current,
+                  [item.key]: checked,
+                }))
+              }
+            />
+          ))}
+          <View class="flex-row justify-end border-t border-border pt-3">
+            <ActionButton
+              testID="reset-data"
+              label={resetBusy() ? "重置中…" : `重置所选数据${chosen().length > 0 ? `（${chosen().length}）` : ""}`}
+              tone="ghost"
+              disabled={resetBusy() || chosen().length === 0}
+              onPress={() => {
+                const categories = chosen();
+                if (categories.length === 0) return;
+                const names = RESET_DATA_OPTIONS
+                  .filter((item) => categories.includes(item.key))
+                  .map((item) => item.label)
+                  .join("、");
+                void confirmDelete({
+                  title: "重置数据",
+                  description: `将永久清空：${names}。此操作无法撤销。`,
+                  confirmLabel: "确认重置",
+                }).then((ok) => {
+                  if (ok) void resetData(categories);
+                });
+              }}
+            />
+          </View>
         </View>
       </View>
 

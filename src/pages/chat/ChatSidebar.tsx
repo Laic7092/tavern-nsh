@@ -1,6 +1,7 @@
 import { List, Text, token, View } from "nsh";
 import { Button, ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { ActionButton, EmptyState, MoreMenu } from "../../components/ui";
+import { CharacterAvatar } from "../../components/CharacterAvatar";
 import { SessionGallery } from "../../components/SessionGallery";
 import { NewChatComposer } from "../../components/NewChatComposer";
 import { AppIcon } from "../../icons";
@@ -10,6 +11,9 @@ import {
   chatTargets,
   currentChat,
   importChat,
+  openChatPane,
+  openRoxyAssistant,
+  roxyCharacter,
   selected,
   openPanel,
   sending,
@@ -32,6 +36,22 @@ export function ChatSidebar() {
           <Text class="flex-1 text-sm font-semibold text-card-foreground">
             {usesSystemHeader() ? "侧栏" : t("shell.chat")}
           </Text>
+          {roxyCharacter() ? (
+            <View
+              testID="roxy-assistant-entry"
+              role="button"
+              accessibilityLabel="打开 Roxy 内置助手"
+              disabled={sending()}
+              onPress={() => void openRoxyAssistant()}
+              class="h-8 w-8 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
+            >
+              <CharacterAvatar
+                character={roxyCharacter()!}
+                size={28}
+                class="rounded-full"
+              />
+            </View>
+          ) : null}
           <ActionButton
             testID="toggle-sidebar"
             label="收起"

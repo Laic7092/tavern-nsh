@@ -1,6 +1,7 @@
 import { computed, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
-import { bookDraft, bookError, bookLoading, bookNotice, bookWorld, nextBookEntryId, type CharacterBookDraft, type CharacterBookEntry } from "../characterBook";
+import { bookCharacter, bookDraft, bookError, bookLoading, bookNotice, bookWorld, nextBookEntryId, type CharacterBookDraft, type CharacterBookEntry } from "../characterBook";
+import { isRoxyCharacter } from "../roxy";
 import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
 import { toastSignal } from "../toast";
 
@@ -169,6 +170,7 @@ function EntryEditor(props: {
 }
 
 export function CharacterBookEditor() {
+  const readOnly = () => isRoxyCharacter(bookCharacter());
   const query = signal("");
   const editingId = signal("");
   const editingNew = signal(false);
@@ -333,15 +335,24 @@ export function CharacterBookEditor() {
             ) : (
               <View />
             )}
-            <View class="flex-row flex-wrap items-center gap-2">
-              <ActionButton
-                testID="book-add-entry"
-                label="新增条目"
-                tone="primary"
-                disabled={editingNew() || !bookDraft()}
-                onPress={beginCreateEntry}
-              />
-            </View>
+            {readOnly() ? (
+              <Text
+                testID="book-readonly-note"
+                class="rounded-full bg-secondary px-2.5 py-1 text-xs text-secondary-foreground"
+              >
+                内置世界书 · 只读
+              </Text>
+            ) : (
+              <View class="flex-row flex-wrap items-center gap-2">
+                <ActionButton
+                  testID="book-add-entry"
+                  label="新增条目"
+                  tone="primary"
+                  disabled={editingNew() || !bookDraft()}
+                  onPress={beginCreateEntry}
+                />
+              </View>
+            )}
           </View>
 
           {bookLoading() ? (
@@ -366,6 +377,7 @@ export function CharacterBookEditor() {
                 <Field
                   label="世界书名称"
                   testID="book-name"
+                  readOnly={readOnly()}
                   value={bookDraft()!.name}
                   placeholder="角色世界书名称"
                   onChange={(value) => updateDraft({ name: value })}
@@ -373,6 +385,7 @@ export function CharacterBookEditor() {
                 <Field
                   label="描述"
                   testID="book-description"
+                  readOnly={readOnly()}
                   value={bookDraft()!.description}
                   multiline
                   minHeight={64}
@@ -383,6 +396,7 @@ export function CharacterBookEditor() {
                     <Field
                       label="扫描深度"
                       testID="book-scan-depth"
+                      readOnly={readOnly()}
                       value={
                         bookDraft()!.scanDepth === null
                           ? ""
@@ -400,6 +414,7 @@ export function CharacterBookEditor() {
                     <Field
                       label="Token 预算"
                       testID="book-token-budget"
+                      readOnly={readOnly()}
                       value={
                         bookDraft()!.tokenBudget === null
                           ? ""
@@ -419,6 +434,7 @@ export function CharacterBookEditor() {
                     </Text>
                     <SwitchControl
                       testID="book-recursive-scanning"
+                      disabled={readOnly()}
                       checked={bookDraft()?.recursiveScanning ?? false}
                       label={bookDraft()?.recursiveScanning ? "是" : "否"}
                       onChange={(checked) =>
@@ -495,25 +511,27 @@ export function CharacterBookEditor() {
                       <Text class="text-sm text-card-foreground">
                         {entry().content || "（空内容）"}
                       </Text>
-                      <View class="flex-row flex-wrap items-center gap-2 border-t border-border pt-3">
-                        <ActionButton
-                          testID={`edit-book-entry-${entry().id}`}
-                          label="编辑"
-                          onPress={() => beginEditEntry(entry())}
-                        />
-                        <ActionButton
-                          testID={`delete-book-entry-${entry().id}`}
-                          label="删除"
-                          onPress={() => {
-                            void confirmDelete({
-                              title: "删除条目",
-                              description: `删除「${entry().comment || `条目 #${entry().id}`}」后无法恢复。`,
-                            }).then((ok) => {
-                              if (ok) removeEntry(entry().id);
-                            });
-                          }}
-                        />
-                      </View>
+                      {!readOnly() ? (
+                        <View class="flex-row flex-wrap items-center gap-2 border-t border-border pt-3">
+                          <ActionButton
+                            testID={`edit-book-entry-${entry().id}`}
+                            label="编辑"
+                            onPress={() => beginEditEntry(entry())}
+                          />
+                          <ActionButton
+                            testID={`delete-book-entry-${entry().id}`}
+                            label="删除"
+                            onPress={() => {
+                              void confirmDelete({
+                                title: "删除条目",
+                                description: `删除「${entry().comment || `条目 #${entry().id}`}」后无法恢复。`,
+                              }).then((ok) => {
+                                if (ok) removeEntry(entry().id);
+                              });
+                            }}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   )}
                 </Each>

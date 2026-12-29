@@ -12,18 +12,11 @@ export function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? role;
 }
 
-/** Hide auto-generated chat names behind a short date/time label; legacy millis names still parse. */
+/** Hide auto-generated chat names behind a short date/time label. */
 export function chatDisplayName(fileName: string): string {
   const stem = fileStem(fileName);
   const auto = /^default_.+? - (\d{4})-(\d{2})-(\d{2})@(\d{2})h(\d{2})m(\d{2})s$/.exec(stem);
   if (auto) return `${auto[2]}-${auto[3]} ${auto[4]}:${auto[5]}`;
-  const millis = /^(?:default_.+?|.+?) - (\d{13})(?: \((\d+)\))?$/.exec(stem);
-  if (millis) {
-    const date = new Date(Number(millis[1]));
-    const pad = (value: number) => String(value).padStart(2, "0");
-    const label = `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    return millis[2] ? `${label} (${millis[2]})` : label;
-  }
   const plain = /^default_.+?((?: \(\d+\))?)$/.exec(stem);
   if (plain) return plain[1] ? `默认会话${plain[1]}` : "默认会话";
   return stem;

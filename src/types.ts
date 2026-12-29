@@ -514,6 +514,7 @@ export interface GenerationChunk {
   status: string;
   error: string | null;
   chat: string | null;
+  tool_calls?: string | null;
 }
 
 export interface ImportCharacterResult {

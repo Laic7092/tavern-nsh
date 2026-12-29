@@ -265,9 +265,8 @@ fn string_list_value(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Parses both SillyTavern group files (string member avatars, numeric
-/// activation strategy, `disabled_members`) and legacy NSH group JSON
-/// (member objects, `speaker_mode`).
+/// Parses group editor payloads and SillyTavern group files (string member
+/// avatars, numeric activation strategy, `disabled_members`).
 fn parse_group_value(value: Value) -> Result<Group, String> {
     let object = value
         .as_object()

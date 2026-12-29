@@ -20,6 +20,7 @@ import { pickImport } from "../filePicker";
 import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
 import { type HeaderAction } from "../headerActions";
+import { isRoxyCharacter } from "../roxy";
 
 function parseTags(raw: string): string[] {
   return raw
@@ -128,18 +129,26 @@ function Detail(props: {
               </View>
             </View>
             <View class="flex-row flex-wrap items-center gap-2">
-              <ActionButton
-                testID="toggle-character-favorite"
-                label={props.character.fav ? "取消收藏" : "收藏"}
-                tone={props.character.fav ? "primary" : "outline"}
-                onPress={props.onToggleFavorite}
-              />
-              <ActionButton
-                testID="edit-character"
-                label="编辑角色"
-                tone="outline"
-                onPress={props.onEdit}
-              />
+              {isRoxyCharacter(props.character) ? (
+                <Text class="rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
+                  内置助手 · 不可修改
+                </Text>
+              ) : (
+                <ActionButton
+                  testID="toggle-character-favorite"
+                  label={props.character.fav ? "取消收藏" : "收藏"}
+                  tone={props.character.fav ? "primary" : "outline"}
+                  onPress={props.onToggleFavorite}
+                />
+              )}
+              {!isRoxyCharacter(props.character) ? (
+                <ActionButton
+                  testID="edit-character"
+                  label="编辑角色"
+                  tone="outline"
+                  onPress={props.onEdit}
+                />
+              ) : null}
               <ActionButton
                 testID="start-chat"
                 label="开始聊天"
@@ -274,22 +283,24 @@ function Detail(props: {
             </View>
           </View>
 
-          <View class="flex-row items-center justify-between gap-2 border-t border-border pt-4">
-            <Text class="text-xs text-muted-foreground">删除角色</Text>
-            <ActionButton
-              testID="delete-character"
-              label="删除"
-              tone="ghost"
-              onPress={() => {
-                void confirmDestructiveDelete({
-                  title: "删除角色",
-                  description: `删除「${props.character.name}」及其聊天记录后无法恢复。`,
-                }).then((ok) => {
-                  if (ok) void deleteCharacter(props.character);
-                });
-              }}
-            />
-          </View>
+          {!isRoxyCharacter(props.character) ? (
+            <View class="flex-row items-center justify-between gap-2 border-t border-border pt-4">
+              <Text class="text-xs text-muted-foreground">删除角色</Text>
+              <ActionButton
+                testID="delete-character"
+                label="删除"
+                tone="ghost"
+                onPress={() => {
+                  void confirmDestructiveDelete({
+                    title: "删除角色",
+                    description: `删除「${props.character.name}」及其聊天记录后无法恢复。`,
+                  }).then((ok) => {
+                    if (ok) void deleteCharacter(props.character);
+                  });
+                }}
+              />
+            </View>
+          ) : null}
         </View>
 
         <CharacterSpritesCard character={props.character} />
@@ -1769,7 +1780,7 @@ export function CharactersPage() {
             primaryAction={
               route.kind === "edit"
                 ? characterEditSaveAction
-                : route.kind === "book"
+                : route.kind === "book" && !isRoxyCharacter(characterDetail())
                   ? characterBookSaveAction
                   : undefined
             }
@@ -1832,7 +1843,7 @@ export function CharactersPage() {
             primaryAction={
               route.kind === "edit"
                 ? characterEditSaveAction
-                : route.kind === "book"
+                : route.kind === "book" && !isRoxyCharacter(characterDetail())
                   ? characterBookSaveAction
                   : undefined
             }

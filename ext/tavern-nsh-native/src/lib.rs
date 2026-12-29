@@ -57,7 +57,7 @@ use crate::config::{
     parse_optional_reasoning_effort, parse_optional_u32, parse_optional_u64, parse_world_book_list,
     profile_secret_key, prompt_budget, prompt_preset_library_json, provider_api_format,
     provider_label, provider_secret_key, provider_status_base_url,
-    sync_active_profile_from_config, sync_legacy_persona_fields, upsert_prompt_preset,
+    sync_active_profile_from_config, upsert_prompt_preset,
 };
 use crate::model::{CharacterDto, ChatMessageDto};
 use crate::prompt::{PromptAssembly, PromptModules, PromptPreset, assemble_prompt_with_modules};
@@ -73,6 +73,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static GENERATIONS: OnceLock<Mutex<HashMap<String, GenerationSnapshot>>> = OnceLock::new();
 static GENERATION_CANCELS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
 static GENERATION_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+static TOOL_TURNS: OnceLock<Mutex<HashMap<String, PendingToolTurn>>> = OnceLock::new();
 
 #[derive(Clone, Serialize)]
 struct GenerationSnapshot {
@@ -80,6 +81,7 @@ struct GenerationSnapshot {
     status: String,
     error: Option<String>,
     chat: Option<String>,
+    tool_calls: Option<String>,
 }
 
 #[derive(Clone)]
@@ -114,6 +116,25 @@ struct ResolvedPromptTarget {
     prompt_override: Option<String>,
     group: Option<groups::Group>,
     meta: chat_meta::ChatPromptMeta,
+}
+
+#[derive(Clone)]
+struct PendingToolTurn {
+    state: Arc<AppState>,
+    character: String,
+    file: String,
+    config: LlmConfig,
+    api_key: String,
+    session_id: String,
+    messages: Vec<Value>,
+    target: GenerationTarget,
+    generation_action: Option<String>,
+    tools: Vec<Value>,
+    cancel: Arc<AtomicBool>,
+}
+
+fn tool_turns() -> &'static Mutex<HashMap<String, PendingToolTurn>> {
+    TOOL_TURNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn kernel_slot() -> &'static AsyncMutex<Option<Arc<AppState>>> {
@@ -165,6 +186,7 @@ struct GenerationChunk {
     status: String,
     error: Option<String>,
     chat: Option<String>,
+    tool_calls: Option<String>,
 }
 
 fn next_id() -> String {
@@ -597,7 +619,6 @@ fn apply_options_patch(
             persona.name = config.user_name.clone();
             persona.description = config.persona.clone();
         }
-        sync_legacy_persona_fields(config);
     }
     Ok(())
 }
@@ -819,6 +840,7 @@ async fn send_message_impl(
     file: String,
     text: String,
     attachments: Option<Value>,
+    tools: Option<Vec<Value>>,
 ) -> Result<String, String> {
     let text = text.trim();
     let has_attachments = attachments
@@ -857,7 +879,7 @@ async fn send_message_impl(
         chat_store::add_message(state, &character, &file, true, &text, None).await?
     };
     let history = chat_store::messages_from_chat_value(&chat);
-    start_generation(
+    start_generation_inner(
         state.clone(),
         character,
         file,
@@ -866,6 +888,7 @@ async fn send_message_impl(
         GenerationTarget::Append { is_user: false },
         None,
         None,
+        tools,
     )
     .await
 }
@@ -1150,7 +1173,170 @@ async fn commit_generated_reply_with_tokens(
     }
 }
 
-async fn start_generation(
+fn generation_snapshot_text(stream_id: &str) -> String {
+    generation_map()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(stream_id)
+        .map(|snapshot| snapshot.text.clone())
+        .unwrap_or_default()
+}
+
+fn cleanup_tool_maps(stream_id: &str) {
+    generation_cancel_map()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(stream_id);
+    tool_turns()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(stream_id);
+}
+
+fn spawn_tool_round(stream_id: String, pending: PendingToolTurn) {
+    tokio::spawn(async move {
+        let outcome = provider::stream_completion(
+            &pending.config,
+            &pending.api_key,
+            &pending.messages,
+            Some(&pending.tools),
+            Some(&pending.session_id),
+            pending.cancel.clone(),
+            |delta| {
+                update_generation(&stream_id, |snapshot| {
+                    snapshot.text.push_str(delta);
+                });
+            },
+        )
+        .await;
+        match outcome {
+            Err(error) => {
+                cleanup_tool_maps(&stream_id);
+                finish_generation(&stream_id, "error", Some(error), None);
+            }
+            Ok(outcome) if outcome.cancelled => {
+                let total = generation_snapshot_text(&stream_id);
+                cleanup_tool_maps(&stream_id);
+                if total.trim().is_empty() {
+                    finish_generation(
+                        &stream_id,
+                        "cancelled",
+                        Some("已取消生成".to_string()),
+                        None,
+                    );
+                } else {
+                    match commit_generated_reply_with_tokens(
+                        &pending.state,
+                        &pending.character,
+                        &pending.file,
+                        &pending.target,
+                        &total,
+                        pending.generation_action.as_deref(),
+                        &outcome.logprobs,
+                    )
+                    .await
+                    {
+                        Ok(chat) => finish_generation(
+                            &stream_id,
+                            "cancelled",
+                            Some("已取消生成，已保留部分回复".to_string()),
+                            Some(chat),
+                        ),
+                        Err(error) => finish_generation(
+                            &stream_id,
+                            "error",
+                            Some(format!("保存部分回复失败：{error}")),
+                            None,
+                        ),
+                    }
+                }
+            }
+            Ok(outcome) if !outcome.tool_calls.is_empty() => {
+                let assistant_content = if outcome.text.trim().is_empty() {
+                    Value::Null
+                } else {
+                    json!(outcome.text)
+                };
+                let tool_calls_json: Vec<Value> = outcome
+                    .tool_calls
+                    .iter()
+                    .map(|call| {
+                        json!({
+                            "id": call.id,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": call.arguments,
+                            }
+                        })
+                    })
+                    .collect();
+                let mut updated = pending;
+                updated.messages.push(json!({
+                    "role": "assistant",
+                    "content": assistant_content,
+                    "tool_calls": tool_calls_json,
+                }));
+                tool_turns()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert(stream_id.clone(), updated);
+                let descriptors: Vec<Value> = outcome
+                    .tool_calls
+                    .iter()
+                    .map(|call| {
+                        json!({
+                            "id": call.id,
+                            "name": call.name,
+                            "arguments": call.arguments,
+                        })
+                    })
+                    .collect();
+                let descriptor_text =
+                    serde_json::to_string(&descriptors).unwrap_or_else(|_| "[]".to_string());
+                update_generation(&stream_id, |snapshot| {
+                    snapshot.status = "tool_call".to_string();
+                    snapshot.error = None;
+                    snapshot.tool_calls = Some(descriptor_text);
+                });
+            }
+            Ok(outcome) => {
+                let total = generation_snapshot_text(&stream_id);
+                cleanup_tool_maps(&stream_id);
+                if total.trim().is_empty() {
+                    finish_generation(
+                        &stream_id,
+                        "error",
+                        Some("模型没有返回内容".to_string()),
+                        None,
+                    );
+                } else {
+                    match commit_generated_reply_with_tokens(
+                        &pending.state,
+                        &pending.character,
+                        &pending.file,
+                        &pending.target,
+                        &total,
+                        pending.generation_action.as_deref(),
+                        &outcome.logprobs,
+                    )
+                    .await
+                    {
+                        Ok(chat) => finish_generation(&stream_id, "done", None, Some(chat)),
+                        Err(error) => finish_generation(
+                            &stream_id,
+                            "error",
+                            Some(format!("保存回复失败：{error}")),
+                            None,
+                        ),
+                    }
+                }
+            }
+        }
+    });
+}
+
+async fn start_generation_inner(
     state: Arc<AppState>,
     character: String,
     file: String,
@@ -1159,6 +1345,7 @@ async fn start_generation(
     target: GenerationTarget,
     tail_instruction: Option<String>,
     generation_action: Option<String>,
+    tools: Option<Vec<Value>>,
 ) -> Result<String, String> {
     let assembly = assemble_for_resolved(&state, &resolved, &history, true).await;
     let config = resolved.config;
@@ -1171,12 +1358,14 @@ async fn start_generation(
         // stable prefix, so cached prefixes remain untouched.
         wire_messages.push(json!({ "role": "system", "content": instruction }));
     }
+    let tools = tools.filter(|items| !items.is_empty());
     let session_id = chat_store::chat_session_id(&state, &character, &file).await?;
-    let _request = provider::build_wire_request_with_session(
+    let _request = provider::build_wire_request_with_tools(
         &config,
         &api_key,
         &wire_messages,
         Some(&session_id),
+        tools.as_deref(),
     )?;
     let stream_id = format!("nsh-{}", next_id());
     {
@@ -1190,6 +1379,7 @@ async fn start_generation(
                 status: "running".to_string(),
                 error: None,
                 chat: None,
+                tool_calls: None,
             },
         );
     }
@@ -1198,6 +1388,27 @@ async fn start_generation(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .insert(stream_id.clone(), cancel.clone());
+    if let Some(tools) = tools {
+        let pending = PendingToolTurn {
+            state,
+            character,
+            file,
+            config,
+            api_key,
+            session_id,
+            messages: wire_messages,
+            target,
+            generation_action,
+            tools,
+            cancel,
+        };
+        tool_turns()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(stream_id.clone(), pending.clone());
+        spawn_tool_round(stream_id.clone(), pending);
+        return Ok(stream_id);
+    }
     let driver_stream_id = stream_id.clone();
     let spawn_stream_id = stream_id.clone();
     tokio::spawn(async move {
@@ -1206,6 +1417,7 @@ async fn start_generation(
             &config,
             &api_key,
             &messages,
+            None,
             Some(&session_id),
             cancel.clone(),
             |delta| {
@@ -1264,15 +1476,15 @@ async fn start_generation(
             ),
             Ok(outcome) => {
                 match commit_generated_reply_with_tokens(
-                        &state,
-                        &character,
-                        &file,
-                        &target,
-                        &outcome.text,
-                        generation_action.as_deref(),
-                        &outcome.logprobs,
-                    )
-                    .await
+                    &state,
+                    &character,
+                    &file,
+                    &target,
+                    &outcome.text,
+                    generation_action.as_deref(),
+                    &outcome.logprobs,
+                )
+                .await
                 {
                     Ok(chat) => finish_generation(&spawn_stream_id, "done", None, Some(chat)),
                     Err(error) => finish_generation(
@@ -1286,6 +1498,30 @@ async fn start_generation(
         }
     });
     Ok(stream_id)
+}
+
+async fn start_generation(
+    state: Arc<AppState>,
+    character: String,
+    file: String,
+    resolved: ResolvedPromptTarget,
+    history: Vec<ChatMessageDto>,
+    target: GenerationTarget,
+    tail_instruction: Option<String>,
+    generation_action: Option<String>,
+) -> Result<String, String> {
+    start_generation_inner(
+        state,
+        character,
+        file,
+        resolved,
+        history,
+        target,
+        tail_instruction,
+        generation_action,
+        None,
+    )
+    .await
 }
 
 fn update_generation(stream_id: &str, update: impl FnOnce(&mut GenerationSnapshot)) {
@@ -1359,6 +1595,7 @@ async fn summarize_chat_impl(
         &config,
         &api_key,
         &prompt_messages,
+        None,
         Some(&session_id),
         cancel,
         |_| {},
@@ -2189,7 +2426,7 @@ impl Tavern {
         text: String,
     ) -> Result<String, String> {
         let kernel = current_kernel().await?;
-        send_message_impl(&kernel, character, file, text, None).await
+        send_message_impl(&kernel, character, file, text, None, None).await
     }
 
     pub async fn send_message_with_attachments(
@@ -2201,7 +2438,40 @@ impl Tavern {
         let kernel = current_kernel().await?;
         let attachments: Value = serde_json::from_str(&attachments_json)
             .map_err(|error| format!("附件数据无效：{error}"))?;
-        send_message_impl(&kernel, character, file, text, Some(attachments)).await
+        send_message_impl(&kernel, character, file, text, Some(attachments), None).await
+    }
+
+    pub async fn send_message_with_tools(
+        character: String,
+        file: String,
+        text: String,
+        attachments_json: String,
+        tools_json: String,
+    ) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let attachments = if attachments_json.trim().is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::from_str::<Value>(&attachments_json)
+                    .map_err(|error| format!("附件数据无效：{error}"))?,
+            )
+        };
+        let tools: Value = serde_json::from_str(&tools_json)
+            .map_err(|error| format!("工具定义无效：{error}"))?;
+        let tools = tools
+            .as_array()
+            .cloned()
+            .ok_or_else(|| "工具定义需要是数组".to_string())?;
+        send_message_impl(
+            &kernel,
+            character,
+            file,
+            text,
+            attachments,
+            Some(tools),
+        )
+        .await
     }
 
     pub async fn regenerate_reply(character: String, file: String) -> Result<String, String> {
@@ -2738,9 +3008,6 @@ impl Tavern {
                 config.active_persona_id = Some(persona.id.clone());
             }
         }
-        if config.active_persona_id.as_deref() == Some(persona.id.as_str()) {
-            sync_legacy_persona_fields(&mut config);
-        }
         prepare_config_for_write(&mut config);
         kernel.write_config(&config).await?;
         persona_library_json(&config)
@@ -2754,7 +3021,6 @@ impl Tavern {
             return Err("找不到用户人设".to_string());
         }
         config.active_persona_id = Some(id.to_string());
-        sync_legacy_persona_fields(&mut config);
         prepare_config_for_write(&mut config);
         kernel.write_config(&config).await?;
         persona_library_json(&config)
@@ -2773,7 +3039,6 @@ impl Tavern {
         config.personas.retain(|persona| persona.id != id);
         if config.active_persona_id.as_deref() == Some(id) {
             config.active_persona_id = config.personas.first().map(|persona| persona.id.clone());
-            sync_legacy_persona_fields(&mut config);
         }
         prepare_config_for_write(&mut config);
         kernel.write_config(&config).await?;
@@ -3133,6 +3398,60 @@ impl Tavern {
         serde_json::to_string(&chat).map_err(|error| error.to_string())
     }
 
+    pub async fn continue_tool_generation(
+        stream_id: String,
+        results_json: String,
+    ) -> Result<String, String> {
+        let results: Value = serde_json::from_str(&results_json)
+            .map_err(|error| format!("工具结果无效：{error}"))?;
+        let items = results
+            .as_array()
+            .ok_or_else(|| "工具结果需要是数组".to_string())?;
+        let status = generation_map()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&stream_id)
+            .map(|snapshot| snapshot.status.clone())
+            .ok_or_else(|| "生成任务不存在".to_string())?;
+        if status != "tool_call" {
+            return Err("当前没有等待执行的工具调用".to_string());
+        }
+        let pending = {
+            let mut map = tool_turns()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let pending = map
+                .get_mut(&stream_id)
+                .ok_or_else(|| "工具调用会话不存在或已结束".to_string())?;
+            for item in items {
+                let id = item
+                    .get("tool_call_id")
+                    .or_else(|| item.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| "工具结果缺少 tool_call_id".to_string())?;
+                let content = item
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                pending.messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": id,
+                    "content": content,
+                }));
+            }
+            pending.clone()
+        };
+        update_generation(&stream_id, |snapshot| {
+            snapshot.status = "running".to_string();
+            snapshot.error = None;
+            snapshot.tool_calls = None;
+        });
+        spawn_tool_round(stream_id, pending);
+        Ok("{}".to_string())
+    }
+
     pub fn poll_generation(stream_id: String) -> Result<String, String> {
         let map = generation_map()
             .lock()
@@ -3166,6 +3485,7 @@ impl Tavern {
                         status: snapshot.status.clone(),
                         error: snapshot.error.clone(),
                         chat: snapshot.chat.clone(),
+                        tool_calls: snapshot.tool_calls.clone(),
                     })
                 } else {
                     None
@@ -3966,6 +4286,122 @@ impl Tavern {
     pub async fn next_quick_reply_item_id(items_json: String) -> Result<String, String> {
         let items: Value = serde_json::from_str(&items_json).map_err(|error| error.to_string())?;
         Ok(quick_replies::next_quick_reply_item_id(&items))
+    }
+
+    /// Removes selected user data categories. Config-backed categories are
+    /// cleared in place so secrets and unselected settings survive.
+    pub async fn reset_data(categories_json: String) -> Result<String, String> {
+        let kernel = current_kernel().await?;
+        let categories: Vec<String> =
+            serde_json::from_str(&categories_json).map_err(|error| error.to_string())?;
+        if categories.is_empty() {
+            return Err("请选择要重置的数据".to_string());
+        }
+        let allowed = [
+            "characters",
+            "chats",
+            "worldbooks",
+            "presets",
+            "personas",
+            "groups",
+            "extensions",
+            "preferences",
+            "model",
+        ];
+        for category in &categories {
+            if !allowed.contains(&category.as_str()) {
+                return Err(format!("未知的重置类别：{category}"));
+            }
+        }
+        let has = |name: &str| categories.iter().any(|item| item == name);
+        async fn remove_path(path: &std::path::Path) -> Result<(), String> {
+            match tokio::fs::metadata(path).await {
+                Ok(meta) if meta.is_dir() => tokio::fs::remove_dir_all(path)
+                    .await
+                    .map_err(|error| error.to_string()),
+                Ok(_) => tokio::fs::remove_file(path)
+                    .await
+                    .map_err(|error| error.to_string()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.to_string()),
+            }
+        }
+        if has("characters") {
+            remove_path(&kernel.root.join("default-user").join("characters")).await?;
+            remove_path(&kernel.root.join("default-user").join("character-assets")).await?;
+        }
+        if has("chats") {
+            remove_path(&kernel.root.join("default-user").join("chats")).await?;
+        }
+        if has("worldbooks") {
+            remove_path(&kernel.root.join("default-user").join("worlds")).await?;
+        }
+        if has("groups") {
+            remove_path(&kernel.root.join("default-user").join("groups")).await?;
+        }
+        if has("extensions") {
+            remove_path(&kernel.root.join("default-user").join("QuickReplies")).await?;
+            remove_path(&kernel.root.join("default-user").join("regex-scripts.json")).await?;
+            remove_path(&kernel.root.join("default-user").join("generated")).await?;
+            remove_path(&kernel.root.join("tavern-nsh").join("extensions.json")).await?;
+            remove_path(&kernel.root.join("tavern-nsh").join("media.json")).await?;
+        }
+        if has("preferences") {
+            remove_path(&kernel.root.join("tavern-nsh").join("preferences.json")).await?;
+        }
+        let needs_config = has("presets")
+            || has("personas")
+            || has("model")
+            || has("characters")
+            || has("worldbooks");
+        if needs_config {
+            let mut config = kernel.read_config().await;
+            if has("presets") {
+                config.prompt_presets.clear();
+                config.active_prompt_preset_id = None;
+            }
+            if has("personas") {
+                config.personas.clear();
+                config.active_persona_id = None;
+                config.user_name = "User".to_string();
+                config.persona = String::new();
+            }
+            if has("characters") || has("worldbooks") {
+                config.active_world_books.clear();
+            }
+            if has("model") {
+                let defaults = LlmConfig::default();
+                config.provider = defaults.provider;
+                config.api_format = defaults.api_format;
+                config.base_url = defaults.base_url;
+                config.model = defaults.model;
+                config.temperature = defaults.temperature;
+                config.max_tokens = defaults.max_tokens;
+                config.top_p = defaults.top_p;
+                config.frequency_penalty = defaults.frequency_penalty;
+                config.presence_penalty = defaults.presence_penalty;
+                config.top_k = defaults.top_k;
+                config.min_p = defaults.min_p;
+                config.top_a = defaults.top_a;
+                config.typical_p = defaults.typical_p;
+                config.repetition_penalty = defaults.repetition_penalty;
+                config.seed = defaults.seed;
+                config.cfg_scale = defaults.cfg_scale;
+                config.logprobs = defaults.logprobs;
+                config.reasoning_effort = defaults.reasoning_effort;
+                config.include_reasoning = defaults.include_reasoning;
+                config.custom_headers.clear();
+                config.extra_body = None;
+                config.prompt_cache_ttl = defaults.prompt_cache_ttl;
+                config.context_window = None;
+                config.connection_profiles.clear();
+                config.active_connection_profile_id = None;
+                remove_path(&kernel.root.join("default-user").join("secrets.json")).await?;
+            }
+            prepare_config_for_write(&mut config);
+            kernel.write_config(&config).await?;
+        }
+        serde_json::to_string(&json!({ "reset": categories })).map_err(|error| error.to_string())
     }
 
     pub async fn export_backup() -> Result<String, String> {

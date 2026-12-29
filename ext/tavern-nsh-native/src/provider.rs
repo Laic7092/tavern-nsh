@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -411,7 +412,12 @@ fn insert_advanced_sampling(body: &mut Map<String, Value>, config: &LlmConfig) {
     }
 }
 
-fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Value {
+fn build_openai_body(
+    config: &LlmConfig,
+    messages: &[Value],
+    stream: bool,
+    tools: Option<&[Value]>,
+) -> Value {
     let mut body = Map::new();
     body.insert("model".to_string(), json!(config.model.trim()));
     body.insert("messages".to_string(), Value::Array(messages.to_vec()));
@@ -449,6 +455,10 @@ fn build_openai_body(config: &LlmConfig, messages: &[Value], stream: bool) -> Va
     }
     if let Some(value) = config.include_reasoning {
         body.insert("include_reasoning".to_string(), json!(value));
+    }
+    if let Some(tools) = tools.filter(|items| !items.is_empty()) {
+        body.insert("tools".to_string(), Value::Array(tools.to_vec()));
+        body.insert("tool_choice".to_string(), json!("auto"));
     }
     Value::Object(body)
 }
@@ -695,12 +705,28 @@ pub fn build_wire_request_with_session(
     messages: &[Value],
     session_id: Option<&str>,
 ) -> Result<ProviderRequest, String> {
+    build_wire_request_with_tools(config, api_key, messages, session_id, None)
+}
+
+pub fn build_wire_request_with_tools(
+    config: &LlmConfig,
+    api_key: &str,
+    messages: &[Value],
+    session_id: Option<&str>,
+    tools: Option<&[Value]>,
+) -> Result<ProviderRequest, String> {
     let format = format_for(config)?;
     let provider = normalize_provider(&config.provider)?;
     let base = effective_base_url(config)?;
     let model = config.model.trim();
     if model.is_empty() {
         return Err("模型名称不能为空".to_string());
+    }
+    let has_tools = tools.is_some_and(|items| !items.is_empty());
+    if has_tools && format != "openai_compat" {
+        return Err(format!(
+            "当前 API 格式（{format}）不支持 ToolCall，请切换到 OpenAI Chat Completions 接口"
+        ));
     }
     let mut headers = vec![
         ("content-type".to_string(), "application/json".to_string()),
@@ -723,7 +749,7 @@ pub fn build_wire_request_with_session(
                 format!("{base}/chat/completions"),
                 true,
                 "/chat/completions".to_string(),
-                build_openai_body(config, messages, true),
+                build_openai_body(config, messages, true, tools),
             )
         }
         "openai_responses" => {
@@ -932,10 +958,127 @@ fn line_payload(line: &str) -> Option<(String, Vec<TokenProbability>)> {
 }
 
 
+#[derive(Clone, Debug, Default)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
 pub struct StreamOutcome {
     pub text: String,
     pub cancelled: bool,
     pub logprobs: Vec<TokenProbability>,
+    pub tool_calls: Vec<ToolCall>,
+}
+
+fn tool_call_slot<'a>(
+    calls: &'a mut BTreeMap<usize, ToolCall>,
+    index: usize,
+) -> &'a mut ToolCall {
+    calls.entry(index).or_insert_with(|| ToolCall {
+        id: format!("call_{index}"),
+        name: String::new(),
+        arguments: String::new(),
+    })
+}
+
+fn collect_tool_calls_from_line(line: &str, calls: &mut BTreeMap<usize, ToolCall>) {
+    let trimmed = line.trim();
+    let data = trimmed
+        .strip_prefix("data:")
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if data.is_empty() || data == "[DONE]" {
+        return;
+    }
+    let Ok(value) = serde_json::from_str::<Value>(data) else {
+        return;
+    };
+    let Some(choice) = value
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|choices| choices.first())
+    else {
+        return;
+    };
+    if let Some(items) = choice
+        .pointer("/delta/tool_calls")
+        .and_then(Value::as_array)
+    {
+        for (position, item) in items.iter().enumerate() {
+            let index = item
+                .get("index")
+                .and_then(Value::as_u64)
+                .unwrap_or(position as u64) as usize;
+            let slot = tool_call_slot(calls, index);
+            if let Some(id) = item
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                slot.id = id.to_string();
+            }
+            if let Some(function) = item.get("function") {
+                if let Some(name) = function
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.trim().is_empty())
+                {
+                    if slot.name.is_empty() {
+                        slot.name = name.to_string();
+                    } else if slot.name != name {
+                        slot.name.push_str(name);
+                    }
+                }
+                if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
+                    slot.arguments.push_str(arguments);
+                }
+            }
+        }
+    }
+    if let Some(items) = choice
+        .pointer("/message/tool_calls")
+        .and_then(Value::as_array)
+    {
+        for (position, item) in items.iter().enumerate() {
+            let index = item
+                .get("index")
+                .and_then(Value::as_u64)
+                .unwrap_or(position as u64) as usize;
+            let slot = tool_call_slot(calls, index);
+            if let Some(id) = item
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                slot.id = id.to_string();
+            }
+            if let Some(function) = item.get("function") {
+                if let Some(name) = function.get("name").and_then(Value::as_str) {
+                    slot.name = name.trim().to_string();
+                }
+                if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
+                    slot.arguments = arguments.to_string();
+                }
+            }
+        }
+    }
+}
+
+fn into_tool_calls(calls: BTreeMap<usize, ToolCall>) -> Vec<ToolCall> {
+    calls
+        .into_values()
+        .filter(|call| !call.name.trim().is_empty())
+        .map(|mut call| {
+            if call.arguments.trim().is_empty() {
+                call.arguments = "{}".to_string();
+            }
+            call
+        })
+        .collect()
 }
 
 pub(crate) fn stop_strings_for(config: &LlmConfig) -> Vec<String> {
@@ -1024,11 +1167,13 @@ pub async fn stream_completion(
     config: &LlmConfig,
     api_key: &str,
     messages: &[Value],
+    tools: Option<&[Value]>,
     session_id: Option<&str>,
     cancel: Arc<AtomicBool>,
     mut on_delta: impl FnMut(&str),
 ) -> Result<StreamOutcome, String> {
-    let request = build_wire_request_with_session(config, api_key, messages, session_id)?;
+    let request =
+        build_wire_request_with_tools(config, api_key, messages, session_id, tools)?;
     let stops = stop_strings_for(config);
     let client = reqwest::Client::builder()
         .user_agent("TavernNSH/0.1")
@@ -1055,6 +1200,7 @@ pub async fn stream_completion(
     let mut raw_body = String::new();
     let mut filter = StopFilter::new(&stops);
     let mut logprobs: Vec<TokenProbability> = Vec::new();
+    let mut tool_calls_map: BTreeMap<usize, ToolCall> = BTreeMap::new();
     let mut stopped = false;
     'stream: while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
@@ -1063,6 +1209,7 @@ pub async fn stream_completion(
                 text: filter.text,
                 cancelled: true,
                 logprobs,
+                tool_calls: into_tool_calls(tool_calls_map),
             });
         }
         let bytes = chunk.map_err(|error| error.to_string())?;
@@ -1072,6 +1219,7 @@ pub async fn stream_completion(
         while let Some(index) = buffer.find('\n') {
             let line = buffer[..index].trim_end_matches('\r').to_string();
             buffer.drain(..=index);
+            collect_tool_calls_from_line(&line, &mut tool_calls_map);
             if let Some((delta, tokens)) = line_payload(&line) {
                 logprobs.extend(tokens);
                 if !delta.is_empty() && filter.push(&delta, &mut on_delta) {
@@ -1087,6 +1235,7 @@ pub async fn stream_completion(
             text: filter.text,
             cancelled: true,
             logprobs,
+            tool_calls: into_tool_calls(tool_calls_map),
         });
     }
     if stopped {
@@ -1094,7 +1243,11 @@ pub async fn stream_completion(
             text: filter.text,
             cancelled: false,
             logprobs,
+            tool_calls: into_tool_calls(tool_calls_map),
         });
+    }
+    if !buffer.trim().is_empty() {
+        collect_tool_calls_from_line(&buffer, &mut tool_calls_map);
     }
     if !buffer.trim().is_empty()
         && let Some((delta, tokens)) = line_payload(&buffer)
@@ -1128,6 +1281,7 @@ pub async fn stream_completion(
         text: filter.text,
         cancelled: false,
         logprobs,
+        tool_calls: into_tool_calls(tool_calls_map),
     })
 }
 
@@ -1142,6 +1296,7 @@ pub async fn complete_text(
         config,
         api_key,
         messages,
+        None,
         session_id,
         cancel,
         |_delta| {},
@@ -1285,6 +1440,7 @@ mod tests {
             &config,
             "",
             &[json!({"role":"user","content":"hi"})],
+            None,
             None,
             Arc::new(AtomicBool::new(false)),
             |delta| streamed.push_str(delta),

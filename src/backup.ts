@@ -16,6 +16,19 @@ export const backupSummary = signal<BackupSummary | null>(null);
 export const backupImported = signal<{ files: number; bytes: number } | null>(null);
 export const backupError = signal("");
 export const backupNotice = signal("");
+export const resetBusy = signal(false);
+
+export const RESET_DATA_OPTIONS = [
+  { key: "characters", label: "角色卡与立绘" },
+  { key: "chats", label: "聊天记录" },
+  { key: "worldbooks", label: "世界书" },
+  { key: "presets", label: "提示词预设与正则" },
+  { key: "personas", label: "人设" },
+  { key: "groups", label: "群聊" },
+  { key: "extensions", label: "扩展、快捷回复与媒体" },
+  { key: "preferences", label: "用户设置与外观" },
+  { key: "model", label: "模型与 API 连接（含密钥）" },
+] as const;
 
 export async function exportBackup() {
   if (backupBusy()) return;
@@ -63,5 +76,26 @@ export async function importBackup() {
     backupError.set(`导入备份失败：${messageOf(error)}`);
   } finally {
     backupBusy.set(false);
+  }
+}
+
+export async function resetData(categories: string[]) {
+  if (resetBusy()) return false;
+  try {
+    resetBusy.set(true);
+    backupError.set("");
+    backupNotice.set("");
+    await Tavern.resetData(JSON.stringify(categories));
+    await boot();
+    await loadQuickReplySets();
+    backupImported.set(null);
+    backupSummary.set(null);
+    backupNotice.set(`已重置 ${categories.length} 类数据`);
+    return true;
+  } catch (error) {
+    backupError.set(`重置数据失败：${messageOf(error)}`);
+    return false;
+  } finally {
+    resetBusy.set(false);
   }
 }

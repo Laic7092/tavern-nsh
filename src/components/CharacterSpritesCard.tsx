@@ -8,10 +8,12 @@ import { ActionButton, Field, SectionCard, FormRow } from "./ui";
 
 import { toastSignal } from "../toast";
 import { formatAttachmentSize } from "../attachments";
+import { isRoxyCharacter } from "../roxy";
 
 export function CharacterSpritesCard(props: { character: CharacterItem }) {
   const emotion = signal("");
   const adding = signal(false);
+  const readOnly = () => isRoxyCharacter(props.character);
 
   toastSignal(() => spritesNotice(), () => spritesNotice.set(""), {
     testID: "sprite-notice",
@@ -85,25 +87,34 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
 
   return (
     <SectionCard title={t("characters.sprites")}>
-      <FormRow gap="sm" align="end">
-        <View class="flex-1">
-          <Field
-            label={t("characters.spriteEmotion")}
-            testID="sprite-emotion-input"
-            value={emotion()}
-            placeholder="happy / sad / angry / 开心"
-            onChange={(value) => emotion.set(value)}
+      {readOnly() ? (
+        <Text
+          testID="sprite-readonly-note"
+          class="text-xs text-muted-foreground"
+        >
+          内置表情由系统维护，不可修改。
+        </Text>
+      ) : (
+        <FormRow gap="sm" align="end">
+          <View class="flex-1">
+            <Field
+              label={t("characters.spriteEmotion")}
+              testID="sprite-emotion-input"
+              value={emotion()}
+              placeholder="happy / sad / angry / 开心"
+              onChange={(value) => emotion.set(value)}
+            />
+          </View>
+          <ActionButton
+            testID="sprite-add"
+            label={t("characters.spriteAdd")}
+            tone="primary"
+            size="md"
+            disabled={adding() || spritesBusy()}
+            onPress={() => void addSprite()}
           />
-        </View>
-        <ActionButton
-          testID="sprite-add"
-          label={t("characters.spriteAdd")}
-          tone="primary"
-          size="md"
-          disabled={adding() || spritesBusy()}
-          onPress={() => void addSprite()}
-        />
-      </FormRow>
+        </FormRow>
+      )}
 
       {rows().length === 0 ? (
         <Text
@@ -143,18 +154,20 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
                     {row().name} · {formatAttachmentSize(row().size)}
                   </Text>
                 </View>
-                <ActionButton
-                  testID={`sprite-remove-${row().emotion}`}
-                  label="移除"
-                  tone="ghost"
-                  disabled={spritesBusy()}
-                  onPress={() => {
-                    if (characterSprites().character !== spriteCharacterId(props.character)) {
-                      return;
-                    }
-                    void removeCharacterSprite(props.character, row().emotion);
-                  }}
-                />
+                {!readOnly() ? (
+                  <ActionButton
+                    testID={`sprite-remove-${row().emotion}`}
+                    label="移除"
+                    tone="ghost"
+                    disabled={spritesBusy()}
+                    onPress={() => {
+                      if (characterSprites().character !== spriteCharacterId(props.character)) {
+                        return;
+                      }
+                      void removeCharacterSprite(props.character, row().emotion);
+                    }}
+                  />
+                ) : null}
               </View>
             )}
           </Each>

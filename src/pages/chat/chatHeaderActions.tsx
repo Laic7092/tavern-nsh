@@ -5,7 +5,9 @@ import {
   config,
   currentChat,
   openPanelSection,
+  openRoxyAssistant,
   page,
+  roxyCharacter,
   selected,
   sending,
 } from "../../store";
@@ -48,6 +50,18 @@ export function createChatHeaderActions(deps: {
   };
 
   const chatListActions = (): HeaderAction[] => [
+    ...(roxyCharacter()
+      ? [
+          {
+            key: "roxy-assistant",
+            testID: "roxy-assistant-entry",
+            label: "打开 Roxy 内置助手",
+            icon: "sparkles" as const,
+            avatar: roxyCharacter()!,
+            onPress: () => void openRoxyAssistant(),
+          },
+        ]
+      : []),
     ...(isCompact() ? globalOverlayActions() : []),
   ];
 

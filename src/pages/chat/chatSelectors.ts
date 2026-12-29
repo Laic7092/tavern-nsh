@@ -16,6 +16,7 @@ import { quickReplySets } from "../../quickReplies";
 import { renderMacros } from "../../macros";
 import type { CharacterItem, ChatItem } from "../../types";
 import { isCompact } from "../../adaptation";
+import { isRoxyCharacter, ROXY_QUICK_REPLIES } from "../../roxy";
 import {
   buildChatLookup,
   buildChatRowsFor as buildChatRows,
@@ -210,6 +211,15 @@ export function createChatSelectors(deps: ChatSelectorsDeps) {
 
   const quickItems = computed(() => {
     const list: { id: string; label: string; message: string }[] = [];
+    if (isRoxyCharacter(selected())) {
+      for (const item of ROXY_QUICK_REPLIES) {
+        list.push({
+          id: `roxy-quick-${item.id}`,
+          label: item.label,
+          message: item.message,
+        });
+      }
+    }
     for (const set of quickReplySets()) {
       for (const item of set.items) {
         if (!item.enabled || !item.message.trim()) continue;

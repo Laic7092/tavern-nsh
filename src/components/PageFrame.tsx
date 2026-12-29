@@ -11,7 +11,7 @@ function DesktopNavHeader(props: {
   backTestID?: string;
   backLabel?: string;
   leading?: JSX.Element;
-  actions?: HeaderAction[];
+  actions?: () => HeaderAction[];
   testID?: string;
 }) {
   return (
@@ -34,8 +34,8 @@ function DesktopNavHeader(props: {
       >
         {props.title}
       </Text>
-      {props.actions && props.actions.length > 0 ? (
-        <HeaderToolbar actions={() => props.actions ?? []} />
+      {props.actions ? (
+        <HeaderToolbar actions={props.actions} />
       ) : null}
     </View>
   );
@@ -69,6 +69,9 @@ export function PageFrame(props: {
     const primary = props.primaryAction?.();
     return [...(props.actions?.() ?? []), ...(primary ? [primary] : [])];
   }
+  function hasAvatarAction(): boolean {
+    return allActions().some((action) => !!action.avatar);
+  }
   function rightItems(): HeaderItem[] {
     return headerItems(allActions());
   }
@@ -78,7 +81,7 @@ export function PageFrame(props: {
       onBack={props.onBack}
       backTestID={props.backTestID}
       testID={props.headerTestID}
-      actions={allActions()}
+      actions={allActions}
     />
   );
   return (
@@ -98,7 +101,8 @@ export function PageFrame(props: {
         ) : undefined
       }
       headerRight={
-        usesNativeIOSHeader() || allActions().length === 0
+        (usesNativeIOSHeader() && !hasAvatarAction()) ||
+        allActions().length === 0
           ? undefined
           : <HeaderToolbar actions={allActions} />
       }
@@ -107,7 +111,7 @@ export function PageFrame(props: {
       onBackPress={props.onBackPress}
       onDismiss={props.onDismiss}
       ios={
-        usesNativeIOSHeader()
+        usesNativeIOSHeader() && !hasAvatarAction()
           ? { headerRightItems: rightItems() }
           : undefined
       }

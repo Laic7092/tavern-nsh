@@ -1,7 +1,9 @@
 import { View } from "nsh";
 import type { HeaderItem, JSX } from "nsh";
 import { ActionButton, MoreMenu } from "./components/ui";
+import { CharacterAvatar } from "./components/CharacterAvatar";
 import { ICONS, type IconName } from "./icons";
+import type { CharacterItem } from "./types";
 
 export type HeaderIconName = IconName;
 
@@ -24,6 +26,8 @@ export interface HeaderAction {
   onPress?: () => void;
   menu?: HeaderActionMenuItem[];
   onSelect?: (id: string) => void;
+  /** Render the action as this character's avatar instead of an icon. */
+  avatar?: CharacterItem;
 }
 
 /** Shared fallback toolbar for the native headerRight (headless, web and Android). */
@@ -55,6 +59,26 @@ export function HeaderToolbar(props: {
                 }))}
                 onSelect={(id) => item.onSelect?.(id)}
               />
+            );
+          }
+          if (item.avatar) {
+            return (
+              <View
+                testID={item.testID}
+                role="button"
+                accessibilityLabel={item.label}
+                disabled={item.disabled}
+                onPress={item.onPress}
+                class={`h-8 w-8 items-center justify-center rounded-full active:opacity-70 ${
+                  item.disabled ? "opacity-50" : ""
+                }`}
+              >
+                <CharacterAvatar
+                  character={item.avatar}
+                  size={28}
+                  class="rounded-full"
+                />
+              </View>
             );
           }
           return (

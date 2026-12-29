@@ -602,19 +602,7 @@ impl LlmConfig {
 
 }
 
-pub fn sync_legacy_persona_fields(config: &mut LlmConfig) {
-    if let Some(persona) = config.active_persona().cloned() {
-        let name = persona.name.trim();
-        config.user_name = if name.is_empty() {
-            "User".to_string()
-        } else {
-            name.to_string()
-        };
-        config.persona = persona.description;
-    }
-}
-
-/// Ensures at least one persona exists and persists the legacy fields as the active one.
+/// Ensures at least one persona exists and an active persona is selected.
 pub fn ensure_personas(config: &mut LlmConfig) -> bool {
     let mut changed = false;
     if config.personas.is_empty() {
@@ -642,9 +630,6 @@ pub fn ensure_personas(config: &mut LlmConfig) -> bool {
         let id = config.personas[0].id.clone();
         config.active_persona_id = Some(id);
         changed = true;
-    }
-    if changed {
-        sync_legacy_persona_fields(config);
     }
     changed
 }

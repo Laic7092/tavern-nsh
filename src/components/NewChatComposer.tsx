@@ -1,6 +1,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { ActionButton, AppSelect, Field } from "./ui";
 import { CharacterAvatar } from "./CharacterAvatar";
+import { isRoxyManualBook } from "../roxy";
 import {
   chatTargets,
   config,
@@ -28,6 +29,9 @@ export function NewChatComposer() {
   void loadWorldBooks();
 
   const targets = computed(() => chatTargets());
+  const selectableBooks = computed(() =>
+    worldBooks().filter((book) => !isRoxyManualBook(book.file_id)),
+  );
   const activeAvatar = computed(() => {
     const list = targets();
     if (list.some((character) => character.avatar === characterAvatar())) {
@@ -175,7 +179,7 @@ export function NewChatComposer() {
       <View class="gap-2 border-t border-border px-3 py-2.5">
         <Text class="text-xs text-muted-foreground">世界书</Text>
         <View class="overflow-hidden rounded-xl border border-border bg-background">
-          <Each of={worldBooks()} key={(book) => book.file_id}>
+          <Each of={selectableBooks()} key={(book) => book.file_id}>
             {(book, index) => {
               const active = () => worldBookIds().includes(book().file_id);
               return (
