@@ -11,7 +11,7 @@ export function chatContextMenu(
   ) {
     const session = useChat();
     const menuItemClass =
-      "rounded-lg px-3 py-2 text-sm text-card-foreground hover:bg-muted active:opacity-80";
+      "min-h-9 flex-row items-center rounded-control px-3 py-2 text-subhead text-popover-foreground hover:bg-fill-tertiary active:opacity-80";
     const running = hasActiveChatRun(character, chat.file_name);
     const isCurrent =
       selected()?.avatar === character.avatar &&
@@ -20,7 +20,7 @@ export function chatContextMenu(
       <ContextMenu
         testID={`chat-context-menu-${chat.file_name}`}
         trigger={trigger}
-        popupClass="min-w-48 rounded-xl bg-card p-1.5 shadow-lg"
+        popupClass="min-w-48 rounded-card border border-separator bg-popover p-1.5 shadow-overlay"
         items={[
           { id: "open", label: "打开聊天", disabled: isCurrent },
           { id: "rename", label: "重命名…", disabled: running },
@@ -42,7 +42,7 @@ export function chatContextMenu(
           onSelect={() => session.actions.pickChat(character, chat)}
           class={menuItemClass}
         >
-          <Text class="text-sm text-card-foreground">打开聊天</Text>
+          <Text class="text-subhead text-popover-foreground">打开聊天</Text>
         </MenuItem>
         <MenuItem
           testID={`chat-menu-rename-${chat.file_name}`}
@@ -50,7 +50,7 @@ export function chatContextMenu(
           onSelect={() => session.actions.runChatMenuAction(character, chat, "rename")}
           class={menuItemClass}
         >
-          <Text class="text-sm text-card-foreground">重命名…</Text>
+          <Text class="text-subhead text-popover-foreground">重命名…</Text>
         </MenuItem>
         <MenuItem
           testID={`chat-menu-duplicate-${chat.file_name}`}
@@ -58,31 +58,31 @@ export function chatContextMenu(
           onSelect={() => session.actions.runChatMenuAction(character, chat, "duplicate")}
           class={menuItemClass}
         >
-          <Text class="text-sm text-card-foreground">复制为新聊天</Text>
+          <Text class="text-subhead text-popover-foreground">复制为新聊天</Text>
         </MenuItem>
         <MenuItem
           testID={`chat-menu-export-json-${chat.file_name}`}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "export-json")}
           class={menuItemClass}
         >
-          <Text class="text-sm text-card-foreground">导出 JSONL</Text>
+          <Text class="text-subhead text-popover-foreground">导出 JSONL</Text>
         </MenuItem>
         <MenuItem
           testID={`chat-menu-export-txt-${chat.file_name}`}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "export-txt")}
           class={menuItemClass}
         >
-          <Text class="text-sm text-card-foreground">导出 TXT</Text>
+          <Text class="text-subhead text-popover-foreground">导出 TXT</Text>
         </MenuItem>
-        <MenuSeparator class="my-1 h-px bg-border" />
+        <MenuSeparator class="my-1 h-px bg-separator" />
         <MenuItem
           testID={`chat-menu-delete-${chat.file_name}`}
           disabled={running}
           destructive
           onSelect={() => session.actions.runChatMenuAction(character, chat, "delete")}
-          class={`${menuItemClass} data-destructive:text-destructive data-destructive:hover:bg-destructive/10`}
+          class={`${menuItemClass} data-destructive:text-destructive data-destructive:hover:bg-destructive-soft`}
         >
-          <Text class="text-sm text-destructive">删除聊天…</Text>
+          <Text class="text-subhead text-destructive">删除聊天…</Text>
         </MenuItem>
       </ContextMenu>
     );

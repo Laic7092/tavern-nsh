@@ -188,7 +188,7 @@ export function GroupEditor(props: {
           />
 
           <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">
+            <Text class="text-footnote font-medium text-secondary-label">
               发言模式
             </Text>
             <ChoiceGroup
@@ -220,8 +220,8 @@ export function GroupEditor(props: {
             />
           </View>
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
-            <Text class="text-xs font-medium text-muted-foreground">
+          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+            <Text class="text-footnote font-medium text-secondary-label">
               提示词拼接（Generation Mode）
             </Text>
             <ChoiceGroup
@@ -287,19 +287,19 @@ export function GroupEditor(props: {
           </View>
 
           <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">
+            <Text class="text-footnote font-medium text-secondary-label">
               群聊成员（按顺序）
             </Text>
             {memberIds().length === 0 ? (
-              <Text class="text-xs text-muted-foreground">还没有成员</Text>
+              <Text class="text-footnote text-secondary-label">还没有成员</Text>
             ) : (
               <Each of={memberIds()} key={(id) => id}>
                 {(id, index) => (
                   <View
                     testID={`group-member-${id()}`}
-                    class="flex-row flex-wrap items-center gap-2 rounded-xl bg-foreground/5 px-3 py-2"
+                    class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-3 py-2"
                   >
-                    <Text class="flex-1 text-sm text-card-foreground">
+                    <Text class="flex-1 text-subhead text-card-foreground">
                       {index() + 1}.{" "}
                       {characterById(id())?.name ??
                         groups()
@@ -351,13 +351,13 @@ export function GroupEditor(props: {
           </View>
 
           <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">
+            <Text class="text-footnote font-medium text-secondary-label">
               添加成员
             </Text>
             {characters().length === 0 ? (
-              <Text class="text-xs text-muted-foreground">还没有角色</Text>
+              <Text class="text-footnote text-secondary-label">还没有角色</Text>
             ) : availableCharacters().length === 0 ? (
-              <Text class="text-xs text-muted-foreground">
+              <Text class="text-footnote text-secondary-label">
                 没有可添加的角色
               </Text>
             ) : (
@@ -366,8 +366,8 @@ export function GroupEditor(props: {
                 key={(character) => character.avatar}
               >
                 {(character) => (
-                  <View class="flex-row items-center gap-2 rounded-xl bg-foreground/5 px-3 py-2">
-                    <Text class="flex-1 text-sm text-card-foreground">
+                  <View class="flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3 py-2">
+                    <Text class="flex-1 text-subhead text-card-foreground">
                       {character().name}
                     </Text>
                     <ActionButton
@@ -384,7 +384,7 @@ export function GroupEditor(props: {
           </View>
 
           <View class="gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">
+            <Text class="text-footnote font-medium text-secondary-label">
               手动模式下的发言者
             </Text>
             <ChoiceGroup

@@ -121,7 +121,7 @@ export function CharacterAvatar(props: {
   const shape = props.class ?? avatarShapeClass();
   const fallback =
     props.fallbackClass ??
-    "bg-secondary text-secondary-foreground text-sm font-semibold";
+    "bg-secondary text-secondary-foreground text-subhead font-semibold";
   const isComposite =
     !!props.character.group_id &&
     !(props.overrideSrc && props.overrideSrc.trim() !== "");
@@ -140,7 +140,7 @@ export function CharacterAvatar(props: {
           <View
             class={`h-full w-full items-center justify-center ${fallback}`}
           >
-            <Text class="text-xs font-semibold">
+            <Text class="text-footnote font-semibold">
               {props.character.name.slice(0, 1)}
             </Text>
           </View>

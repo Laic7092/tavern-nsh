@@ -1,6 +1,7 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
-import { ActionButton, AppSelect } from "./ui";
+import { computed, Scroll, signal, Text, token, View } from "nsh";
+import { Button, Select } from "nsh/base";
 import { CharacterAvatar } from "./CharacterAvatar";
+import { AppIcon } from "../icons";
 import { isBuiltinAssistantManualBook } from "../roxy";
 import {
   chatTargets,
@@ -10,13 +11,12 @@ import {
   loadWorldBooks,
   promptPresets,
   selected,
-  sending,
   worldBooks,
 } from "../store";
+import { IconTile, type TileTone } from "./ui";
+import { layout, surface, type } from "../styles";
 
-/**
- * 首页内联的新聊天组装区，按 iOS 分组表单组织。
- */
+/** 首页「新聊天」：角色选择 + 人设 / 预设 / 世界书 + 开始按钮。 */
 export function NewChatComposer() {
   const characterAvatar = signal(selected()?.avatar ?? "");
   const personaId = signal("");
@@ -43,7 +43,6 @@ export function NewChatComposer() {
       targets().find((character) => character.avatar === activeAvatar()) ??
       null,
   );
-
   const globalWorldLabel = computed(() => {
     const books = worldBooks();
     const names = config().active_world_books.map(
@@ -51,6 +50,45 @@ export function NewChatComposer() {
     );
     return names.length > 0 ? names.join("、") : "无";
   });
+  const personaItems = computed(() => [
+    { value: "", title: `全局 · ${config().user_name || "默认"}` },
+    ...(config().personas ?? []).map((persona) => ({
+      value: persona.id,
+      title: persona.name,
+    })),
+  ]);
+  const presetItems = computed(() => [
+    {
+      value: "",
+      title: `全局 · ${config().prompt_preset?.name ?? "内置默认分层"}`,
+    },
+    ...promptPresets().map((preset) => ({
+      value: preset.id,
+      title: preset.name,
+    })),
+  ]);
+  const worldItems = computed(() => [
+    { value: "", title: `全局 · ${globalWorldLabel()}` },
+    ...selectableBooks().map((book) => ({
+      value: book.file_id,
+      title: book.name || book.file_id,
+    })),
+  ]);
+  const personaLabel = computed(
+    () =>
+      personaItems().find((item) => item.value === personaId())?.title ??
+      personaItems()[0].title,
+  );
+  const presetLabel = computed(
+    () =>
+      presetItems().find((item) => item.value === promptPresetId())?.title ??
+      presetItems()[0].title,
+  );
+  const worldLabel = computed(
+    () =>
+      worldItems().find((item) => item.value === worldBookId())?.title ??
+      worldItems()[0].title,
+  );
 
   async function submit() {
     const character = activeCharacter();
@@ -68,129 +106,175 @@ export function NewChatComposer() {
     }
   }
 
-  return (
-    <View
-      testID="new-chat-composer"
-      class="mx-2 mt-2 overflow-hidden rounded-2xl bg-muted"
-    >
-      <View testID="new-chat-character" class="gap-2 px-3 py-2.5">
-        <Text class="text-xs text-muted-foreground">角色</Text>
-        <Scroll
-          horizontal
-          scrollbar={false}
-          bounces={false}
-          keyboardShouldPersistTaps="handled"
-          contentClass="flex-row gap-2.5 py-0.5"
-        >
-          <Each of={targets()} key={(character) => character.avatar}>
-            {(character) => {
-              const active = () => character().avatar === activeAvatar();
-              return (
-                <View
-                  testID={`new-chat-character-${character().name}`}
-                  role="button"
-                  accessibilityLabel={`角色 ${character().name}`}
-                  accessibilityState={{ selected: active() }}
-                  onPress={() => characterAvatar.set(character().avatar)}
-                  class="items-center active:opacity-75"
+  function SettingRow(props: {
+    testID: string;
+    icon: "persona" | "prompt" | "book";
+    tone: TileTone;
+    label: string;
+    triggerTestID: string;
+    items: { value: string; title: string }[];
+    value: string;
+    summary: () => string;
+    onChange: (value: string) => void;
+  }) {
+    return (
+      <View
+        testID={props.testID}
+        class="min-h-12 flex-row items-center gap-3 px-4 py-1.5"
+      >
+        <IconTile icon={props.icon} tone={props.tone} />
+        <Text class={`flex-1 ${type.subhead} text-card-foreground`}>
+          {props.label}
+        </Text>
+        <View style={{ width: 172 }}>
+          <Select
+            items={props.items}
+            value={props.value}
+            accessibilityLabel={`新聊天${props.label}`}
+            popupClass={surface.popover}
+            itemClass="min-h-9 rounded-control px-3 py-2 text-subhead text-popover-foreground focus:bg-fill-tertiary selected:bg-selection"
+            onChange={(event) => props.onChange(event.value ?? "")}
+            trigger={
+              <Button
+                testID={props.triggerTestID}
+                class="min-h-9 w-full flex-row items-center justify-end gap-1 rounded-control px-1.5 active:opacity-60"
+              >
+                <Text
+                  class={`${type.subhead} text-secondary-label`}
+                  style={{ numberOfLines: 1 }}
                 >
-                  <CharacterAvatar
-                    character={character()}
-                    size={40}
-                    class={`rounded-lg ${
-                      active() ? "opacity-100" : "opacity-45"
-                    }`}
-                  />
-                </View>
-              );
-            }}
-          </Each>
-        </Scroll>
-      </View>
-
-      <View testID="new-chat-persona" class="flex-row items-center gap-2 px-3 py-2">
-        <Text class="flex-1 text-sm text-card-foreground">人设</Text>
-        <View style={{ width: 152 }}>
-          <AppSelect
-            testID="new-chat-persona"
-            triggerTestID="new-chat-persona-trigger"
-            items={[
-              {
-                value: "",
-                title: `全局 · ${config().user_name || "默认"}`,
-              },
-              ...(config().personas ?? []).map((persona) => ({
-                value: persona.id,
-                title: persona.name,
-              })),
-            ]}
-            value={personaId()}
-            triggerClass="border-0 bg-card"
-            accessibilityLabel="新聊天人设"
-            onChange={(event) => personaId.set(event.value ?? "")}
+                  {props.summary()}
+                </Text>
+                <AppIcon
+                  name="chevronRight"
+                  size={14}
+                  color={token("tertiary-label")}
+                />
+              </Button>
+            }
           />
         </View>
       </View>
+    );
+  }
 
-      <View testID="new-chat-preset" class="flex-row items-center gap-2 px-3 py-2">
-        <Text class="flex-1 text-sm text-card-foreground">预设</Text>
-        <View style={{ width: 152 }}>
-          <AppSelect
-            testID="new-chat-preset"
-            triggerTestID="new-chat-preset-trigger"
-            items={[
-              {
-                value: "",
-                title: `全局 · ${config().prompt_preset?.name ?? "内置默认分层"}`,
-              },
-              ...promptPresets().map((preset) => ({
-                value: preset.id,
-                title: preset.name,
-              })),
-            ]}
-            value={promptPresetId()}
-            triggerClass="border-0 bg-card"
-            accessibilityLabel="新聊天提示词预设"
-            onChange={(event) => promptPresetId.set(event.value ?? "")}
-          />
+  return (
+    <View class="gap-2 pt-4">
+      <Text class={`px-5 ${type.title3} text-foreground`}>新聊天</Text>
+
+      <View
+        testID="new-chat-composer"
+        class={`mx-4 overflow-hidden ${surface.card}`}
+      >
+        <View testID="new-chat-character" class="gap-2 px-4 pb-3 pt-3.5">
+          <Text class={`${type.footnote} font-medium text-secondary-label`}>
+            选择角色
+          </Text>
+          <Scroll
+            horizontal
+            scrollbar={false}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            contentClass="flex-row gap-3 py-1"
+          >
+            <Each of={targets()} key={(character) => character.avatar}>
+              {(character) => {
+                const active = () => character().avatar === activeAvatar();
+                return (
+                  <Button
+                    testID={`new-chat-character-${character().name}`}
+                    accessibilityLabel={`角色 ${character().name}`}
+                    selected={active()}
+                    onPress={() => characterAvatar.set(character().avatar)}
+                    class="w-16 flex-col items-center gap-1.5 active:opacity-75"
+                  >
+                    <View class="relative">
+                      <CharacterAvatar
+                        character={character()}
+                        size={48}
+                        class={active() ? "rounded-control ring-2 ring-primary" : "rounded-control"}
+                      />
+                      {active() ? (
+                        <View class="absolute -bottom-0.5 -right-0.5 h-4 w-4 items-center justify-center rounded-full bg-primary">
+                          <AppIcon
+                            name="save"
+                            size={10}
+                            color={token("primary-foreground")}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text
+                      class={`${type.caption1} ${
+                        active()
+                          ? "font-semibold text-foreground"
+                          : "text-secondary-label"
+                      }`}
+                      style={{ numberOfLines: 1 }}
+                    >
+                      {character().name}
+                    </Text>
+                  </Button>
+                );
+              }}
+            </Each>
+          </Scroll>
         </View>
-      </View>
 
-      <View testID="new-chat-world" class="flex-row items-center gap-2 px-3 py-2">
-        <Text class="flex-1 text-sm text-card-foreground">世界书</Text>
-        <View style={{ width: 152 }}>
-          <AppSelect
-            testID="new-chat-world-select"
-            triggerTestID="new-chat-world-trigger"
-            items={[
-              {
-                value: "",
-                title: `全局 · ${globalWorldLabel()}`,
-              },
-              ...selectableBooks().map((book) => ({
-                value: book.file_id,
-                title: book.name || book.file_id,
-              })),
-            ]}
-            value={worldBookId()}
-            triggerClass="border-0 bg-card"
-            accessibilityLabel="新聊天世界书"
-            onChange={(event) => worldBookId.set(event.value ?? "")}
-          />
-        </View>
-      </View>
+        <View class={surface.separator} />
 
-      <View class="px-3 py-2.5">
-        <ActionButton
-          testID="new-chat"
-          label={creating() ? "创建中…" : "开始聊天"}
-          tone="primary"
-          size="md"
-          disabled={!activeCharacter() || creating()}
-          class="w-full"
-          onPress={() => void submit()}
+        <SettingRow
+          testID="new-chat-persona"
+          icon="persona"
+          tone="blue"
+          label="人设"
+          triggerTestID="new-chat-persona-trigger"
+          items={personaItems()}
+          value={personaId()}
+          summary={() => personaLabel()}
+          onChange={(value) => personaId.set(value)}
+        />
+
+        <View class={surface.insetSeparator} />
+
+        <SettingRow
+          testID="new-chat-preset"
+          icon="prompt"
+          tone="purple"
+          label="预设"
+          triggerTestID="new-chat-preset-trigger"
+          items={presetItems()}
+          value={promptPresetId()}
+          summary={() => presetLabel()}
+          onChange={(value) => promptPresetId.set(value)}
+        />
+
+        <View class={surface.insetSeparator} />
+
+        <SettingRow
+          testID="new-chat-world"
+          icon="book"
+          tone="orange"
+          label="世界书"
+          triggerTestID="new-chat-world-trigger"
+          items={worldItems()}
+          value={worldBookId()}
+          summary={() => worldLabel()}
+          onChange={(value) => worldBookId.set(value)}
         />
       </View>
+
+      <Button
+        testID="new-chat"
+        disabled={!activeCharacter() || creating()}
+        onPress={() => void submit()}
+        class="mx-4 mt-2 min-h-12 flex-row items-center justify-center gap-2 rounded-control bg-primary active:opacity-80 disabled:opacity-40"
+      >
+        <AppIcon name="add" size={18} color={token("primary-foreground")} />
+        <Text class={`${type.headline} text-primary-foreground`}>
+          {creating() ? "创建中…" : "开始新聊天"}
+        </Text>
+      </Button>
     </View>
   );
 }

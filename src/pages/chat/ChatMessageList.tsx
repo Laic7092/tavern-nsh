@@ -21,15 +21,17 @@ import {
   groupActiveSpeakerName,
 } from "./chatGroup";
 import { useChat } from "./context";
+import { chat, type } from "../../styles";
 
 export function ChatMessageList() {
-  const chat = useChat();
+  const chatSession = useChat();
   const insets = safeArea;
   // Inline JSX slot expressions so List re-evaluates them as signals change;
   // function slots are invoked once and would freeze the streaming bubble.
-  const showEmptyStreamingBubble = () => chat.data.showStreamingBubble();
+  const showEmptyStreamingBubble = () => chatSession.data.showStreamingBubble();
   const showFooterStreamingBubble = () =>
-    chat.data.messageRows().length > 0 && chat.data.showStreamingBubble();
+    chatSession.data.messageRows().length > 0 &&
+    chatSession.data.showStreamingBubble();
   return (
     <View class="flex-1" style={{ position: "relative" }}>
       <View
@@ -44,26 +46,26 @@ export function ChatMessageList() {
         <List
           testID="chat-messages"
           class="flex-1"
-          each={chat.data.messageRows()}
+          each={chatSession.data.messageRows()}
           keyExtractor={(row) => row.key}
           estimatedItemSize={isTerminalIdiom ? 96 : 140}
           initialScrollAtEnd
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 0 }}
           contentStyle={{
-            paddingLeft: 24 + (usesPageSafeArea() ? insets().left : 0),
-            paddingRight: 24 + (usesPageSafeArea() ? insets().right : 0),
+            paddingLeft: 20 + (usesPageSafeArea() ? insets().left : 0),
+            paddingRight: 20 + (usesPageSafeArea() ? insets().right : 0),
             paddingTop: 20,
             paddingBottom: isTerminalIdiom
               ? 20
               : isCompact()
-                ? 96 + insets().bottom + keyboardHeight()
-                : 108,
-            gap: 16,
+                ? 104 + insets().bottom + keyboardHeight()
+                : 116,
+            gap: 14,
           }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          ref={(node) => chat.scroll.setMessageScroll(node)}
-          onScroll={chat.scroll.handleMessageScroll}
+          ref={(node) => chatSession.scroll.setMessageScroll(node)}
+          onScroll={chatSession.scroll.handleMessageScroll}
           empty={
             showEmptyStreamingBubble() ? (
               <ChatStreamingBubble />
@@ -91,11 +93,10 @@ function ChatStreamingBubble() {
   };
   return (
     <View
-      class="gap-2 rounded-2xl px-4 py-3"
+      class={chat.bubbleAssistant}
       style={{
         maxWidth: isCompact() ? "92%" : "82%",
         alignSelf: "flex-start",
-        backgroundColor: token("muted"),
       }}
     >
       <View class="flex-row items-center gap-2">
@@ -103,23 +104,20 @@ function ChatStreamingBubble() {
           character={groupActiveSpeakerCharacter() ?? selected()!}
           size={messageAvatarSize()}
         />
-        <Text class="text-xs font-medium text-muted-foreground">
+        <Text class={chat.metaAssistant}>
           {isGroupCharacter(selected())
             ? groupActiveSpeakerName() || selected()?.name
             : selected()?.name}
         </Text>
       </View>
       {streaming().reasoning ? (
-        <View
-          testID="streaming-reasoning"
-          class="gap-1 rounded-lg bg-foreground/5 p-2"
-        >
-          <Text class="text-xs font-medium text-muted-foreground">
+        <View testID="streaming-reasoning" class={chat.reasoning}>
+          <Text class={`${type.caption1} font-semibold text-secondary-label`}>
             思考过程
           </Text>
           <Text
             testID="streaming-reasoning-text"
-            class="text-xs text-muted-foreground"
+            class={`${type.footnote} text-secondary-label`}
           >
             {streaming().reasoning}
           </Text>
@@ -128,11 +126,11 @@ function ChatStreamingBubble() {
       {streaming().content ? (
         <TextView
           testID="streaming-content"
-          class="text-sm"
+          class={`${type.body} text-card-foreground`}
           markdown={streaming().content}
           options={{ streaming: true }}
           streamingCaret={
-            <Text class="text-sm text-muted-foreground">▍</Text>
+            <Text class={`${type.body} text-secondary-label`}>▍</Text>
           }
         />
       ) : null}
@@ -148,22 +146,26 @@ function ChatWelcome() {
   return (
     <View
       testID="chat-welcome"
-      class="items-center gap-3 self-center rounded-3xl bg-foreground/5 px-6 py-7"
+      class="items-center gap-4 self-center rounded-card border border-separator bg-card px-6 py-8"
       style={{ maxWidth: 520, width: "100%" }}
     >
-      <CharacterAvatar character={selected()!} size={72} />
+      <CharacterAvatar character={selected()!} size={76} class="rounded-card" />
       <View class="items-center gap-1">
-        <Text class="text-lg font-semibold text-card-foreground">
+        <Text class={`${type.title2} text-card-foreground`}>
           {selected()?.name}
         </Text>
-        <Text class="text-xs text-muted-foreground">这段对话还没有开始</Text>
+        <Text class={`${type.footnote} text-secondary-label`}>
+          这段对话还没有开始
+        </Text>
       </View>
       {selected()?.first_mes?.trim() ? (
-        <View class="gap-2 self-stretch rounded-2xl bg-muted px-4 py-3">
-          <Text class="text-xs font-medium text-muted-foreground">开场白</Text>
+        <View class="gap-2 self-stretch rounded-control bg-fill-tertiary px-4 py-3.5">
+          <Text class={`${type.caption1} font-semibold text-secondary-label`}>
+            开场白
+          </Text>
           <TextView
             testID="chat-welcome-greeting"
-            class="text-sm"
+            class={`${type.body} text-card-foreground`}
             markdown={renderMacros(
               selected()!.first_mes,
               selected()!.name,
@@ -172,13 +174,23 @@ function ChatWelcome() {
           />
         </View>
       ) : (
-        <Text class="text-sm text-muted-foreground">
+        <Text class={`${type.subhead} text-secondary-label`}>
           在下方输入消息，开始这段对话
         </Text>
       )}
-      <Text class="text-xs text-muted-foreground">
-        或者输入 / 使用快捷回复
-      </Text>
+      <View class="flex-row items-center gap-1.5">
+        <Text class={`${type.caption1} text-tertiary-label`}>
+          输入
+        </Text>
+        <View class="rounded-control bg-fill-tertiary px-2 py-0.5">
+          <Text class={`${type.caption1} font-medium text-secondary-label`}>
+            /
+          </Text>
+        </View>
+        <Text class={`${type.caption1} text-tertiary-label`}>
+          使用快捷回复
+        </Text>
+      </View>
     </View>
   );
 }

@@ -5,6 +5,7 @@ import { isCompact } from "../adaptation";
 import { type HeaderAction } from "../headerActions";
 import { closeOverlay } from "../store";
 import { PageFrame } from "./PageFrame";
+import { layout } from "../styles";
 
 /** Shared compact frame for plain settings and library sections. */
 export function SectionFrame(props: {
@@ -39,7 +40,7 @@ export function SectionFrame(props: {
           backTestID={isCompact() ? (props.backTestID ?? "library-back") : undefined}
           hidesBottomBarWhenPushed={props.hidesBottomBarWhenPushed}
         >
-          <View class="flex-1 flex-col bg-background">{props.children}</View>
+          <View class={layout.page}>{props.children}</View>
         </PageFrame>
       )}
     </NavStack>

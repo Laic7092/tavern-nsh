@@ -2,6 +2,7 @@ import { signal, setTheme, type Theme } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import type { UserPreferences } from "./types";
 import { messageOf } from "./errors";
+import appTheme from "../theme.json";
 
 export const DEFAULT_PREFERENCES: UserPreferences = JSON.parse(
   Tavern.preferencesDefaults(),
@@ -66,6 +67,8 @@ const ACCENT_PRESETS: Record<string, AccentColors> = {
   amber: { light: "#b45309", dark: "#fbbf24" },
 };
 
+const BASE_THEME = appTheme as Theme;
+
 function buildTheme(light: string, dark: string): Theme {
   const vars = (color: string) => ({
     primary: color,
@@ -75,10 +78,12 @@ function buildTheme(light: string, dark: string): Theme {
     "sidebar-primary-foreground": contrastForeground(color),
     "sidebar-ring": color,
   });
+  const base = BASE_THEME.cssVars;
   return {
     cssVars: {
-      light: vars(light),
-      dark: vars(dark),
+      theme: base.theme,
+      light: { ...base.light, ...vars(light) },
+      dark: { ...base.dark, ...vars(dark) },
     },
   };
 }

@@ -5,8 +5,8 @@
   "build": 1,
   "window": {
     "defaultSize": {
-      "width": 1120,
-      "height": 760
+      "width": 1200,
+      "height": 800
     }
   },
   "ios": {
@@ -22,6 +22,79 @@
   "dependencies": {
     "tavern-nsh-native": {
       "path": "ext/tavern-nsh-native"
+    }
+  },
+  "theme": "./theme.json",
+  "tailwind": {
+    "breakpoints": {
+      "regular": 760,
+      "wide": 1040
+    },
+    "fontSize": {
+      "large-title": [
+        34,
+        1.2059
+      ],
+      "title1": [
+        28,
+        1.2143
+      ],
+      "title2": [
+        22,
+        1.2727
+      ],
+      "title3": [
+        20,
+        1.25
+      ],
+      "headline": [
+        17,
+        1.2941
+      ],
+      "body": [
+        17,
+        1.2941
+      ],
+      "callout": [
+        16,
+        1.3125
+      ],
+      "subhead": [
+        15,
+        1.3333
+      ],
+      "footnote": [
+        13,
+        1.3846
+      ],
+      "caption1": [
+        12,
+        1.3333
+      ],
+      "caption2": [
+        11,
+        1.1818
+      ],
+      "display": [
+        40,
+        1.15
+      ],
+      "title4": [
+        18,
+        1.2778
+      ]
+    },
+    "radius": {
+      "control": 12,
+      "card": 16,
+      "sheet": 20,
+      "pill": 999
+    },
+    "shadow": {
+      "overlay": "0 10px 30px rgba(0,0,0,0.14), 0 2px 8px rgba(0,0,0,0.06)",
+      "sheet": "0 24px 64px rgba(0,0,0,0.22), 0 4px 16px rgba(0,0,0,0.08)",
+      "composer": "0 12px 36px rgba(0,0,0,0.16), 0 1px 2px rgba(0,0,0,0.06)",
+      "card": "0 1px 2px rgba(0,0,0,0.04)"
     }
   }
 }

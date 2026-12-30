@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, token, View } from "nsh";
 import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
 import { t } from "../i18n";
@@ -26,7 +26,9 @@ import {
   removeExtensionPackage,
   setExtensionEnabled,
 } from "../extensions";
-import { ActionButton, ChoiceGroup, Field, FormRow, ItemContextMenu, PageScaffold, SectionCard, SwitchControl } from "../components/ui";
+import { ActionButton, ChoiceGroup, Field, FormRow, IconTile, ItemContextMenu, PageScaffold, SectionCard, SectionHeader, SwitchControl } from "../components/ui";
+import { AppIcon } from "../icons";
+import { surface, type } from "../styles";
 import { HOTKEY_ACTIONS, resolveHotkeys } from "../hotkeys";
 import type { TagFolder } from "../types";
 import type { HeaderAction } from "../headerActions";
@@ -115,7 +117,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
           onChange={(value) => persist({ locale: value as "zh" | "en" })}
         />
         <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">
+          <Text class={`${type.footnote} font-medium text-secondary-label`}>
             {t("settings.appearance.accent")}
           </Text>
           <ChoiceGroup
@@ -174,7 +176,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
           }
         />
         <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">
+          <Text class={`${type.footnote} font-medium text-secondary-label`}>
             {t("settings.appearance.avatarSize")}
           </Text>
           <ChoiceGroup
@@ -203,21 +205,21 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
           label={t("settings.assistant.emotionTags")}
           onChange={(checked) => persist({ assistant_emotion_tags: checked })}
         />
-        <Text class="text-xs text-muted-foreground">
+        <Text class={`${type.footnote} text-secondary-label`}>
           {t("settings.assistant.emotionTagsHint")}
         </Text>
       </SectionCard>
       <SectionCard title={t("settings.appearance.tagFolders")}>
-        <Text class="text-xs text-muted-foreground">
+        <Text class={`${type.footnote} text-secondary-label`}>
           {t("settings.appearance.tagFoldersHint")}
         </Text>
         {(preferences().tag_folders ?? []).length === 0 ? (
-          <Text class="text-xs text-muted-foreground">{t("settings.appearance.tagFoldersEmpty")}</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>{t("settings.appearance.tagFoldersEmpty")}</Text>
         ) : null}
         {currentFolders().map((folder, index) => (
           <View
             testID={`tag-folder-row-${index}`}
-            class="gap-2 rounded-xl bg-foreground/5 p-2.5"
+            class="gap-2 rounded-control bg-fill-tertiary p-2.5"
           >
             <Field
               label={t("settings.appearance.tagFolderName")}
@@ -265,7 +267,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
             </View>
           </View>
         ))}
-        <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
+        <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
           <Field
             label={t("settings.appearance.tagFolderNewName")}
             testID="tag-folder-new-name"
@@ -331,7 +333,7 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
             </View>
           );
         })}
-        <Text class="text-xs text-muted-foreground">
+        <Text class={`${type.footnote} text-secondary-label`}>
           {t("settings.appearance.hotkeysHint")}
         </Text>
       </SectionCard>
@@ -662,40 +664,46 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
   return (
     <SettingsFrame embedded={props.embedded} route="extensions">
     <PageScaffold testID="extensions-panel" maxWidth={820}>
-      <View class="flex-row flex-wrap items-center justify-end gap-3">
-        <ActionButton
-          testID="extensions-import"
-          label={
-            importing() || extensionsBusy()
-              ? t("settings.extensions.importing")
-              : t("settings.extensions.import")
-          }
-          tone="primary"
-          size="md"
-          disabled={importing() || extensionsBusy()}
-          onPress={() => void importPackage()}
-        />
-      </View>
+      <SectionHeader
+        title={t("panel.tab.packages")}
+        subtitle={t("settings.extensions.title")}
+        action={
+          <ActionButton
+            testID="extensions-import"
+            label={
+              importing() || extensionsBusy()
+                ? t("settings.extensions.importing")
+                : t("settings.extensions.import")
+            }
+            icon="import"
+            tone="primary"
+            size="md"
+            disabled={importing() || extensionsBusy()}
+            onPress={() => void importPackage()}
+          />
+        }
+      />
 
       {extensionPackages().length === 0 ? (
         <View
           testID="extensions-empty"
-          class="items-center rounded-2xl bg-foreground/5 px-4 py-8"
+          class="items-center gap-2.5 rounded-card border border-separator bg-card px-4 py-10"
         >
-          <Text class="text-sm text-muted-foreground">
+          <IconTile icon="puzzle" tone="red" large />
+          <Text class={`${type.subhead} text-secondary-label`}>
             {extensionsLoading()
               ? t("settings.extensions.importing")
               : t("settings.extensions.empty")}
           </Text>
         </View>
       ) : (
-        <View>
+        <View class="overflow-hidden rounded-card border border-separator bg-card">
           <Each of={extensionPackages()} key={(pkg) => pkg.id}>
             {(pkg, index) => {
               const summary = () => packageSummary(pkg());
               return (
               <>
-              {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+              {index() > 0 ? <View class={surface.insetSeparator} /> : null}
               <ItemContextMenu
                 testID={`extension-context-menu-${pkg().id}`}
                 actions={[
@@ -721,26 +729,29 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
                 trigger={
               <View
                 testID={`extension-package-${pkg().id}`}
-                class="gap-2 px-4 py-3"
+                class="gap-2 px-4 py-3.5"
               >
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
-                  <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
+                  <View class="flex-1 flex-row items-start gap-3" style={{ minWidth: 180 }}>
+                    <IconTile icon="puzzle" tone={pkg().enabled ? "red" : "gray"} />
+                    <View class="flex-1 gap-0.5">
                     <View class="flex-row flex-wrap items-center gap-2">
-                      <Text class="text-sm font-semibold text-card-foreground">
+                      <Text class={`${type.headline} text-card-foreground`}>
                         {pkg().name}
                       </Text>
-                      <Text class="text-xs text-muted-foreground">
+                      <Text class={`${type.caption2} text-tertiary-label`}>
                         v{pkg().version}
                       </Text>
                     </View>
-                    <Text class="text-xs text-muted-foreground">
+                    <Text class={`${type.footnote} text-secondary-label`}>
                       {pkg().description || pkg().id}
                     </Text>
                     {summary() ? (
-                      <Text class="text-xs text-muted-foreground">
+                      <Text class={`${type.caption1} text-tertiary-label`}>
                         {summary()}
                       </Text>
                     ) : null}
+                    </View>
                   </View>
                   <View class="flex-row items-center gap-2">
                     <SwitchControl

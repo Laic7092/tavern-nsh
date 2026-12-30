@@ -66,10 +66,10 @@ export function ListDetailLayout<R>(props: {
   function frameList(mode: "compact" | "split" | "inline") {
     const listClass =
       mode === "compact"
-        ? "flex-1 flex-col bg-card"
+        ? "flex-1 flex-col bg-background"
         : mode === "split"
-          ? "flex-1 flex-col border-r border-border bg-card"
-          : "flex-col border-r border-border bg-card";
+          ? "flex-1 flex-col border-r border-separator bg-sidebar"
+          : "flex-col border-r border-separator bg-sidebar";
     return (
       <View
         class={listClass}

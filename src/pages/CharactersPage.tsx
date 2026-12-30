@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, List, signal, Text, View } from "nsh";
+import { Clipboard, computed, effect, List, signal, Text, token, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { Avatar, Button, Input, TextView } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
@@ -6,6 +6,7 @@ import { characters, charactersError, charactersPanelStack, config, characterDet
 import type { CharacterAsset, CharacterFields, CharacterItem, CharacterTokenStats, GroupInfo } from "../types";
 import { preferences } from "../preferences";
 import { CharacterAvatar } from "../components/CharacterAvatar";
+import { AppIcon } from "../icons";
 import { GroupEditor } from "./GroupEditor";
 import { speakerModeLabel } from "../groupPresentation";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
@@ -21,6 +22,7 @@ import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
 import { type HeaderAction } from "../headerActions";
 import { isBuiltinAssistantCharacter as isRoxyCharacter } from "../roxy";
+import { layout, surface, type } from "../styles";
 
 function parseTags(raw: string): string[] {
   return raw
@@ -59,14 +61,14 @@ type ListEntry = CharacterEntry | GroupEntry;
 
 function CharacterSection(props: { title: string; content: string }) {
   return (
-    <View class="gap-2 rounded-2xl bg-foreground/5 p-4">
-      <Text class="text-sm font-semibold text-card-foreground">
+    <View class="gap-2 rounded-card border border-separator bg-card p-4">
+      <Text class={`${type.caption1} font-semibold text-secondary-label`}>
         {props.title}
       </Text>
       {props.content.trim() ? (
-        <TextView class="text-sm" markdown={props.content.trim()} selectable />
+        <TextView class="text-subhead" markdown={props.content.trim()} selectable />
       ) : (
-        <Text class="text-sm text-muted-foreground">暂未填写</Text>
+        <Text class="text-subhead text-secondary-label">暂未填写</Text>
       )}
     </View>
   );
@@ -88,7 +90,7 @@ function Detail(props: {
 }) {
   return (
     <PageScaffold testID="character-detail" maxWidth={860}>
-        <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
+        <View class="gap-4 rounded-card border border-separator bg-card p-4">
           <View class="flex-row flex-wrap items-start justify-between gap-4">
             <View
               class="flex-1 flex-row items-center gap-4"
@@ -97,17 +99,17 @@ function Detail(props: {
               <CharacterAvatar
                 character={props.character}
                 size={80}
-                fallbackClass="bg-secondary text-secondary-foreground text-2xl font-semibold"
+                fallbackClass="bg-secondary text-secondary-foreground text-title1 font-semibold"
               />
               <View class="flex-1 gap-1">
                 <Text
                   testID="character-detail-name"
-                  class="text-2xl font-semibold text-foreground"
+                  class="text-title1 font-semibold text-foreground"
                 >
                   {props.character.fav ? "★ " : ""}
                   {props.character.name}
                 </Text>
-                <Text class="text-xs text-muted-foreground">
+                <Text class="text-footnote text-secondary-label">
                   {props.character.creator
                     ? `作者：${props.character.creator}`
                     : props.character.avatar}
@@ -118,7 +120,7 @@ function Detail(props: {
                 {props.character.nickname?.trim() ? (
                   <Text
                     testID="character-detail-nickname"
-                    class="text-xs text-muted-foreground"
+                    class="text-footnote text-secondary-label"
                   >
                     昵称：{props.character.nickname}
                     {props.character.spec_version
@@ -130,7 +132,7 @@ function Detail(props: {
             </View>
             <View class="flex-row flex-wrap items-center gap-2">
               {isRoxyCharacter(props.character) ? (
-                <Text class="rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
+                <Text class="rounded-full bg-primary-soft px-2 py-1 text-footnote font-medium text-primary">
                   内置助手 · 不可修改
                 </Text>
               ) : (
@@ -165,8 +167,8 @@ function Detail(props: {
             <View class="flex-row flex-wrap gap-1.5">
               <Each of={props.character.tags} key="index">
                 {(tag) => (
-                  <View class="rounded-full bg-foreground/5 px-2.5 py-1">
-                    <Text class="text-xs text-muted-foreground">{tag()}</Text>
+                  <View class="rounded-full bg-fill-tertiary px-2.5 py-1">
+                    <Text class="text-footnote text-secondary-label">{tag()}</Text>
                   </View>
                 )}
               </Each>
@@ -175,10 +177,10 @@ function Detail(props: {
 
           {props.character.source && props.character.source.length > 0 ? (
             <View testID="character-detail-source" class="gap-1">
-              <Text class="text-xs font-medium text-muted-foreground">来源</Text>
+              <Text class="text-footnote font-medium text-secondary-label">来源</Text>
               <Each of={props.character.source} key="index">
                 {(item) => (
-                  <Text class="text-xs text-muted-foreground">
+                  <Text class="text-footnote text-secondary-label">
                     {item()}
                   </Text>
                 )}
@@ -195,11 +197,11 @@ function Detail(props: {
               <View testID="character-multilingual-notes" class="gap-2">
                 {Object.entries(props.character.creator_notes_multilingual).map(
                   ([language, text]) => (
-                    <View class="gap-1 rounded-xl bg-foreground/5 p-3">
-                      <Text class="text-xs font-medium text-card-foreground">
+                    <View class="gap-1 rounded-control bg-fill-tertiary p-3">
+                      <Text class="text-footnote font-medium text-card-foreground">
                         {language}
                       </Text>
-                      <Text class="text-xs text-muted-foreground">
+                      <Text class="text-footnote text-secondary-label">
                         {text}
                       </Text>
                     </View>
@@ -212,9 +214,9 @@ function Detail(props: {
           {props.tokenStats ? (
             <View
               testID="character-token-stats"
-              class="gap-1 rounded-xl bg-foreground/5 p-3"
+              class="gap-1 rounded-control bg-fill-tertiary p-3"
             >
-              <Text class="text-xs font-medium text-card-foreground">
+              <Text class="text-footnote font-medium text-card-foreground">
                 角色 Token 估算：{props.tokenStats.total_tokens}
                 {config().context_window
                   ? ` / ${config().context_window}（${Math.round(
@@ -222,7 +224,7 @@ function Detail(props: {
                     )}%）`
                   : ""}
               </Text>
-              <Text class="text-xs text-muted-foreground">
+              <Text class="text-footnote text-secondary-label">
                 {props.tokenStats.fields
                   .filter((item) => item.tokens > 0)
                   .map((item) => `${item.field} ${item.tokens}`)
@@ -242,13 +244,13 @@ function Detail(props: {
                   key={(asset) => `${asset.type}-${asset.name}-${asset.uri}`}
                 >
                   {(asset, index) => (
-                    <View class="gap-1 rounded-xl bg-foreground/5 p-3">
-                      <Text class="text-xs font-medium text-card-foreground">
+                    <View class="gap-1 rounded-control bg-fill-tertiary p-3">
+                      <Text class="text-footnote font-medium text-card-foreground">
                         {asset().type} · {asset().name || `asset-${index() + 1}`} ·{" "}
                         {asset().ext || "bin"}
                       </Text>
                       <Text
-                        class="text-xs text-muted-foreground"
+                        class="text-footnote text-secondary-label"
                         style={{ numberOfLines: 2 }}
                       >
                         {asset().uri}
@@ -260,7 +262,7 @@ function Detail(props: {
             </CollapsibleCard>
           ) : null}
 
-          <View class="gap-3 border-t border-border pt-4">
+          <View class="gap-3 border-t border-separator pt-4">
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="open-character-book"
@@ -307,7 +309,7 @@ function Detail(props: {
         <CharacterSpritesCard character={props.character} />
 
         <View class="gap-3">
-          <Text class="text-sm font-semibold text-foreground">角色设定</Text>
+          <Text class={`${type.section} px-1`}>角色设定</Text>
           <CharacterSection
             title="简介"
             content={characterMacroText(props.character.description, props.character.name)}
@@ -327,7 +329,7 @@ function Detail(props: {
         </View>
 
         <View class="gap-3">
-          <Text class="text-sm font-semibold text-foreground">开场与示例</Text>
+          <Text class={`${type.section} px-1`}>开场与示例</Text>
           {hasText(props.character.first_mes) ? (
             <CharacterSection
               title="开场白"
@@ -335,13 +337,13 @@ function Detail(props: {
             />
           ) : null}
           {props.character.alternate_greetings.length > 0 ? (
-            <View class="gap-3 rounded-2xl bg-foreground/5 p-4">
+            <View class="gap-3 rounded-card border border-separator bg-card p-4">
               <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-sm font-semibold text-card-foreground">
+                <Text class="text-subhead font-semibold text-card-foreground">
                   备选开场白
                 </Text>
                 <Badge tone="muted">
-                  <Text class="text-xs">
+                  <Text class="text-footnote">
                     {props.character.alternate_greetings.length} 条
                   </Text>
                 </Badge>
@@ -350,13 +352,13 @@ function Detail(props: {
                 {(greeting, index) => (
                   <View
                     testID={`alternate-greeting-${index()}`}
-                    class="gap-3 rounded-xl bg-foreground/5 p-4"
+                    class="gap-3 rounded-control bg-fill-tertiary p-3.5"
                   >
-                    <Text class="text-xs font-medium text-muted-foreground">
+                    <Text class="text-footnote font-medium text-secondary-label">
                       开场白 {index() + 1}
                     </Text>
                     <TextView
-                      class="text-sm"
+                      class="text-subhead"
                       markdown={characterMacroText(greeting(), props.character.name)}
                       selectable
                     />
@@ -377,8 +379,8 @@ function Detail(props: {
           ) : null}
           {props.character.group_only_greetings &&
           props.character.group_only_greetings.length > 0 ? (
-            <View class="gap-3 rounded-2xl bg-foreground/5 p-4">
-              <Text class="text-sm font-semibold text-card-foreground">
+            <View class="gap-3 rounded-card border border-separator bg-card p-4">
+              <Text class="text-subhead font-semibold text-card-foreground">
                 群聊专用开场白
               </Text>
               <Each
@@ -388,13 +390,13 @@ function Detail(props: {
                 {(greeting, index) => (
                   <View
                     testID={`group-only-greeting-${index()}`}
-                    class="rounded-xl bg-foreground/5 p-3"
+                    class="rounded-control bg-fill-tertiary p-3"
                   >
-                    <Text class="text-xs font-medium text-muted-foreground">
+                    <Text class="text-footnote font-medium text-secondary-label">
                       群聊开场白 {index() + 1}
                     </Text>
                     <TextView
-                      class="text-sm"
+                      class="text-subhead"
                       markdown={characterMacroText(
                         greeting(),
                         props.character.nickname?.trim() || props.character.name,
@@ -928,7 +930,7 @@ export function CharactersPage() {
 
   const listView = (
     <>
-            <View class="gap-3 border-b border-border px-4 py-4">
+            <View class="gap-3 border-b border-separator bg-background px-4 py-3.5">
               {!isCompact() ? (
                 <View class="flex-row flex-wrap items-center justify-end gap-2">
                   <ActionButton
@@ -958,14 +960,17 @@ export function CharactersPage() {
                   />
                 </View>
               ) : null}
-              <Input
-                testID="characters-search"
-                accessibilityLabel="搜索角色"
-                value={query()}
-                placeholder="搜索名称、作者、标签…"
-                onChange={(event: { value: string }) => query.set(event.value)}
-                class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
-              />
+              <View class="h-10 flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3">
+                <AppIcon name="search" size={16} color={token("secondary-label")} />
+                <Input
+                  testID="characters-search"
+                  accessibilityLabel="搜索角色"
+                  value={query()}
+                  placeholder="搜索名称、作者、标签…"
+                  onChange={(event: { value: string }) => query.set(event.value)}
+                  class="flex-1 border-0 bg-transparent px-0 py-0 text-body text-foreground"
+                />
+              </View>
               <View class="flex-row flex-wrap items-center gap-2">
                 {(preferences().tag_folders ?? []).length > 0 ? (
                   <AppSelect
@@ -999,7 +1004,7 @@ export function CharactersPage() {
                   accessibilityLabel="按标签筛选"
                   placeholder="全部标签"
                   empty={
-                    <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
+                    <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
                       没有标签
                     </Text>
                   }
@@ -1026,7 +1031,7 @@ export function CharactersPage() {
               </View>
             </View>
 
-            <View class="flex-1">
+            <View class="flex-1 bg-background">
               <List
                 testID="characters-list"
                 each={filteredEntries()}
@@ -1034,10 +1039,10 @@ export function CharactersPage() {
                 estimatedItemSize={78}
                 class="flex-1"
                 contentClass="pb-4"
-                separator={<View class="h-px bg-border/60" />}
+                separator={<View class={surface.insetSeparator} />}
                 header={
                   !ready() ? (
-                    <Text class="px-2 py-4 text-xs text-muted-foreground">
+                    <Text class="px-2 py-4 text-footnote text-secondary-label">
                       正在读取角色列表…
                     </Text>
                   ) : characters().length === 0 && groups().length === 0 ? (
@@ -1126,31 +1131,31 @@ export function CharactersPage() {
                             showRoute({ kind: "detail" });
                             void showCharacterDetail(character()!);
                           }}
-                          class={`flex-row items-center gap-3 px-4 py-2.5 active:bg-muted/60 ${
+                          class={`min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
                             !isCompact() &&
                             !editing() &&
                             characterDetail()?.avatar === character()!.avatar
-                              ? "bg-muted"
+                              ? "bg-selection"
                               : ""
                           }`}
                         >
                           <CharacterAvatar character={character()!} size={40} />
                           <View class="flex-1 gap-0.5">
                             <Text
-                              class="text-sm font-medium text-card-foreground"
+                              class={`${type.subhead} font-semibold text-card-foreground`}
                               style={{ numberOfLines: 1 }}
                             >
                               {character()!.name}
                             </Text>
                             <Text
-                              class="text-xs text-muted-foreground"
+                              class="text-footnote text-secondary-label"
                               style={{ numberOfLines: 1 }}
                             >
                               {character()!.creator || character()!.avatar}
                             </Text>
                             {hasText(character()!.description) ? (
                               <Text
-                                class="text-xs text-muted-foreground"
+                                class="text-footnote text-secondary-label"
                                 style={{ numberOfLines: 1 }}
                               >
                                 {characterMacroText(
@@ -1168,17 +1173,15 @@ export function CharactersPage() {
                             onPress={() =>
                               void toggleCharacterFavorite(character()!)
                             }
-                            class="h-10 w-10 items-center justify-center rounded-xl active:opacity-70"
+                            class="h-10 w-10 items-center justify-center rounded-full active:opacity-70"
                           >
-                            <Text
-                              class={`text-lg ${
-                                character()!.fav
-                                  ? "text-primary"
-                                  : "text-muted-foreground"
-                              }`}
-                            >
-                              {character()!.fav ? "★" : "☆"}
-                            </Text>
+                            <AppIcon
+                              name="star"
+                              size={18}
+                              color={token(
+                                character()!.fav ? "primary" : "tertiary-label",
+                              )}
+                            />
                           </Button>
                         </View>
                           }
@@ -1208,7 +1211,7 @@ export function CharactersPage() {
                           trigger={
                           <View
                           testID={`group-row-${group()!.id}`}
-                          class="flex-row items-center gap-3 px-4 py-2.5"
+                          class="min-h-12 flex-row items-center gap-3 px-4 py-2.5"
                         >
                           <View
                             role="button"
@@ -1223,17 +1226,19 @@ export function CharactersPage() {
                             <View class="flex-1 gap-0.5">
                               <View class="flex-row items-center gap-2">
                                 <Text
-                                  class="text-sm font-medium text-card-foreground"
+                                  class="text-subhead font-medium text-card-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
                                   {group()!.name}
                                 </Text>
-                                <Text class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                  {speakerModeLabel(group()!.speaker_mode)}
-                                </Text>
+                                <Badge tone="muted">
+                                  <Text class="text-caption2">
+                                    {speakerModeLabel(group()!.speaker_mode)}
+                                  </Text>
+                                </Badge>
                               </View>
                               <Text
-                                class="text-xs text-muted-foreground"
+                                class="text-footnote text-secondary-label"
                                 style={{ numberOfLines: 1 }}
                               >
                                 成员：
@@ -1317,7 +1322,7 @@ export function CharactersPage() {
       <SectionCard title="基础资料">
                       <View
                         testID="character-avatar-editor"
-                        class="flex-row flex-wrap items-center gap-4 rounded-xl bg-foreground/5 p-3"
+                        class="flex-row flex-wrap items-center gap-4 rounded-control bg-fill-tertiary p-3"
                       >
                         {editingIsNew() ? (
                           <Avatar
@@ -1327,7 +1332,7 @@ export function CharactersPage() {
                             class={`shrink-0 overflow-hidden ${avatarShapeClass()}`}
                             style={{ width: 72, height: 72 }}
                             imageClass="h-full w-full"
-                            fallbackClass="bg-secondary text-secondary-foreground text-2xl font-semibold"
+                            fallbackClass="bg-secondary text-secondary-foreground text-title1 font-semibold"
                           />
                         ) : editingCharacter() ? (
                           <CharacterAvatar
@@ -1335,15 +1340,15 @@ export function CharactersPage() {
                             character={editingCharacter()!}
                             overrideSrc={avatarPreview() || null}
                             size={72}
-                            fallbackClass="bg-secondary text-secondary-foreground text-2xl font-semibold"
+                            fallbackClass="bg-secondary text-secondary-foreground text-title1 font-semibold"
                           />
                         ) : null}
                         <View class="flex-1 gap-1.5" style={{ minWidth: 180 }}>
-                          <Text class="text-xs font-medium text-muted-foreground">
+                          <Text class="text-footnote font-medium text-secondary-label">
                             角色头像
                           </Text>
                           {avatarFileName() ? (
-                            <Text class="text-xs text-muted-foreground">
+                            <Text class="text-footnote text-secondary-label">
                               已选择：{avatarFileName()}
                             </Text>
                           ) : null}
@@ -1445,7 +1450,7 @@ export function CharactersPage() {
                       />
                       <View testID="character-alt-greetings-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
-                          <Text class="text-xs font-medium text-muted-foreground">
+                          <Text class="text-footnote font-medium text-secondary-label">
                             备选开场白
                           </Text>
                           <ActionButton
@@ -1458,7 +1463,7 @@ export function CharactersPage() {
                           />
                         </View>
                         {alternateGreetings().length === 0 ? (
-                          <Text class="text-xs text-muted-foreground">
+                          <Text class="text-footnote text-secondary-label">
                             还没有备选开场白
                           </Text>
                         ) : null}
@@ -1466,7 +1471,7 @@ export function CharactersPage() {
                           {(greeting, index) => (
                             <View
                               testID={`character-alt-greeting-row-${index()}`}
-                              class="gap-2 rounded-xl bg-foreground/5 p-2.5"
+                              class="gap-2 rounded-control bg-fill-tertiary p-2.5"
                             >
                               <Field
                                 label={`备选开场白 ${index() + 1}`}
@@ -1501,7 +1506,7 @@ export function CharactersPage() {
                       </View>
                       <View testID="character-group-greetings-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
-                          <Text class="text-xs font-medium text-muted-foreground">
+                          <Text class="text-footnote font-medium text-secondary-label">
                             群聊专用开场白（V3）
                           </Text>
                           <ActionButton
@@ -1514,7 +1519,7 @@ export function CharactersPage() {
                           />
                         </View>
                         {groupOnlyGreetings().length === 0 ? (
-                          <Text class="text-xs text-muted-foreground">
+                          <Text class="text-footnote text-secondary-label">
                             还没有群聊专用开场白
                           </Text>
                         ) : null}
@@ -1522,7 +1527,7 @@ export function CharactersPage() {
                           {(greeting, index) => (
                             <View
                               testID={`character-group-greeting-row-${index()}`}
-                              class="gap-2 rounded-xl bg-foreground/5 p-2.5"
+                              class="gap-2 rounded-control bg-fill-tertiary p-2.5"
                             >
                               <Field
                                 label={`群聊开场白 ${index() + 1}`}
@@ -1589,7 +1594,7 @@ export function CharactersPage() {
                       />
                       <View testID="character-multilingual-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
-                          <Text class="text-xs font-medium text-muted-foreground">
+                          <Text class="text-footnote font-medium text-secondary-label">
                             多语言作者备注（V3）
                           </Text>
                           <ActionButton
@@ -1606,7 +1611,7 @@ export function CharactersPage() {
                         </View>
                         <Each of={multilingualNotes()} key="index">
                           {(item, index) => (
-                            <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
+                            <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
                               <Field
                                 label="语言代码"
                                 testID={`character-multilingual-language-${index()}`}
@@ -1655,7 +1660,7 @@ export function CharactersPage() {
                       </View>
                       <View testID="character-assets-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
-                          <Text class="text-xs font-medium text-muted-foreground">
+                          <Text class="text-footnote font-medium text-secondary-label">
                             角色卡资产 assets（V3）
                           </Text>
                           <ActionButton
@@ -1672,7 +1677,7 @@ export function CharactersPage() {
                         </View>
                         <Each of={assets()} key="index">
                           {(asset, index) => (
-                            <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
+                            <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
                               <Field
                                 label="类型 type"
                                 testID={`character-asset-type-${index()}`}

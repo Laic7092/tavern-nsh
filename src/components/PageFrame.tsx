@@ -4,6 +4,7 @@ import { NavPage } from "nsh/base";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
 import { usesNativeIOSHeader } from "../adaptation";
 import { ActionButton } from "./ui";
+import { surface, type } from "../styles";
 
 function DesktopNavHeader(props: {
   title: string;
@@ -17,19 +18,20 @@ function DesktopNavHeader(props: {
   return (
     <View
       testID={props.testID}
-      class="flex-row items-center gap-3 border-b border-border bg-card px-4 py-3"
+      class={`min-h-14 flex-row items-center gap-3 px-5 py-2.5 ${surface.chrome}`}
     >
       {props.onBack ? (
         <ActionButton
           testID={props.backTestID}
-          label={props.backLabel ?? "← 返回"}
+          label={props.backLabel ?? "返回"}
+          icon="chevronLeft"
           tone="ghost"
           onPress={props.onBack}
         />
       ) : null}
       {props.leading ?? null}
       <Text
-        class="flex-1 text-base font-semibold text-card-foreground"
+        class={`flex-1 ${type.title3} text-foreground`}
         style={{ numberOfLines: 1 }}
       >
         {props.title}
@@ -94,6 +96,7 @@ export function PageFrame(props: {
           <ActionButton
             testID={props.backTestID}
             label="返回"
+            icon="chevronLeft"
             accessibilityLabel="返回"
             tone="ghost"
             onPress={props.onBack}

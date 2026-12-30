@@ -31,6 +31,7 @@ import { AppIcon } from "../icons";
 import { token } from "nsh";
 import { isCompact, usesNativeSheet, usesPageSafeArea } from "../adaptation";
 import { fileMatchesExtensions } from "../fileFormats";
+import { control, surface, type } from "../styles";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -82,10 +83,10 @@ export function FilePickerPage() {
     >
       <View class="flex-row items-center justify-between gap-2">
         <View class="flex-1 gap-1">
-          <Text class="text-base font-semibold text-card-foreground">
+          <Text class={type.title2}>
             {prompt()!.title}
           </Text>
-          <Text class="text-xs text-muted-foreground">{extensionHint()}</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>{extensionHint()}</Text>
         </View>
         <ActionButton
           testID="file-picker-cancel"
@@ -96,7 +97,7 @@ export function FilePickerPage() {
         />
       </View>
           {prompt()!.sources.length > 1 ? (
-            <View class="flex-row items-center gap-1.5 rounded-xl bg-muted p-1">
+            <View class="flex-row items-center gap-1 rounded-control bg-fill-tertiary p-1">
               {prompt()!.sources.map((source) => (
                 <ActionButton
                   testID={`file-picker-source-${source}`}
@@ -112,15 +113,15 @@ export function FilePickerPage() {
           ) : null}
 
           {importSource() === "device" ? (
-            <View class="items-center gap-3 rounded-xl bg-foreground/5 px-4 py-6">
-              <View class="h-12 w-12 items-center justify-center rounded-2xl bg-muted">
-                <AppIcon name="file" size={24} color={token("foreground")} />
+            <View class="items-center gap-3.5 rounded-card border border-separator bg-card px-4 py-8">
+              <View class="h-14 w-14 items-center justify-center rounded-card bg-primary-soft">
+                <AppIcon name="file" size={24} color={token("primary")} />
               </View>
               <View class="items-center gap-1">
-                <Text class="text-sm font-medium text-card-foreground">
+                <Text class={`${type.headline} text-card-foreground`}>
                   从系统文件选择器选择
                 </Text>
-                <Text class="text-xs text-muted-foreground">
+                <Text class="text-footnote text-secondary-label">
                   支持 {prompt()!.extensions.length > 0
                     ? prompt()!.extensions.map((extension) => `.${extension}`).join(" / ")
                     : "常见文本与图片文件"}
@@ -137,7 +138,7 @@ export function FilePickerPage() {
               {importDeviceError() ? (
                 <Text
                   testID="file-picker-device-error"
-                  class="text-xs text-destructive"
+                  class="text-footnote text-destructive"
                 >
                   {importDeviceError()}
                 </Text>
@@ -148,7 +149,7 @@ export function FilePickerPage() {
           {importSource() === "path" ? (
             <>
               <View class="gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">
+                <Text class="text-footnote font-medium text-secondary-label">
                   文件路径（支持 ~/ 开头的路径）
                 </Text>
                 <View class="flex-row items-center gap-2">
@@ -167,7 +168,7 @@ export function FilePickerPage() {
                         filePathValue.set(event.value)
                       }
                       onSubmit={() => void confirmFilePathPrompt()}
-                      class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
+                      class={control.field}
                     />
                   </View>
                   <ActionButton
@@ -182,18 +183,18 @@ export function FilePickerPage() {
                 {filePathError() ? (
                   <Text
                     testID="file-picker-error"
-                    class="text-xs text-destructive"
+                    class="text-footnote text-destructive"
                   >
                     {filePathError()}
                   </Text>
                 ) : null}
               </View>
 
-              <View class="gap-2 rounded-xl bg-foreground/5 p-2.5">
-                <View class="flex-row flex-wrap items-center justify-between gap-2">
+              <View class="gap-2.5 rounded-card border border-separator bg-card p-3">
+                <View class="flex-row flex-wrap items-center gap-2">
                   <Text
                     testID="file-picker-dir"
-                    class="flex-1 text-xs text-muted-foreground"
+                    class={`flex-1 ${type.footnote} text-secondary-label`}
                     style={{ numberOfLines: 1 }}
                   >
                     {fileBrowserPath() ||
@@ -221,24 +222,24 @@ export function FilePickerPage() {
                   testID="file-picker-list"
                   each={visibleEntries()}
                   keyExtractor={(entry) => entry.path}
-                  estimatedItemSize={36}
+                  estimatedItemSize={44}
                   style={{ height: 220 }}
                   contentClass="pb-2"
-                  separator={<View class="h-px bg-border/60" />}
+                  separator={<View class={surface.separator} />}
                   empty={
                     !fileBrowserLoading() ? (
-                      <Text class="px-2 py-3 text-xs text-muted-foreground">
+                      <Text class="px-2 py-3 text-footnote text-secondary-label">
                         这里没有可选的文件
                       </Text>
                     ) : (
-                      <Text class="px-2 py-3 text-xs text-muted-foreground">
+                      <Text class="px-2 py-3 text-footnote text-secondary-label">
                         正在读取目录…
                       </Text>
                     )
                   }
                   footer={
                     fileBrowserTruncated() ? (
-                      <Text class="px-2 py-2 text-xs text-muted-foreground">
+                      <Text class="px-2 py-2 text-footnote text-secondary-label">
                         目录条目过多，只显示前 2000 项，请直接输入路径缩小范围。
                       </Text>
                     ) : undefined
@@ -258,19 +259,19 @@ export function FilePickerPage() {
                           chooseLocalFile(entry().path);
                         }
                       }}
-                      class="flex-row items-center gap-2 px-3 py-2.5 active:bg-muted/60"
+                      class="min-h-11 flex-row items-center gap-2.5 px-3 py-2.5 active:bg-fill-tertiary"
                     >
-                      <AppIcon name={entry().is_dir ? "folder" : "file"} size={16} color={token("foreground")} />
+                      <AppIcon name={entry().is_dir ? "folder" : "file"} size={17} color={token(entry().is_dir ? "primary" : "secondary-label")} />
                       <Text
-                        class="flex-1 text-sm text-card-foreground"
+                        class="flex-1 text-subhead text-card-foreground"
                         style={{ numberOfLines: 1 }}
                       >
                         {entry().name}
                       </Text>
                       {entry().is_dir ? (
-                        <Text class="text-xs text-muted-foreground">›</Text>
+                        <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
                       ) : (
-                        <Text class="text-xs text-muted-foreground">
+                        <Text class="text-footnote text-secondary-label">
                           {formatSize(entry().size)}
                         </Text>
                       )}
@@ -282,12 +283,12 @@ export function FilePickerPage() {
           ) : null}
 
           {importSource() === "url" ? (
-            <View class="gap-3 rounded-xl bg-foreground/5 p-3">
+            <View class="gap-3 rounded-card border border-separator bg-card p-3.5">
               <View class="gap-1">
-                <Text class="text-sm font-medium text-card-foreground">
+                <Text class={`${type.headline} text-card-foreground`}>
                   文件链接
                 </Text>
-                <Text class="text-xs text-muted-foreground">
+                <Text class="text-footnote text-secondary-label">
                   支持 http/https，自动识别文件格式，单个文件最大 64 MiB。
                 </Text>
               </View>
@@ -306,7 +307,7 @@ export function FilePickerPage() {
                       remoteUrlValue.set(event.value)
                     }
                     onSubmit={() => void confirmRemoteUrl()}
-                    class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
+                    class={control.field}
                   />
                 </View>
                 <ActionButton
@@ -321,7 +322,7 @@ export function FilePickerPage() {
               {remoteUrlError() ? (
                 <Text
                   testID="file-picker-url-error"
-                  class="text-xs text-destructive"
+                  class="text-footnote text-destructive"
                 >
                   {remoteUrlError()}
                 </Text>
@@ -344,7 +345,7 @@ export function FilePickerPage() {
         accessibilityLabel={prompt()!.title}
         class="bg-background"
         style={{ width: "100%", flex: 1 }}
-        backdropClass="bg-black/30"
+        backdropClass="bg-scrim"
         closeOnSwipe={!busy()}
         onCancel={() => {
           if (!busy()) cancelImportPrompt();
@@ -376,7 +377,7 @@ export function FilePickerPage() {
       }}
     >
       <View
-        class="bg-black/25"
+        class="bg-scrim"
         style={{
           position: "absolute",
           left: 0,
@@ -390,7 +391,7 @@ export function FilePickerPage() {
       />
       <View
         testID="file-picker-panel"
-        class="flex-col overflow-hidden rounded-2xl bg-background shadow-xl"
+        class="flex-col overflow-hidden rounded-sheet border border-separator bg-background shadow-sheet"
         style={{ width: 560, maxWidth: "100%", maxHeight: "86%" }}
       >
         <Scroll

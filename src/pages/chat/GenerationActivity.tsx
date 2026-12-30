@@ -34,14 +34,14 @@ export function GenerationActivity(props: {
         <View class="flex-row items-center gap-2">
           <Text
             testID={props.statusTestID ?? "generation-status"}
-            class="text-xs font-medium text-muted-foreground"
+            class="text-footnote font-medium text-secondary-label"
           >
             {statusText()}
           </Text>
           {sending() || elapsed() > 0 ? (
             <Text
               testID="generation-elapsed"
-              class="text-xs text-muted-foreground"
+              class="text-caption1 text-tertiary-label"
             >
               {elapsed()}s
             </Text>

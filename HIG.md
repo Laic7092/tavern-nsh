@@ -1,0 +1,221 @@
+# HIG 设计规范（Apple Human Interface Guidelines 落地）
+
+本文件是 Tavern NSH 界面样式与 Tailwind 用法的唯一约定。所有页面、组件、浮层都从 `theme.json` 的语义 token 和 `src/styles.ts` 的 class recipe 取值，不在业务代码里写死颜色、圆角、字号或阴影。
+
+核对来源（Apple 官方文档 Markdown 版，2026 重读）：`https://developer.apple.com/design/human-interface-guidelines.md` 及其 Foundations / Patterns / Components 子页。
+
+## 0. 与官方 HIG 的核对结果
+
+已逐项核对，以下为上一版 `HIG.md` 中需要修正或补充的内容：
+
+| 项 | 上一版 | 官方当前规范 |
+|---|---|---|
+| 设计原则 | 7 条（Purpose…Delight） | 8 条，新增 **Responsibility**（透明说明用途与数据、保护用户信息安全） |
+| systemBlue | `#007AFF` / `#0A84FF` | `#0088FF` / `#0091FF` |
+| systemRed | `#FF3B30` / `#FF453A` | `#FF383C` / `#FF4245` |
+| systemOrange | `#FF9500` / `#FF9F0A` | `#FF8D28` / `#FF9230` |
+| systemGreen | `#34C759` / `#30D158` | `#34C759` / `#30D158`（一致） |
+| systemPurple | `#AF52DE` / `#BF5AF2` | `#CB30E0` / `#DB34F2` |
+| systemPink | — | `#FF2D55` / `#FF375F` |
+| 字号 | 正确 | iOS Large 字号/行高核对无误；macOS 使用 13pt 正文、26pt Large Title 尺度 |
+| Liquid Glass | 仅提及真机可用 | 只用于控件/导航浮层（toolbar、tab bar、sidebar），**不得用于内容层**；内容层用 standard materials；clear 变体只用于媒体/视觉丰富背景之上 |
+| 颜色可访问性 | 只提 light/dark | 还需考虑 Increase Contrast 变体；不能只靠颜色表达状态 |
+| 按钮/浮层 | — | 按钮命中区域 ≥ 44×44pt；sheet 的 Done 必须搭配 Cancel 或 Back；图标按钮必须有无障碍标签与按压态 |
+
+## 1. 核心原则（来自 HIG Design principles）
+
+1. **Purpose**：每个界面回答“它为谁解决什么问题”，聚焦最重要的功能。
+2. **Agency**：不挡路、可自由探索、可撤销/恢复（删除确认、可返回、可关闭）。
+3. **Responsibility**：明确说明应用用途与数据范围；只采集功能必需数据；本地持久化数据与备份要可控。
+4. **Familiarity**：使用用户熟悉的系统概念与一致的控件行为，提供清晰反馈。
+5. **Flexibility**：适配不同输入方式（触控/键盘/指针）、尺寸类与外观；无障碍优先。
+6. **Simplicity**：只保留必要内容，文字简洁，层级清晰。
+7. **Craft**：视觉、动效、音效、文案质量一致且持续打磨。
+8. **Delight**：有情绪与识别度，但不以装饰干扰任务。
+
+落地规则：
+- **层级先于装饰**：用字号、字重、间距、分隔线、背景层级区分主次；一屏只留一个主焦点。
+- **内容与控件分层**：内容层用纯色/标准材质卡片；导航 chrome 与浮层才用玻璃/阴影。
+- **语义色**：只按角色用色，不写调色板色（`bg-zinc-100`）或 hex/rgba。
+- **深浅色成对**：每个颜色 token 同时提供 light / dark，业务代码不用 `dark:`。
+- **可适应性**：按尺寸类布局；紧凑端命中共 ≥ 44×44；桌面更紧凑；支持 Dynamic Type/大字号换行。
+- **克制的动效与阴影**：内容卡片无阴影；只有浮层/弹层/拖动条使用 elevation；按压有明确反馈。
+
+## 2. 平台要点
+
+| 维度 | iOS | iPadOS | macOS |
+|---|---|---|---|
+| 默认正文 | 17pt，最小 11pt | 17pt，最小 11pt | 13pt，最小 10pt |
+| 触控/点击目标 | ≥ 44×44pt | ≥ 44×44pt | 指针目标约 24–32pt 高，行高 28–36pt；触屏 Mac 用更大目标但保持密度 |
+| 导航 | 栈式 push/pop、侧滑返回、系统 header | 大屏优先侧栏 + 分栏（Split view），少用全屏模态 | 侧栏/工具栏/菜单栏，窗口可缩放/全屏，键盘快捷键 |
+| 层级 | 减少同时可见控件，次要操作可发现 | 侧栏最多两级；利用横向空间，避免模态遮住内容 | 侧栏最多两级；大屏展开内容而非弹窗 |
+| 浮层 | sheet / full page | popover / sheet | popover / 居中 dialog / 菜单锚定 |
+| 边距 | 16pt 标准边距；分组列表 inset | 与 iOS 同，宽窗口可加宽 | 20pt 标准内边距，更高信息密度 |
+| 材质 | 导航/工具栏/侧栏可用 Liquid Glass（真机） | 同 iOS，侧栏浮于内容之上 | 窗口/工具栏材质；列表用实心分组更清晰 |
+
+本项目映射：
+- `src/adaptation.ts`：紧凑断点 `760` → `regular:`；宽侧栏断点 `1040` → `wide:`。
+- `isCompact()` / `isIOS` / `usesLiquidGlass()` / `usesSplitView()` 是适配唯一入口，Tailwind 断点只做样式兜底。
+- 桌面端（非 compact）使用分栏：侧栏 240–420px，详情区自适应；浏览器/无原生 split view 宿主使用 inline 两栏。
+- 紧凑端使用单栈 push/pop；桌面 pane 内容最大宽度 880–960px 居中。
+
+## 3. Token 体系（`theme.json` → `nsh.json` `"theme"`）
+
+`nsh.json` 通过 `"theme": "./theme.json"` 引用；`nsh check` 生成 `.nsh/types/nsh/tokens.d.ts`。Tailwind 语义类：`bg-background`、`text-secondary-label`、`bg-selection`、`rounded-card`、`text-body` 等。
+
+### 颜色 token（Light / Dark）
+
+| Token | Light | Dark | 用途（HIG） |
+|---|---|---|---|
+| `background` | `#F2F2F7` | `#000000` | 页面/分组列表底层（systemGroupedBackground） |
+| `foreground` | `#000000` | `#FFFFFF` | 主文本（label） |
+| `card` | `#FFFFFF` | `#1C1C1E` | inset 分组卡片（secondarySystemGroupedBackground） |
+| `card-foreground` | `#000000` | `#FFFFFF` | 卡片内主文本 |
+| `popover` | `#FFFFFF` | `#2C2C2E` | 菜单/弹层 |
+| `popover-foreground` | `#000000` | `#FFFFFF` | 弹层文本 |
+| `muted` | `#E5E5EA` | `#2C2C2E` | 次级填充/未选中控件（systemGray5/4） |
+| `muted-foreground` | `#3C3C4399` | `#EBEBF599` | 次级文本（secondaryLabel，60%） |
+| `secondary-label` | `#3C3C4399` | `#EBEBF599` | 文本二级（60%） |
+| `tertiary-label` | `#3C3C434D` | `#EBEBF54D` | 文本三级（30%） |
+| `quaternary-label` | `#3C3C432E` | `#EBEBF52E` | 占位/四级（18%） |
+| `placeholder` | `#3C3C434D` | `#EBEBF54D` | 输入占位符 |
+| `primary` | `#0088FF` | `#0091FF` | 主操作/选中（systemBlue 2026） |
+| `primary-foreground` | `#FFFFFF` | `#FFFFFF` | 主操作文字 |
+| `secondary` | `#E5E5EA` | `#2C2C2E` | 次级按钮/填充 |
+| `secondary-foreground` | `#000000` | `#FFFFFF` | 次级按钮文字 |
+| `accent` | `#E5E5EA` | `#3A3A3C` | 选中/悬停轻填充 |
+| `accent-foreground` | `#000000` | `#FFFFFF` | 选中文字 |
+| `destructive` | `#FF383C` | `#FF4245` | 危险操作/错误（systemRed 2026） |
+| `destructive-foreground` | `#FFFFFF` | `#FFFFFF` | 危险按钮文字 |
+| `success` | `#34C759` | `#30D158` | 成功/可用状态 |
+| `warning` | `#FF8D28` | `#FF9230` | 警告（systemOrange 2026） |
+| `info` | `#0088FF` | `#0091FF` | 信息状态 |
+| `border` / `separator` | `#3C3C434A` | `#545458A6` | 发丝分隔线 |
+| `opaque-separator` | `#C6C6C8` | `#38383A` | 遮挡内容的实心分隔线 |
+| `input` | `#3C3C434A` | `#545458A6` | 输入框边框 |
+| `ring` | `#0088FF` | `#0091FF` | 焦点环 |
+| `fill` / `fill-secondary` / `fill-tertiary` | `#78788033` / `#78788029` / `#7676801F` | `#7878805C` / `#78788052` / `#7676803D` | 控件填充（systemFill） |
+| `selection` | `#0088FF1F` | `#0091FF33` | 选中行底色（10% / 20% 蓝） |
+| `primary-soft` / `destructive-soft` / `success-soft` / `warning-soft` | 对应语义色 12% 透明 | 对应 dark 语义色 20% 透明 | 状态徽标/提示底色（新增 token） |
+| `scrim` | `#00000059` | `#00000080` | 模态遮罩（新增 token，替代 `bg-black/25`） |
+| `bar-background` / `bar-border` | `#F9F9F9F0` / border | `#1C1C1EF0` / border | 导航栏/工具栏 fallback |
+| `glass-background` / `glass-border` | `#FFFFFFB8` / `#FFFFFF66` | `#1C1C1EC7` / `#FFFFFF1F` | 浮层/输入条玻璃 fallback（新增 token） |
+| `sidebar` / `sidebar-*` | 与背景/卡片体系一致 | 同 | 桌面/iPad 侧栏 |
+| `chart-1..5` | `#0088FF` / `#34C759` / `#FF8D28` / `#CB30E0` / `#FF383C` | `#0091FF` / `#30D158` / `#FF9230` / `#DB34F2` / `#FF4245` | 图表/功能图标色 |
+
+> 主题强调色由 `preferences.ts` 的 `applyAccentTheme` 在 `theme.json` 基础上合并，只覆盖 `primary` / `primary-foreground` / `ring` / `sidebar-primary` / `sidebar-primary-foreground` / `sidebar-ring`。
+>
+> 说明：NSH `theme` 仅支持 light/dark。Increase Contrast 目前通过保证文本/分隔线对比（label 60%/30% 三级 + 高对比主色）逼近；系统级 Increase Contrast 变体待框架支持后补充。
+
+### 圆角、发丝线、触控尺寸
+
+| Token | 值 | Tailwind 类 | 用途 |
+|---|---|---|---|
+| `radius-control` | 12px | `rounded-control` | 按钮、输入框、分段控件、小卡片 |
+| `radius-card` | 16px | `rounded-card` | 分组卡片、列表容器、画廊卡 |
+| `radius-sheet` | 20px | `rounded-sheet` | sheet / 对话框 / 大浮层 |
+| `radius` | 16px | `rounded-(--radius)` | 通用表面默认 |
+| `hairline` | 0.5px | `h-(--hairline)` | 发丝分隔线 |
+| `touch-target` | 44px | `min-h-11 min-w-11` | 触控最小目标 |
+
+`nsh.json` `tailwind.radius`：`rounded-control`、`rounded-card`、`rounded-sheet`、`rounded-pill`；`shadow`：`shadow-card`、`shadow-overlay`、`shadow-sheet`、`shadow-composer`；`breakpoints`：`regular:`（≥760）、`wide:`（≥1040）。
+
+## 4. 字体层级（HIG Typography，Large 默认）
+
+| HIG 样式 | 字号/行高 | Tailwind 类 | 典型用途 |
+|---|---|---|---|
+| Large Title | 34 / 41 | `text-large-title font-bold` | 首页/大标题（桌面可降低至 Title1） |
+| Title 1 | 28 / 34 | `text-title1 font-bold` | 页面主标题 |
+| Title 2 | 22 / 28 | `text-title2 font-bold` | 分区大标题 |
+| Title 3 | 20 / 25 | `text-title3 font-semibold` | 子分区/卡片标题 |
+| Headline | 17 / 22 | `text-headline font-semibold` | 行主标题/主按钮 |
+| Body | 17 / 22 | `text-body` | 正文/输入/列表主文本 |
+| Callout | 16 / 21 | `text-callout` | 强调正文/次级按钮 |
+| Subhead | 15 / 20 | `text-subhead` | 列表次级信息 |
+| Footnote | 13 / 18 | `text-footnote` | 辅助说明/时间戳 |
+| Caption 1 | 12 / 16 | `text-caption1` | 标签/元信息 |
+| Caption 2 | 11 / 13 | `text-caption2` | 极小元信息（谨慎） |
+| Display（本项目扩展） | 40 / 46 | `text-display` | 桌面/首页展示标题 |
+| Title 4（本项目扩展） | 18 / 23 | `text-title4` | 卡片/设置分组标题 |
+
+- 全局使用系统字体（`font-sans`），不引入第三方字体；避免 Light/Thin；CJK 不加宽字距、不全大写。
+- 不用固定高度夹住文字；用 `min-h-11`/`min-h-field` 等内容驱动高度，允许大字号换行/堆叠。
+- 桌面端（macOS）正文采用 13–15px 尺度；紧凑端采用 iOS 17pt 正文体系；页面标题使用 `text-title1` / `text-title2`；不再散落 `text-xs`、`text-[13px]`、`text-2xl`。
+- 大标题与分组列表组合：页面顶部 `surface.pageHeader`（Title1/大标题 + 副标题 + 操作），分组之间用 `surface.sectionHeader`（Footnote 大写或加粗次级色）。
+
+## 5. 统一 class recipes（`src/styles.ts`）
+
+页面只组合 recipe，不拼颜色/圆角/字号：
+
+```ts
+import { type, surface, control, chrome, layout, chat, responsive } from "../styles";
+```
+
+| Recipe | 内容 | 对应 HIG |
+|---|---|---|
+| `layout.page` | `flex-1 flex-col bg-background` | 页面底层 |
+| `layout.canvas` | `gap-4 px-4 py-4`（桌面 `regular:gap-5 regular:px-8 regular:py-5`） | 自适应边距 |
+| `layout.pageHeader` | 标题区 flex 容器 | 大标题 + 操作 |
+| `layout.group` | `gap-2` | 分组间距 |
+| `surface.page` | `flex-1 flex-col bg-background` | 分组列表底层 |
+| `surface.card` | `rounded-card bg-card` | inset grouped 卡片（无阴影） |
+| `surface.cardPadded` | `rounded-card bg-card p-4` | 带内边距卡片 |
+| `surface.cardOutlined` | `rounded-card border border-border bg-card` | 需要边界时 |
+| `surface.inset` | `rounded-control bg-fill-tertiary p-3` | 嵌套信息块/内嵌卡 |
+| `surface.sectionHeader` | `px-4 pt-4 pb-1.5 text-footnote font-semibold text-secondary-label` | 分组标题 |
+| `surface.row` | `min-h-11 flex-row items-center gap-3 px-4` | 44pt 列表行 |
+| `surface.rowCompact` | `min-h-10 flex-row items-center gap-2.5 px-3` | 桌面/紧凑列表行 |
+| `surface.separator` | `h-px bg-separator` | 发丝线 |
+| `surface.chrome` | `bg-background/95 border-b border-separator` | 导航/工具栏（无原生玻璃时的 fallback） |
+| `control.touchTarget` | `min-h-11 min-w-11` | 触控最小尺寸 |
+| `control.field` | `w-full rounded-control bg-fill-tertiary px-3 py-2.5 text-body text-foreground` | 输入框 |
+| `control.pressable` | `active:opacity-60` | 按压反馈 |
+| `control.selection` | `bg-selection` | 选中底色 |
+| `control.chip` | `rounded-full px-3 py-1 text-footnote` | 标签/筛选 chip |
+| `control.iconTile` | `h-8 w-8 items-center justify-center rounded-control` | 设置项图标瓦片 |
+| `chrome.bar` | `bg-bar-background border-b border-border` | 导航/工具栏 |
+| `chrome.toolbarButton` | `h-9 w-9 items-center justify-center rounded-full active:opacity-60` | 圆形工具栏图标按钮 |
+| `chat.bubbleUser` / `chat.bubbleAssistant` | 用户主色气泡 / 助手卡片气泡 | 消息气泡 |
+| `chat.composer` | 浮动输入条容器 recipe | Liquid Glass fallback |
+| `responsive.compactOnly` / `regularOnly` / `wideOnly` | `regular:hidden` / `hidden regular:flex` / `hidden wide:flex` | 尺寸类切换 |
+
+## 6. 组件约定与视觉新规范
+
+### 视觉方向
+- **整体气质**：iOS 26 / HIG 2026 — 干净的分组列表、通透的导航 chrome、克制的语义色、清晰的排版层级。
+- **层级结构**：`background`（分组底）→ `card`（白色/深灰卡片）→ `card` 内用 `fill-tertiary`/`separator` 区分嵌套内容；卡片圆角 16，控件圆角 12。
+- **颜色预算**：每屏主色只给主操作与当前选中；功能图标使用 5 个系统色（`chart-1..5`）或 `primary-soft` 底 + `primary` 图标；状态使用 `success/warning/destructive` 及对应 `*-soft` 底色。
+- **工具栏/头部**：桌面头部使用 `surface.chrome`（背景 95% + 细分隔线）；紧凑端沿用系统 header。标题使用 Title 样式，附一行 Footnote 副标题。
+- **侧栏**：桌面侧栏 `bg-sidebar` + 右侧 `border-separator`；选中项 `bg-selection` + `primary` 图标/文字 + 左侧指示条可选；分组标题用 Footnote 次级色，最多两级。
+- **卡片**：`SectionCard` / `CollapsibleCard` 使用 `rounded-card bg-card`，标题 Headline；可折叠头部点击区域 ≥44；内容间距 12–16；不在内容卡片加阴影、玻璃。
+- **分组设置列表**：设置项采用「图标瓦片 + 标题/副标题 + 右侧值/开关/箭头」的 iOS Settings 行；分组标题独立，分组之间 20–28px；整组卡片圆角 16，行间发丝线内缩对齐文字而非整行。
+- **按钮**：唯一主操作 `primary`；次级 `secondary`/`muted`；轻量/工具栏 `ghost`；危险 `destructive`；尺寸最小命中 44×44（紧凑端用 `hitSlop` 或 `min-h-11` 视觉不膨胀也可）；图标按钮必须有 `accessibilityLabel`，禁止字符箭头当图标（统一 `AppIcon`）。
+- **输入框**：`fill-tertiary` 底、`rounded-control`、无重边框；聚焦态由 `ring` 表示；多行输入内容驱动高度。
+- **列表**：紧凑端行高 ≥44；主文本 Body/Subhead，副文本 Footnote；右侧 accessory 用 `secondary-label`/`tertiary-label`；当前项 `bg-selection` 并保留文字/图标状态。
+- **选择器/菜单**：统一 `AppSelect` / `PickerSheet` / `MoreMenu` / `ItemContextMenu`；移动端用原生 Menu/Sheet；桌面 fallback 使用 `bg-popover`、`rounded-card`、`shadow-overlay`。
+- **浮层**：桌面 overlay 用 `rounded-sheet bg-background shadow-sheet` + `bg-scrim` 遮罩；header 使用 `surface.chrome`；sheet 保持 Cancel/Close + 主操作成对。
+- **聊天气泡**：用户消息右对齐、`primary` 底 `primary-foreground` 字、圆角 20（尾角 6）；助手消息左对齐、`card` 底 `card-foreground` 字、带发丝边框/轻填充，不用阴影；元信息 Footnote 次级色；操作条弱化（ghost 小按钮）。
+- **输入条**：底部悬浮玻璃条（真机玻璃 / fallback `glass-background` + blur + `shadow-overlay`），圆角 24，左右 12–16 内边距，输入框无边框，发送/停止为圆形主色/危险按钮。
+- **空状态**：图标瓦片 `fill-tertiary` + Title3 标题 + Footnote 说明 + 可选主按钮；垂直居中留白充足。
+
+### 组件归属
+- 通用组件放在 `src/components/ui.tsx` 与 `src/components/`，暴露 `variant`/`size`/状态，不把颜色/圆角作为页面参数传入。
+- 页面只负责布局（flex/grid、间距、宽高、滚动）与内容，视觉交给 recipe 与 ui 组件。
+
+## 7. 改进流程
+
+1. 新界面先找 `theme.json` 语义 token 与 `src/styles.ts` recipe；缺角色先加 token（light+dark），不就地写值。
+2. 新组件放进 `src/components/ui.tsx` 或 `src/components/`，复用好现有变体。
+3. 页面只负责布局与内容。
+4. 变更后跑 `nsh check`（验证 token 与 Tailwind 类名）与 `nsh test`。
+
+## 8. 反模式清单
+
+- ❌ `bg-zinc-100`、`text-[#333]`、`rgba(...)`、`bg-black/25` 出现在页面或组件里。
+- ❌ 每个控件各自发明圆角/阴影/字号；散落 `text-xs`/`text-sm`/`text-2xl` 替代 HIG 字号。
+- ❌ 内容卡片加阴影、通屏玻璃、多层嵌套卡片。
+- ❌ 用颜色单独表达状态，或无 `accessibilityLabel` 的图标按钮。
+- ❌ 把 `text-sm` 等固定高度用于大字号容器导致裁切。
+- ❌ 用 `dark:` 手动切颜色（应使用 token 双外观值）。
+- ❌ 在紧凑端使用小于 44pt 的触控目标（视觉可小，hit target 必须够）。
+- ❌ 用 `▾ › … ⋯` 等字符当图标、用 `‹ ›` 字符当轮播按钮（改用 `AppIcon`）。

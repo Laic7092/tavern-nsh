@@ -32,6 +32,7 @@ import {
 } from "../store";
 import type { PromptPreviewDetail } from "../types";
 import { ActionButton, AppSelect, Field, confirmDelete } from "../components/ui";
+import { layout, surface, type } from "../styles";
 import { toastSignal } from "../toast";
 import { speakerModeLabel } from "../groupPresentation";
 import { isBuiltinAssistantCharacter } from "../roxy";
@@ -180,49 +181,53 @@ export function ConversationContext(props: {
       testID="context-panel"
       class={
         props.compactMode
-          ? "flex-1 bg-card"
-          : "flex-col border-l border-border bg-card"
+          ? "flex-1 bg-background"
+          : "flex-col border-l border-separator bg-sidebar"
       }
-      style={props.compactMode ? undefined : { width: 320 }}
+      style={props.compactMode ? undefined : { width: 344 }}
     >
       {props.compactMode ? null : (
-        <View class="flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <View class={`min-h-14 flex-row items-center justify-between gap-2 px-4 py-3 ${surface.chrome}`}>
           <View class="flex-1 gap-0.5">
-            <Text class="text-sm font-semibold text-card-foreground">
+            <Text class={`${type.title3} text-foreground`}>
               本次对话
             </Text>
             <Text
-              class="text-xs text-muted-foreground"
+              class={`${type.footnote} text-secondary-label`}
               style={{ numberOfLines: 1 }}
             >
               {selected()?.name ?? "未选择角色"}
               {currentChat() ? ` · ${chatDisplayName(currentChat()!.file_name)}` : ""}
             </Text>
-            <Text class="text-[11px] text-muted-foreground">
+            <Text class={`${type.caption2} text-tertiary-label`}>
               只显示本次对话的绑定与摘要
             </Text>
           </View>
           <ActionButton
             testID="close-context"
             label="关闭"
+            icon="close"
+            hideLabel
+            accessibilityLabel="关闭"
             tone="ghost"
+            class="h-9 w-9 rounded-full px-0"
             onPress={props.onClose}
           />
         </View>
       )}
       <Scroll class="flex-1">
-        <View class="gap-3 p-4">
+        <View class="gap-4 p-4">
           {selected() ? (
             <View
               testID="context-character-panel"
-              class="flex-row items-center gap-3 rounded-xl bg-foreground/5 p-3"
+              class="flex-row items-center gap-3 rounded-card border border-separator bg-card p-3.5"
             >
               <View class="flex-1 gap-0.5">
-                <Text class="text-xs font-semibold text-card-foreground">
+                <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                   {isGroupCharacter(selected()) ? "当前群聊" : "当前角色"}
                 </Text>
                 <Text
-                  class="text-xs text-muted-foreground"
+                  class={`${type.footnote} text-secondary-label`}
                   style={{ numberOfLines: 1 }}
                 >
                   {selected()!.name}
@@ -248,9 +253,9 @@ export function ConversationContext(props: {
             </View>
           ) : null}
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
+          <View class="gap-2.5 rounded-card border border-separator bg-card p-3.5">
             <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-card-foreground">
+              <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 提示词
               </Text>
               <ActionButton
@@ -267,7 +272,7 @@ export function ConversationContext(props: {
                 onPress={() => void openPromptPreview()}
               />
             </View>
-            <Text class="text-xs text-muted-foreground">
+            <Text class={`${type.footnote} text-secondary-label`}>
               当前启用预设：
               {config().prompt_preset?.name ?? "内置默认分层"}
             </Text>
@@ -275,7 +280,7 @@ export function ConversationContext(props: {
               <View testID="prompt-preview-panel" class="gap-2">
                 <View class="flex-row items-center justify-between gap-2">
                   <Text
-                    class="flex-1 text-xs text-muted-foreground"
+                    class={`flex-1 ${type.footnote} text-secondary-label`}
                     style={{ numberOfLines: 2 }}
                   >
                     {promptDetail()
@@ -293,12 +298,12 @@ export function ConversationContext(props: {
                   <View class="gap-2">
                     <Each of={promptDetail()!.messages} key="index">
                       {(message) => (
-                        <View class="gap-1 rounded-lg bg-foreground/5 p-2.5">
-                          <Text class="text-xs font-semibold text-muted-foreground">
+                        <View class="gap-1.5 rounded-control bg-fill-tertiary p-2.5">
+                          <Text class={`${type.caption1} font-semibold text-secondary-label`}>
                             {roleLabel(message().role)}
                           </Text>
                           <TextView
-                            class="text-xs"
+                            class={`${type.footnote} text-card-foreground`}
                             markdown={message().content}
                             selectable
                           />
@@ -307,7 +312,7 @@ export function ConversationContext(props: {
                     </Each>
                   </View>
                 ) : promptLoading() ? (
-                  <Text class="text-xs text-muted-foreground">读取中…</Text>
+                  <Text class={`${type.footnote} text-secondary-label`}>读取中…</Text>
                 ) : null}
               </View>
             ) : null}
@@ -316,12 +321,12 @@ export function ConversationContext(props: {
           {activeGroup() ? (
             <View
               testID="group-speaker-panel"
-              class="gap-2 rounded-xl bg-foreground/5 p-3"
+              class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
             >
-              <Text class="text-xs font-semibold text-card-foreground">
+              <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 群聊发言者
               </Text>
-              <Text class="text-xs text-muted-foreground">
+              <Text class={`${type.footnote} text-secondary-label`}>
                 模式：{speakerModeLabel(activeGroup()!.speaker_mode)}
               </Text>
               <View class="gap-1.5">
@@ -329,7 +334,7 @@ export function ConversationContext(props: {
                   {(member) => (
                     <View class="flex-row items-center gap-2">
                       <Text
-                        class="flex-1 text-xs text-card-foreground"
+                        class={`flex-1 ${type.footnote} text-card-foreground`}
                         style={{ numberOfLines: 1 }}
                       >
                         {member().name || member().character}
@@ -360,13 +365,13 @@ export function ConversationContext(props: {
 
           <View
             testID="chat-summary-panel"
-            class="gap-2 rounded-xl bg-foreground/5 p-3"
+            class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
           >
             <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-card-foreground">
+              <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 聊天摘要
               </Text>
-              <Text class="text-xs text-muted-foreground">
+              <Text class={`${type.footnote} text-secondary-label`}>
                 {config().summary?.enabled === false ? "注入已关闭" : "已启用注入"}
               </Text>
             </View>
@@ -400,7 +405,7 @@ export function ConversationContext(props: {
             ) : (
               <Text
                 testID="chat-summary-text"
-                class="text-xs text-muted-foreground"
+                class={`${type.footnote} text-secondary-label`}
               >
                 {currentChat()?.summary?.trim()
                   ? currentChat()!.summary
@@ -408,8 +413,8 @@ export function ConversationContext(props: {
               </Text>
             )}
             {confirmClearSummary() ? (
-              <View class="gap-2 rounded-lg bg-destructive/10 p-2.5">
-                <Text class="text-xs text-muted-foreground">
+              <View class="gap-2 rounded-control bg-destructive-soft p-2.5">
+                <Text class={`${type.footnote} text-secondary-label`}>
                   确定清除当前聊天的摘要吗？
                 </Text>
                 <View class="flex-row flex-wrap justify-end gap-2">
@@ -463,14 +468,14 @@ export function ConversationContext(props: {
 
           <View
             testID="chat-bindings-panel"
-            class="gap-2 rounded-xl bg-foreground/5 p-3"
+            class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
           >
-            <Text class="text-xs font-semibold text-card-foreground">
+            <Text class={`${type.subhead} font-semibold text-card-foreground`}>
               本次对话绑定
             </Text>
             <Text
               testID="chat-effective-persona"
-              class="text-xs text-muted-foreground"
+              class={`${type.footnote} text-secondary-label`}
             >
               人设：
               {chatBindings()?.effective_persona_name ??
@@ -499,7 +504,7 @@ export function ConversationContext(props: {
             />
             <Text
               testID="chat-effective-preset"
-              class="text-xs text-muted-foreground"
+              class={`${type.footnote} text-secondary-label`}
             >
               提示词预设：
               {chatBindings()?.effective_prompt_preset_name ??
@@ -527,7 +532,7 @@ export function ConversationContext(props: {
                 void patchBindings({ prompt_preset_id: event.value || null });
               }}
             />
-            <Text class="text-xs text-muted-foreground">
+            <Text class={`${type.footnote} text-secondary-label`}>
               世界书：{chatBindings()?.active_world_books.length ?? config().active_world_books.length} 本
               {chatBindings()?.active_world_books_override ? "（聊天指定）" : "（跟随全局）"}
               {chatBindings()?.chat_lore
@@ -536,7 +541,7 @@ export function ConversationContext(props: {
             </Text>
             {worldBooks().length === 0 ? (
               <View class="flex-row items-center gap-2">
-                <Text class="flex-1 text-xs text-muted-foreground">
+                <Text class={`flex-1 ${type.footnote} text-secondary-label`}>
                   还没有世界书，可从「世界书」入口导入。
                 </Text>
                 <ActionButton
@@ -556,7 +561,7 @@ export function ConversationContext(props: {
                     return (
                       <View class="flex-row items-center gap-2">
                         <Text
-                          class="flex-1 text-xs text-card-foreground"
+                          class={`flex-1 ${type.footnote} text-card-foreground`}
                           style={{ numberOfLines: 1 }}
                         >
                           {book().name || book().file_id}
@@ -658,35 +663,35 @@ export function ConversationContext(props: {
             </View>
           </View>
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
-            <Text class="text-xs font-semibold text-card-foreground">
+          <View class="gap-2.5 rounded-card border border-separator bg-card p-3.5">
+            <Text class={`${type.subhead} font-semibold text-card-foreground`}>
               生成
             </Text>
             <View class="gap-1.5">
               <View class="flex-row justify-between gap-2">
-                <Text class="text-xs text-muted-foreground">模型</Text>
+                <Text class={`${type.footnote} text-secondary-label`}>模型</Text>
                 <Text
-                  class="flex-1 text-right text-xs text-card-foreground"
+                  class={`flex-1 text-right ${type.footnote} text-card-foreground`}
                   style={{ numberOfLines: 1 }}
                 >
                   {config().model || "未配置"}
                 </Text>
               </View>
               <View class="flex-row justify-between gap-2">
-                <Text class="text-xs text-muted-foreground">上下文</Text>
-                <Text class="text-xs text-card-foreground">
+                <Text class={`${type.footnote} text-secondary-label`}>上下文</Text>
+                <Text class={`${type.footnote} text-card-foreground`}>
                   {String(config().context_window ?? 8192)}
                 </Text>
               </View>
               <View class="flex-row justify-between gap-2">
-                <Text class="text-xs text-muted-foreground">temperature</Text>
-                <Text class="text-xs text-card-foreground">
+                <Text class={`${type.footnote} text-secondary-label`}>temperature</Text>
+                <Text class={`${type.footnote} text-card-foreground`}>
                   {String(config().temperature ?? "默认")}
                 </Text>
               </View>
               <View class="flex-row justify-between gap-2">
-                <Text class="text-xs text-muted-foreground">max_tokens</Text>
-                <Text class="text-xs text-card-foreground">
+                <Text class={`${type.footnote} text-secondary-label`}>max_tokens</Text>
+                <Text class={`${type.footnote} text-card-foreground`}>
                   {String(config().max_tokens ?? "默认")}
                 </Text>
               </View>
@@ -695,19 +700,19 @@ export function ConversationContext(props: {
 
           <View
             testID="context-usage-panel"
-            class="gap-2 rounded-xl bg-foreground/5 p-3"
+            class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
           >
-            <Text class="text-xs font-semibold text-card-foreground">
+            <Text class={`${type.subhead} font-semibold text-card-foreground`}>
               上下文用量
             </Text>
             <Text
               testID="context-usage"
-              class="text-xs text-muted-foreground"
+              class={`${type.footnote} text-secondary-label`}
             >
               {contextUsage()}
             </Text>
             {contextStats()?.over_budget ? (
-              <Text testID="context-warning" class="text-xs text-destructive">
+              <Text testID="context-warning" class={`${type.footnote} text-destructive`}>
                 {`超出预算，将截断 ${contextStats()!.trimmed_messages} 条较早历史`}
               </Text>
             ) : null}

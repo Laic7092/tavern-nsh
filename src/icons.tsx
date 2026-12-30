@@ -129,6 +129,42 @@ export const ICONS = {
     symbol: "sidebar.left",
     path: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>',
   },
+  chevronRight: {
+    symbol: "chevron.right",
+    path: '<path d="M9 6l6 6-6 6"/>',
+  },
+  chevronDown: {
+    symbol: "chevron.down",
+    path: '<path d="M6 9l6 6 6-6"/>',
+  },
+  chevronLeft: {
+    symbol: "chevron.left",
+    path: '<path d="M15 6l-6 6 6 6"/>',
+  },
+  send: {
+    symbol: "arrow.up",
+    path: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  },
+  stop: {
+    symbol: "stop.fill",
+    path: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  },
+  copy: {
+    symbol: "doc.on.doc",
+    path: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+  },
+  clock: {
+    symbol: "clock",
+    path: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  },
+  star: {
+    symbol: "star",
+    path: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
+  },
+  translate: {
+    symbol: "character.bubble",
+    path: '<path d="M4 5h9M8.5 5v1.5c0 2.2-1.6 4.5-3.5 5.5M6 8c1 2 2.5 3.5 4.5 4.5"/><path d="M12.5 20l3.5-9 3.5 9M13.7 17h4.6"/>',
+  },
   arrowDown: {
     symbol: "arrow.down",
     path: '<path d="M12 4v16M6 14l6 6 6-6"/>',

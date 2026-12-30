@@ -60,3 +60,15 @@ export function parseReasoningBlocks(text: string): {
     content: content.join("").trim(),
   };
 }
+
+/** Relative timestamp for HIG-style session metadata (milliseconds). */
+export function relativeTime(millis?: number | null): string {
+  if (!millis || millis <= 0) return "";
+  const diff = Math.max(0, Date.now() - millis);
+  if (diff < 60_000) return "刚刚";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  const date = new Date(millis);
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}

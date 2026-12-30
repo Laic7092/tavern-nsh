@@ -12,6 +12,9 @@ import {
 import type { Persona, PersonaLibrary } from "../types";
 import { ActionButton, AppSelect, confirmDelete, Field, ItemContextMenu, MoreMenu, PageScaffold, SectionCard } from "../components/ui";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
+import { IconTile, SectionHeader } from "../components/ui";
+import { AppIcon } from "../icons";
+import { layout, surface, type } from "../styles";
 import { toastSignal } from "../toast";
 
 function initialLibrary(): PersonaLibrary {
@@ -275,23 +278,28 @@ export function PersonaPage() {
   return (
     <LibrarySectionFrame testID="persona" title="用户人设">
     <PageScaffold testID="persona-panel" maxWidth={860}>
-      <View class="gap-3">
-        <View class="flex-row flex-wrap items-center justify-between gap-2 px-1">
-          <Text class="text-sm font-semibold text-card-foreground">人设库</Text>
-          <ActionButton
-            testID="persona-new"
-            label="新建人设"
-            tone="outline"
-            onPress={() => void createPersona()}
-          />
-        </View>
+      <View class="gap-2.5">
+        <SectionHeader
+          title="人设库"
+          subtitle={`${library().personas.length} 个人设`}
+          action={
+            <ActionButton
+              testID="persona-new"
+              label="新建人设"
+              icon="add"
+              tone="primary"
+              onPress={() => void createPersona()}
+            />
+          }
+        />
+        <View class="overflow-hidden rounded-card border border-separator bg-card">
         <Each of={sortedPersonas()} key={(persona) => persona.id}>
           {(persona, index) => {
             const active = () => library().active_id === persona().id;
             const selected = () => selectedId() === persona().id;
             return (
               <>
-              {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+              {index() > 0 ? <View class={surface.insetSeparator} /> : null}
               <ItemContextMenu
                 testID={`persona-context-menu-${persona().id}`}
                 actions={[
@@ -324,21 +332,28 @@ export function PersonaPage() {
                 trigger={
               <View
                 testID={`persona-row-${persona().id}`}
-                class={`flex-row flex-wrap items-center gap-2 px-4 py-2.5 active:bg-muted/60 ${
-                  selected() ? "bg-muted" : ""
+                class={`min-h-12 flex-row flex-wrap items-center gap-2.5 px-4 py-2.5 active:opacity-75 ${
+                  selected() ? "bg-selection" : "bg-card"
                 }`}
               >
+                <IconTile
+                  icon="persona"
+                  tone={active() ? "blue" : "gray"}
+                />
                 <ActionButton
                   testID={`persona-edit-${persona().id}`}
                   label={persona().name || "未命名"}
                   accessibilityLabel={`编辑人设 ${persona().name || "未命名"}`}
-                  tone={selected() ? "primary" : "ghost"}
+                  tone="ghost"
+                  class="px-0"
                   onPress={() => void switchTo(persona().id)}
                 />
                 {active() ? (
-                  <Text class="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
-                    默认
-                  </Text>
+                  <View class="rounded-full bg-primary-soft px-2.5 py-0.5">
+                    <Text class={`${type.caption1} font-semibold text-primary`}>
+                      默认
+                    </Text>
+                  </View>
                 ) : (
                   <ActionButton
                     testID={`persona-activate-${persona().id}`}
@@ -352,6 +367,7 @@ export function PersonaPage() {
                 <MoreMenu
                   testID={`persona-more-${persona().id}`}
                   accessibilityLabel={`更多人设操作 ${persona().name}`}
+                  tone="ghost"
                   items={[
                     {
                       id: "duplicate",
@@ -378,8 +394,9 @@ export function PersonaPage() {
             );
           }}
         </Each>
+        </View>
         {library().personas.length === 0 ? (
-          <Text class="px-4 py-3 text-xs text-muted-foreground">还没有人设</Text>
+          <Text class={`px-4 py-4 text-center ${type.footnote} text-secondary-label`}>还没有人设</Text>
         ) : null}
       </View>
 
@@ -401,7 +418,7 @@ export function PersonaPage() {
           onChange={(value) => description.set(value)}
         />
         <View class="gap-1.5">
-          <Text class="text-xs font-medium text-muted-foreground">
+          <Text class={`${type.footnote} font-medium text-secondary-label`}>
             Persona 世界书（仅该人设生效）
           </Text>
           <AppSelect

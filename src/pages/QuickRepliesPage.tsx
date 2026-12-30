@@ -3,7 +3,9 @@ import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { closeOverlay } from "../store";
 import { deleteQuickReplySet, loadQuickReplySets, nextQuickReplyItemId, quickRepliesError, quickRepliesLoading, quickRepliesNotice, quickRepliesSaving, quickReplySets, saveQuickReplySet, selectedQuickReplySet, useQuickReply, type QuickReplyItem, type QuickReplySet } from "../quickReplies";
-import { confirmDelete, ItemContextMenu, PageScaffold, SwitchControl } from "../components/ui";
+import { ActionButton, confirmDelete, IconTile, ItemContextMenu, PageScaffold, SectionHeader, SwitchControl } from "../components/ui";
+import { AppIcon } from "../icons";
+import { control, surface, type } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -198,16 +200,13 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
   });
 
   const newButton = () => (
-    <Button
+    <ActionButton
       testID="quick-reply-new"
+      label="新建快捷回复集"
+      icon="add"
+      tone="primary"
       onPress={() => void beginNewSet()}
-      class="h-9 items-center justify-center rounded-xl px-3 active:opacity-80"
-      style={{ backgroundColor: token("primary") }}
-    >
-      <Text class="text-xs font-medium" style={{ color: token("primary-foreground") }}>
-        新建
-      </Text>
-    </Button>
+    />
   );
 
   function quickReplyListActions(): HeaderAction[] {
@@ -225,9 +224,13 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
   const listView = (
     <>
       {isCompact() ? null : (
-        <View
-          class={`flex-row items-center justify-end border-b border-border px-4 py-3`}
-        >
+        <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
+          <View class="flex-1 gap-0.5">
+            <Text class={type.title3}>快捷回复</Text>
+            <Text class={`${type.footnote} text-secondary-label`}>
+              {quickReplySets().length} 个快捷回复集
+            </Text>
+          </View>
           {newButton()}
         </View>
       )}
@@ -235,15 +238,19 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
         testID="quick-reply-list"
         each={quickReplySets()}
         keyExtractor={(set) => set.name}
-        estimatedItemSize={58}
-        class="flex-1"
+        estimatedItemSize={64}
+        class="flex-1 bg-background"
         contentClass="pb-4"
-        separator={<View class="h-px bg-border/60" />}
+        separator={<View class={surface.insetSeparator} />}
         empty={
           quickRepliesLoading() ? (
-            <Text class="px-2 py-2 text-xs text-muted-foreground">读取中…</Text>
+            <Text class={`px-4 py-4 ${type.footnote} text-secondary-label`}>读取中…</Text>
           ) : (
-            <Text class="px-2 py-3 text-xs text-muted-foreground">还没有快捷回复集</Text>
+            <View class="items-center gap-2 py-10">
+              <IconTile icon="bolt" tone="orange" large />
+              <Text class={`${type.title3} text-foreground`}>还没有快捷回复集</Text>
+              <Text class={`${type.footnote} text-secondary-label`}>新建一组，在聊天输入 / 即可使用</Text>
+            </View>
           )
         }
       >
@@ -268,19 +275,23 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
           <View
             testID={`quick-reply-set-${set().name}`}
             onPress={() => void selectSet(set())}
-            class={`gap-0.5 px-4 py-2.5 active:bg-muted/60 ${
-              selectedQuickReplySet() === set().name ? "bg-muted" : ""
+            class={`min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
+              selectedQuickReplySet() === set().name ? "bg-selection" : "bg-background"
             }`}
           >
-            <Text
-              class="text-sm font-medium text-card-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {set().name}
-            </Text>
-            <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {set().items.length} 条快捷回复
-            </Text>
+            <IconTile icon="bolt" tone="orange" />
+            <View class="flex-1 gap-0.5">
+              <Text
+                class={`${type.headline} text-card-foreground`}
+                style={{ numberOfLines: 1 }}
+              >
+                {set().name}
+              </Text>
+              <Text class={`${type.footnote} text-secondary-label`} style={{ numberOfLines: 1 }}>
+                {set().items.length} 条快捷回复
+              </Text>
+            </View>
+            <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
           </View>
             }
           />
@@ -293,29 +304,29 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
     <PageScaffold testID="quick-reply-editor" maxWidth={860}>
           <View class="flex-row flex-wrap items-end justify-between gap-3">
             <View class="flex-1 gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">快捷回复集名称</Text>
+              <Text class="text-footnote font-medium text-secondary-label">快捷回复集名称</Text>
               <Input
                 testID="quick-reply-set-name"
                 accessibilityLabel="快捷回复集名称"
                 value={draftName()}
                 placeholder="快捷回复集名称"
                 onChange={(event: { value: string }) => draftName.set(event.value)}
-                class="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
+                class={control.field}
               />
             </View>
-            <Button
+            <ActionButton
               testID="quick-reply-add-item"
+              label="新增一条"
+              icon="add"
+              tone="outline"
+              size="md"
               onPress={() => void addItem()}
-              class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
-              style={{ backgroundColor: token("muted") }}
-            >
-              <Text class="text-xs font-medium text-foreground">新增一条</Text>
-            </Button>
+            />
           </View>
 
           {draftItems().length === 0 ? (
-            <View class="items-center rounded-2xl bg-foreground/5 py-10">
-              <Text class="text-sm text-muted-foreground">还没有快捷回复</Text>
+            <View class="items-center rounded-card border border-separator bg-card py-10">
+              <Text class="text-subhead text-secondary-label">还没有快捷回复</Text>
             </View>
           ) : null}
 
@@ -323,11 +334,11 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
             {(item, index) => (
               <View
                 testID={`quick-reply-item-${index()}`}
-                class="gap-3 rounded-2xl bg-foreground/5 p-4"
+                class="gap-3 rounded-card border border-separator bg-card p-4"
               >
                 <View class="flex-row items-center gap-2">
                   <View class="flex-1 gap-1.5">
-                    <Text class="text-xs font-medium text-muted-foreground">按钮名称</Text>
+                    <Text class="text-footnote font-medium text-secondary-label">按钮名称</Text>
                     <Input
                       testID={`quick-reply-label-${index()}`}
                       accessibilityLabel="快捷回复名称"
@@ -336,7 +347,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                       onChange={(event: { value: string }) =>
                         updateItem(index(), { label: event.value })
                       }
-                      class="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
+                      class={control.field}
                     />
                   </View>
                   <View class="mt-4">
@@ -351,7 +362,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                   </View>
                 </View>
                 <View class="gap-1.5">
-                  <Text class="text-xs font-medium text-muted-foreground">回复内容</Text>
+                  <Text class="text-footnote font-medium text-secondary-label">回复内容</Text>
                   <Input
                     testID={`quick-reply-message-${index()}`}
                     accessibilityLabel="快捷回复内容"
@@ -361,57 +372,52 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                     onChange={(event: { value: string }) =>
                       updateItem(index(), { message: event.value })
                     }
-                    class="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
+                    class={control.field}
                     style={{ minHeight: 76 }}
                   />
                 </View>
                 <View class="flex-row items-center gap-2">
-                  <Button
+                  <ActionButton
                     testID={`quick-reply-use-${index()}`}
+                    label="填入聊天"
+                    icon="send"
+                    tone="primary"
                     onPress={() => useQuickReply(item().message)}
-                    class="rounded-lg px-3 py-1.5 active:opacity-70"
-                    style={{ backgroundColor: token("primary") }}
-                  >
-                    <Text class="text-xs font-medium" style={{ color: token("primary-foreground") }}>
-                      填入聊天
-                    </Text>
-                  </Button>
-                  <Button
+                  />
+                  <ActionButton
                     testID={`quick-reply-copy-${index()}`}
+                    label="复制"
+                    icon="copy"
+                    tone="outline"
                     onPress={() => {
                       void Clipboard.writeText(item().message);
                       quickRepliesNotice.set("已复制快捷回复内容");
                     }}
-                    class="rounded-lg px-3 py-1.5 active:opacity-70"
-                    style={{ backgroundColor: token("muted") }}
-                  >
-                    <Text class="text-xs font-medium text-muted-foreground">复制</Text>
-                  </Button>
+                  />
                   <View class="flex-1" />
-                  <Button
+                  <ActionButton
                     testID={`quick-reply-remove-${index()}`}
+                    label="移除"
+                    icon="delete"
+                    tone="ghost"
                     onPress={() => removeItem(index())}
-                    class="rounded-lg px-3 py-1.5 active:opacity-70"
-                    style={{ backgroundColor: token("muted") }}
-                  >
-                    <Text class="text-xs text-destructive">移除</Text>
-                  </Button>
+                  />
                 </View>
               </View>
             )}
           </Each>
 
-          <View class="flex-row items-center gap-2 border-t border-border pt-4">
+          <View class="flex-row items-center gap-2 border-t border-separator pt-4">
             <View class="flex-1" />
             {selectedQuickReplySet() ? (
-              <Button
+              <ActionButton
                 testID="quick-reply-delete-set"
+                label="删除这一组"
+                icon="delete"
+                tone="destructive"
+                size="md"
                 onPress={() => void removeSelectedSet()}
-                class="h-10 items-center justify-center rounded-xl px-4 active:opacity-80"
-                style={{ backgroundColor: token("muted") }}
-              >
-                <Text class="text-sm font-medium text-destructive">删除这一组</Text>
-              </Button>
+              />
             ) : null}
           </View>
     </PageScaffold>

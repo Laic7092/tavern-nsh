@@ -564,9 +564,9 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
               {profileDialog() ? (
                 <View
                   testID="settings-profile-dialog"
-                  class="gap-2 rounded-xl bg-foreground/5 p-3"
+                  class="gap-2 rounded-control bg-fill-tertiary p-3"
                 >
-                  <Text class="text-xs font-medium text-muted-foreground">
+                  <Text class="text-footnote font-medium text-secondary-label">
                     {profileDialog() === "new"
                       ? t("settings.model.profileDialogNew")
                       : t("settings.model.profileDialogRename")}
@@ -606,7 +606,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
             title={t("settings.model.service")}
           >
             <View class="gap-2">
-              <Text class="text-xs font-medium text-muted-foreground">
+              <Text class="text-footnote font-medium text-secondary-label">
                 {t("settings.model.provider")}
               </Text>
               <AppSelect
@@ -624,7 +624,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                 searchPlaceholder={t("settings.model.searchProvider")}
                 accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
                 empty={
-                  <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
+                  <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
                     {t("settings.model.noProvider")}
                   </Text>
                 }
@@ -636,7 +636,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
 
             {editableEndpoint() ? (
               <View class="gap-2">
-                <Text class="text-xs font-medium text-muted-foreground">
+                <Text class="text-footnote font-medium text-secondary-label">
                   {t("settings.model.apiFormat")}
                 </Text>
                 <ChoiceGroup
@@ -694,7 +694,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                 accessibilityLabel={t("settings.model.pickModel")}
                 placeholder={t("settings.model.pickModel")}
                 empty={
-                  <Text class="px-4 py-6 text-center text-sm text-muted-foreground">
+                  <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
                     {t("settings.model.noModelMatch")}
                   </Text>
                 }
@@ -742,10 +742,10 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
           >
               <View
                 testID="settings-custom-headers"
-                class="gap-2 rounded-xl bg-foreground/5 px-3.5 py-3"
+                class="gap-2 rounded-control bg-fill-tertiary px-3.5 py-3"
               >
                 <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-xs font-medium text-muted-foreground">
+                  <Text class="text-footnote font-medium text-secondary-label">
                     {t("settings.model.customHeaders")}
                   </Text>
                   <ActionButton
@@ -774,7 +774,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                         onChange={(event: { value: string }) =>
                           updateHeader(index(), { name: event.value })
                         }
-                        class={`rounded-xl bg-foreground/5 px-3 py-1.5 text-sm text-foreground ${
+                        class={`rounded-control bg-fill-tertiary px-3 py-1.5 text-subhead text-foreground ${
                           isCompact() ? "w-full" : "flex-1"
                         }`}
                       />
@@ -788,7 +788,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                         onChange={(event: { value: string }) =>
                           updateHeader(index(), { value: event.value })
                         }
-                        class={`rounded-xl bg-foreground/5 px-3 py-1.5 text-sm text-foreground ${
+                        class={`rounded-control bg-fill-tertiary px-3 py-1.5 text-subhead text-foreground ${
                           isCompact() ? "w-full" : "flex-1"
                         }`}
                       />
@@ -920,8 +920,8 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
               }
               onChange={(value) => reasoningEffort.set(value)}
             />
-            <View class="gap-2 rounded-xl bg-foreground/5 px-3.5 py-3">
-              <Text class="text-sm text-card-foreground">{t("settings.model.thinkingOutput")}</Text>
+            <View class="gap-2 rounded-control bg-fill-tertiary px-3.5 py-3">
+              <Text class="text-subhead text-card-foreground">{t("settings.model.thinkingOutput")}</Text>
               <ChoiceGroup
                 accessibilityLabel={t("settings.model.thinkingOutput")}
                 items={[
@@ -949,7 +949,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
             </View>
 
             <View testID="settings-cache-ttl" class="gap-2">
-              <Text class="text-xs font-medium text-muted-foreground">
+              <Text class="text-footnote font-medium text-secondary-label">
                 {t("settings.model.cacheBreakpoint")}
               </Text>
               <ChoiceGroup

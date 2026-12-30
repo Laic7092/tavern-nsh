@@ -45,9 +45,9 @@ function EntryEditor(props: {
   return (
     <View
       testID="book-entry-editor"
-      class="gap-4 rounded-2xl bg-primary/10 p-4"
+      class="gap-4 rounded-card border border-primary/30 bg-primary-soft p-4"
     >
-      <Text class="text-base font-semibold text-card-foreground">
+      <Text class="text-body font-semibold text-card-foreground">
         {props.isNew ? "新增世界书条目" : "编辑世界书条目"}
       </Text>
       <Field
@@ -82,7 +82,6 @@ function EntryEditor(props: {
       <CollapsibleCard
         title="高级字段"
         toggleTestID="toggle-book-entry-advanced"
-        class="p-4"
       >
         <FormRow gap="md">
           <View class="flex-1">
@@ -112,7 +111,7 @@ function EntryEditor(props: {
         </FormRow>
         <FormRow gap="md">
           <View class="flex-1 gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">注入位置</Text>
+            <Text class="text-footnote font-medium text-secondary-label">注入位置</Text>
             <ChoiceGroup
               accessibilityLabel="注入位置"
               items={[
@@ -124,7 +123,7 @@ function EntryEditor(props: {
             />
           </View>
           <View class="flex-1 gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">常驻</Text>
+            <Text class="text-footnote font-medium text-secondary-label">常驻</Text>
             <SwitchControl
               testID="book-edit-constant"
               checked={props.constant}
@@ -133,7 +132,7 @@ function EntryEditor(props: {
             />
           </View>
           <View class="flex-1 gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">选择性</Text>
+            <Text class="text-footnote font-medium text-secondary-label">选择性</Text>
             <SwitchControl
               testID="book-edit-selective"
               checked={props.selective}
@@ -142,7 +141,7 @@ function EntryEditor(props: {
             />
           </View>
           <View class="flex-1 gap-1.5">
-            <Text class="text-xs font-medium text-muted-foreground">启用</Text>
+            <Text class="text-footnote font-medium text-secondary-label">启用</Text>
             <SwitchControl
               testID="book-edit-enabled"
               checked={props.enabled}
@@ -152,7 +151,7 @@ function EntryEditor(props: {
           </View>
         </FormRow>
       </CollapsibleCard>
-      <View class="flex-row justify-end gap-2 border-t border-border pt-4">
+      <View class="flex-row justify-end gap-2 border-t border-separator pt-4">
         <ActionButton
           testID="cancel-book-entry"
           label="取消"
@@ -330,7 +329,7 @@ export function CharacterBookEditor() {
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             {bookWorld() ? (
               <Badge tone="secondary">
-                <Text class="text-xs">关联世界书：{bookWorld()}</Text>
+                <Text class="text-footnote">关联世界书：{bookWorld()}</Text>
               </Badge>
             ) : (
               <View />
@@ -338,7 +337,7 @@ export function CharacterBookEditor() {
             {readOnly() ? (
               <Text
                 testID="book-readonly-note"
-                class="rounded-full bg-secondary px-2.5 py-1 text-xs text-secondary-foreground"
+                class="rounded-full bg-secondary px-2.5 py-1 text-footnote text-secondary-foreground"
               >
                 内置世界书 · 只读
               </Text>
@@ -356,20 +355,20 @@ export function CharacterBookEditor() {
           </View>
 
           {bookLoading() ? (
-            <Text class="px-1 py-6 text-xs text-muted-foreground">
+            <Text class="px-1 py-6 text-footnote text-secondary-label">
               正在读取角色世界书…
             </Text>
           ) : bookDraft() ? (
             <View class="gap-4">
-              <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
+              <View class="gap-4 rounded-card border border-separator bg-card p-4">
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
-                    <Text class="text-base font-semibold text-card-foreground">
+                    <Text class="text-body font-semibold text-card-foreground">
                       世界书信息
                     </Text>
                   </View>
                   <View class="rounded-full bg-secondary px-2.5 py-1">
-                    <Text class="text-xs text-secondary-foreground">
+                    <Text class="text-footnote text-secondary-foreground">
                       {bookDraft()!.entries.length} 条
                     </Text>
                   </View>
@@ -429,7 +428,7 @@ export function CharacterBookEditor() {
                     />
                   </View>
                   <View class="flex-1 gap-1.5">
-                    <Text class="text-xs font-medium text-muted-foreground">
+                    <Text class="text-footnote font-medium text-secondary-label">
                       递归扫描
                     </Text>
                     <SwitchControl
@@ -447,7 +446,7 @@ export function CharacterBookEditor() {
 
               <View class="gap-3">
                 <View class="flex-row flex-wrap items-center justify-between gap-3">
-                  <Text class="text-base font-semibold text-foreground">
+                  <Text class="text-body font-semibold text-foreground">
                     条目
                   </Text>
                   <View class="flex-1" style={{ minWidth: 160 }}>
@@ -481,13 +480,13 @@ export function CharacterBookEditor() {
                   {(entry) => (
                     <View
                       testID={`book-entry-${entry().id}`}
-                      class="gap-3 rounded-2xl bg-foreground/5 p-4"
+                      class="gap-3 rounded-card border border-separator bg-card p-4"
                     >
                       <View class="gap-1">
-                        <Text class="text-sm font-semibold text-card-foreground">
+                        <Text class="text-subhead font-semibold text-card-foreground">
                           {entry().comment || `条目 #${entry().id}`}
                         </Text>
-                        <Text class="text-xs text-muted-foreground">
+                        <Text class="text-footnote text-secondary-label">
                           {entry().constant ? "常驻 · " : ""}
                           {entry().selective ? "选择性 · " : ""}
                           {!entry().enabled ? "禁用 · " : ""}
@@ -499,8 +498,8 @@ export function CharacterBookEditor() {
                         <View class="flex-row flex-wrap gap-1.5">
                           <Each of={entry().keys} key="index">
                             {(key) => (
-                              <View class="rounded-lg bg-foreground/5 px-2 py-0.5">
-                                <Text class="text-xs text-muted-foreground">
+                              <View class="rounded-control bg-fill-tertiary px-2 py-0.5">
+                                <Text class="text-footnote text-secondary-label">
                                   {key()}
                                 </Text>
                               </View>
@@ -508,11 +507,11 @@ export function CharacterBookEditor() {
                           </Each>
                         </View>
                       ) : null}
-                      <Text class="text-sm text-card-foreground">
+                      <Text class="text-subhead text-card-foreground">
                         {entry().content || "（空内容）"}
                       </Text>
                       {!readOnly() ? (
-                        <View class="flex-row flex-wrap items-center gap-2 border-t border-border pt-3">
+                        <View class="flex-row flex-wrap items-center gap-2 border-t border-separator pt-3">
                           <ActionButton
                             testID={`edit-book-entry-${entry().id}`}
                             label="编辑"

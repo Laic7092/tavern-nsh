@@ -1,6 +1,7 @@
 import { computed, signal, Text, token, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import { ActionButton, MoreMenu } from "../../components/ui";
+import { AppIcon } from "../../icons";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
 import {
   chatError,
@@ -40,6 +41,7 @@ import { MessageAttachmentTray } from "./MessageAttachments";
 import { GenerationActivity } from "./GenerationActivity";
 import { groupSpeakerCharacter, groupActiveSpeakerName } from "./chatGroup";
 import { useChat } from "./context";
+import { chat, surface, type } from "../../styles";
 
 export interface MessageRowProps {
   row: () => MessageRowData;
@@ -80,20 +82,23 @@ function ReasoningRow(props: { row: () => MessageReasoningRowData }) {
     >
       <View
         testID={`reasoning-block-${row().index}`}
-        class="gap-1 rounded-xl border border-border/60 bg-foreground/5 px-3 py-2"
+        class={chat.reasoning}
       >
-        <Text class="text-xs font-semibold text-muted-foreground">
-          思考过程
-        </Text>
+        <View class="flex-row items-center gap-1.5">
+          <AppIcon name="sparkles" size={13} color={token("secondary-label")} />
+          <Text class={`${type.caption1} font-semibold text-secondary-label`}>
+            思考过程
+          </Text>
+        </View>
         <TextView
           testID={`reasoning-text-${row().index}`}
-          class="text-xs text-muted-foreground"
+          class={`${type.footnote} text-secondary-label`}
           markdown={row().text}
           selectable
           options={{ streaming: row().streaming }}
           streamingCaret={
             row().streaming ? (
-              <Text class="text-xs text-muted-foreground">▍</Text>
+              <Text class={`${type.footnote} text-secondary-label`}>▍</Text>
             ) : undefined
           }
         />
@@ -140,15 +145,16 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
     >
       <View
         testID={`tool-call-${row().index}`}
-        class="gap-1.5 rounded-xl border border-border/70 bg-foreground/5 px-3 py-2"
+        class="gap-1.5 rounded-control border border-separator bg-card px-3 py-2.5"
       >
         <View class="flex-row items-center gap-2">
-          <Text class="text-xs font-semibold text-card-foreground">
+          <AppIcon name="wand" size={13} color={token("primary")} />
+          <Text class={`${type.footnote} font-semibold text-card-foreground`}>
             {label()}
           </Text>
           <Text
             testID={`tool-call-status-${row().index}`}
-            class="text-[11px] text-muted-foreground"
+            class={`${type.caption2} text-secondary-label`}
           >
             {statusLabel()}
           </Text>
@@ -156,7 +162,7 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
         {detail() ? (
           <Text
             testID={`tool-call-detail-${row().index}`}
-            class="text-[11px] text-muted-foreground"
+            class={`${type.caption2} text-secondary-label`}
             style={{ numberOfLines: 2 }}
           >
             {detail()}
@@ -164,10 +170,10 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
         ) : null}
         <If when={result() !== undefined}>
           {() => (
-            <View class="gap-1 border-t border-border/60 pt-1.5">
+            <View class="gap-1 border-t border-separator pt-2">
               <View class="flex-row items-start gap-2">
                 <Text
-                  class="flex-1 text-[11px] text-muted-foreground"
+                  class={`flex-1 ${type.caption2} text-secondary-label`}
                   style={{ numberOfLines: expanded() ? undefined : 2 }}
                 >
                   {expanded() ? resultText() : resultPreview()}
@@ -176,7 +182,7 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
                   testID={`tool-result-toggle-${row().index}`}
                   label={expanded() ? "收起" : "展开"}
                   tone="ghost"
-                  class="h-6 px-1.5"
+                  class="min-h-7 px-2"
                   onPress={() => expanded.set(!expanded())}
                 />
               </View>
@@ -290,7 +296,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
 
     return (
       <View
-        class="gap-1"
+        class="gap-1.5"
         style={{
           maxWidth: isTerminalIdiom
             ? undefined
@@ -305,13 +311,8 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
         }}
       >
         <View
-          class="gap-2 rounded-2xl px-4 py-3"
-          style={{
-            maxWidth: "100%",
-            backgroundColor: message().is_user
-              ? token("primary")
-              : token("muted"),
-          }}
+          class={message().is_user ? chat.bubbleUser : chat.bubbleAssistant}
+          style={{ maxWidth: "100%" }}
         >
           <View class="flex-row flex-wrap items-center gap-2">
             {!message().is_user ? (
@@ -327,13 +328,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               />
             ) : null}
             <Text
-              class="text-xs font-medium"
-              style={{
-                color: message().is_user
-                  ? token("primary-foreground")
-                  : token("muted-foreground"),
-                opacity: 0.85,
-              }}
+              class={message().is_user ? chat.metaUser : chat.metaAssistant}
             >
               {message().is_user
                 ? "你"
@@ -346,13 +341,9 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
             {preferences().show_timestamps && message().send_date ? (
               <Text
                 testID={`message-timestamp-${index()}`}
-                class="text-[11px]"
-                style={{
-                  color: message().is_user
-                    ? token("primary-foreground")
-                    : token("muted-foreground"),
-                  opacity: 0.7,
-                }}
+                class={`${type.caption2} ${
+                  message().is_user ? "text-primary-foreground" : "text-tertiary-label"
+                }`}
               >
                 {message().send_date}
               </Text>
@@ -360,7 +351,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
             {message().visibility !== "visible" ? (
               <Text
                 testID={`message-visibility-${index()}`}
-                class="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                class={`rounded-full bg-fill px-2 py-0.5 ${type.caption2} text-secondary-label`}
               >
                 {message().visibility === "hidden" ? "隐藏" : "仅提示词"}
               </Text>
@@ -370,14 +361,14 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
           {liveReasoning() ? (
             <View
               testID={`message-reasoning-${index()}`}
-              class="gap-1 rounded-lg bg-foreground/5 p-2"
+              class={chat.reasoning}
             >
-              <Text class="text-xs font-medium text-muted-foreground">
+              <Text class={`${type.caption1} font-semibold text-secondary-label`}>
                 思考过程
               </Text>
               <Text
                 testID={`message-reasoning-live-${index()}`}
-                class="text-xs text-muted-foreground"
+                class={`${type.footnote} text-secondary-label`}
               >
                 {liveReasoning()}
               </Text>
@@ -385,7 +376,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
           ) : !regenerating() && message().extra?.reasoning ? (
             <View
               testID={`message-reasoning-${index()}`}
-              class="gap-1 rounded-lg bg-foreground/5 p-2"
+              class={chat.reasoning}
             >
               <ActionButton
                 testID={`toggle-reasoning-${index()}`}
@@ -402,7 +393,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 }
               />
               {reasoningExpanded() ? (
-                <Text class="text-xs text-muted-foreground">
+                <Text class={`${type.footnote} text-secondary-label`}>
                   {message().extra?.reasoning}
                 </Text>
               ) : null}
@@ -419,7 +410,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 onChange={(event: { value: string }) =>
                   session.ui.editingText.set(event.value)
                 }
-                class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
+                class="w-full rounded-control bg-transparent px-0 py-1 text-body text-foreground"
                 style={{ minHeight: 88 }}
               />
               <View class="flex-row justify-end gap-2">
@@ -456,21 +447,18 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               </View>
             </View>
           ) : message().is_user ? (
-            <Text
-              class="text-sm"
-              style={{ color: token("primary-foreground") }}
-            >
+            <Text class={`${type.body} text-primary-foreground`}>
               {display()}
             </Text>
           ) : (
             <TextView
-              class="text-sm"
+              class={`${type.body} text-card-foreground`}
               markdown={display()}
               selectable
               options={{ streaming: isStreamingRow() }}
               streamingCaret={
                 isStreamingRow() ? (
-                  <Text class="text-sm text-muted-foreground">▍</Text>
+                  <Text class={`${type.body} text-secondary-label`}>▍</Text>
                 ) : undefined
               }
             />
@@ -484,7 +472,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
           {isTranslating() ? (
             <Text
               testID={`translation-busy-${index()}`}
-              class="text-xs text-muted-foreground"
+              class={`${type.footnote} text-secondary-label`}
             >
               {t("chat.translating")}
             </Text>
@@ -492,16 +480,14 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
           {message().extra?.translation?.text ? (
             <View
               testID={`message-translation-${index()}`}
-              class="gap-0.5 border-t border-border/60 pt-1.5"
+              class={`gap-1 border-t pt-2 ${
+                message().is_user ? "border-primary-foreground/25" : "border-separator"
+              }`}
             >
               <Text
-                class="text-[11px] font-medium"
-                style={{
-                  color: message().is_user
-                    ? token("primary-foreground")
-                    : token("muted-foreground"),
-                  opacity: 0.75,
-                }}
+                class={`${type.caption2} font-medium ${
+                  message().is_user ? "text-primary-foreground" : "text-secondary-label"
+                }`}
               >
                 {t("chat.translation.label")}
                 {message().extra?.translation?.target_language
@@ -509,12 +495,9 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                   : ""}
               </Text>
               <Text
-                class="text-sm"
-                style={{
-                  color: message().is_user
-                    ? token("primary-foreground")
-                    : token("card-foreground"),
-                }}
+                class={`${type.subhead} ${
+                  message().is_user ? "text-primary-foreground" : "text-card-foreground"
+                }`}
               >
                 {message().extra?.translation?.text}
               </Text>
@@ -527,7 +510,9 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
             <View class="flex-row items-center justify-end gap-1">
               <ActionButton
                 testID={`swipe-prev-${index()}`}
-                label="‹"
+                label="上一个"
+                icon="chevronLeft"
+                hideLabel
                 tone="ghost"
                 size="lg"
                 accessibilityLabel="上一个候选回复"
@@ -551,13 +536,15 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               />
               <Text
                 testID={`swipe-indicator-${index()}`}
-                class="text-sm font-medium text-muted-foreground"
+                class={`${type.footnote} font-medium text-secondary-label`}
               >
                 {`${swipePos() + 1}/${swipes().length}`}
               </Text>
               <ActionButton
                 testID={`swipe-next-${index()}`}
-                label="›"
+                label="下一个"
+                icon="chevronRight"
+                hideLabel
                 tone="ghost"
                 size="lg"
                 accessibilityLabel="下一个候选回复"
@@ -585,15 +572,14 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
 
         {!isEditing() && !row().live ? (
           <View
-            class="flex-row flex-wrap items-center gap-1"
-            style={{
-              justifyContent: message().is_user ? "flex-end" : "flex-start",
-            }}
+            class={`${chat.actionBar} ${
+              message().is_user ? "justify-end" : "justify-start"
+            }`}
           >
             {!message().is_user && cacheHitLabel() ? (
               <Text
                 testID={`message-cache-hit-${index()}`}
-                class="px-1 text-[11px] text-muted-foreground"
+                class={`px-1 ${type.caption2} text-tertiary-label`}
               >
                 {cacheHitLabel()}
               </Text>
@@ -602,7 +588,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               testID={`message-copy-${index()}`}
               label="复制"
               tone="ghost"
-              class="h-7 px-2"
+              class="min-h-7 px-2"
               onPress={() => runAction("copy")}
             />
             {!message().is_user && isLast() && !sending() ? (
@@ -610,7 +596,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 testID={`message-regenerate-${index()}`}
                 label="重新生成"
                 tone="ghost"
-                class="h-7 px-2"
+                class="min-h-7 px-2"
                 onPress={() => runAction("regenerate")}
               />
             ) : null}
@@ -618,7 +604,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               testID={`message-more-${index()}`}
               tone="ghost"
               accessibilityLabel="消息操作"
-              class="h-7 px-2"
+              class="min-h-7 px-2"
               items={actionItems()}
               onSelect={runAction}
             />
@@ -627,11 +613,11 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
         {tokenDialogOpen() ? (
           <View
             testID="token-probabilities-dialog"
-            class="gap-2 rounded-xl bg-foreground/5 p-2.5"
+            class={`gap-2.5 rounded-control bg-fill-tertiary p-3`}
             style={{ width: 380, maxWidth: "100%" }}
           >
             <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-xs font-semibold text-card-foreground">
+              <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 Token 概率与局部候选
               </Text>
               <ActionButton
@@ -642,7 +628,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 onPress={() => session.ui.tokenDialogIndex.set(-1)}
               />
             </View>
-            <Text class="text-xs text-muted-foreground">
+            <Text class={`${type.footnote} text-secondary-label`}>
               点击候选 Token 替换该位置并保存消息。
             </Text>
             <Each
@@ -658,13 +644,13 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 return (
                   <View
                     testID={`token-row-${tokenIndex()}`}
-                    class="gap-1 rounded-xl bg-foreground/5 p-2"
+                    class="gap-1.5 rounded-control bg-card p-2.5"
                   >
                     <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-xs font-medium text-card-foreground">
+                      <Text class={`${type.footnote} font-medium text-card-foreground`}>
                         {JSON.stringify(entry().token)}
                       </Text>
-                      <Text class="text-xs text-muted-foreground">
+                      <Text class={`${type.footnote} text-secondary-label`}>
                         {(entry().probability * 100).toFixed(1)}%
                       </Text>
                     </View>

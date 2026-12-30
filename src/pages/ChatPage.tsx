@@ -20,6 +20,7 @@ import { ChatHeader } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { ChatContext, useChat } from "./chat/context";
 import { createChatSession } from "./chat/session";
+import { layout, surface, type } from "../styles";
 
 export function ChatPage() {
   const chat = createChatSession();
@@ -41,7 +42,7 @@ function ChatPageContent() {
           {!isCompact() && ui.sidebarCollapsed() ? (
             <View
               testID="chat-sidebar-rail"
-              class="items-center gap-1 border-r border-border bg-card px-1.5 py-2"
+              class="items-center gap-1.5 border-r border-separator bg-sidebar px-2 py-3"
             >
               <ActionButton
                 testID="toggle-sidebar"
@@ -69,11 +70,12 @@ function ChatPageContent() {
         </View>
       ) : (
         <EmptyState icon="chat" title={t("chat.emptyTitle")} class="flex-1">
-          <Text class="text-xs text-muted-foreground">
+          <Text class={`${type.footnote} text-secondary-label`}>
             在左侧选择一个角色开始聊天，或导入角色卡。
           </Text>
           <ActionButton
             label={t("chat.importCharacter")}
+            icon="import"
             tone="primary"
             size="md"
             disabled={importing()}

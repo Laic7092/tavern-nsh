@@ -5,7 +5,8 @@ import { activePromptPresetId, config, deletePromptPreset, loadPromptPresets, im
 import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import type { PromptLayer, PromptPreset, PromptPresetRecord, PromptPreviewDetail, RegexScript } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, ItemContextMenu, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, IconTile, ItemContextMenu, MoreMenu, PageScaffold, SectionCard, SectionHeader, SwitchControl, FormRow } from "../components/ui";
+import { surface, type } from "../styles";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 
 import { type HeaderAction } from "../headerActions";
@@ -546,32 +547,36 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   const content = (
     <PageScaffold testID="prompt-panel" maxWidth={920}>
 
-      <View class="gap-3">
-        <View class="flex-row flex-wrap items-center justify-between gap-2 px-1">
-          <Text class="text-sm font-semibold text-card-foreground">预设库</Text>
-          {props.embedded ? null : (
-            <View class="flex-row flex-wrap items-center gap-2">
-              <ActionButton
-                testID="prompt-new-preset"
-                label="新建预设"
-                tone="primary"
-                disabled={presetSaving() || presetImporting()}
-                onPress={beginNewPreset}
-              />
-              <ActionButton
-                testID="import-prompt-preset"
-                label="导入预设"
-                tone="outline"
-                disabled={presetImporting() || presetSaving()}
-                onPress={() => void importPreset()}
-              />
-            </View>
-          )}
-        </View>
-        <View testID="prompt-preset-panel" class="gap-0">
+      <View class="gap-2.5">
+        <SectionHeader
+          title="预设库"
+          action={
+            props.embedded ? undefined : (
+              <View class="flex-row flex-wrap items-center gap-2">
+                <ActionButton
+                  testID="prompt-new-preset"
+                  label="新建预设"
+                  icon="add"
+                  tone="primary"
+                  disabled={presetSaving() || presetImporting()}
+                  onPress={beginNewPreset}
+                />
+                <ActionButton
+                  testID="import-prompt-preset"
+                  label="导入预设"
+                  icon="import"
+                  tone="outline"
+                  disabled={presetImporting() || presetSaving()}
+                  onPress={() => void importPreset()}
+                />
+              </View>
+            )
+          }
+        />
+        <View testID="prompt-preset-panel" class="gap-0 overflow-hidden rounded-card border border-separator bg-card">
           <Text
             testID="prompt-preset-summary"
-            class="px-1 text-xs text-muted-foreground"
+            class={`px-1 ${type.footnote} text-secondary-label`}
           >
             {config().prompt_preset
               ? `当前预设：${config().prompt_preset!.name} · ${
@@ -588,11 +593,11 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
 
           <View
             testID="prompt-preset-default-row"
-            class={`flex-row items-center gap-3 px-4 py-2.5 ${
-              !activePromptPresetId() ? "bg-muted" : ""
+            class={`min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
+              !activePromptPresetId() ? "bg-selection" : ""
             }`}
           >
-            <Text class="flex-1 text-sm font-medium text-card-foreground">
+            <Text class="flex-1 text-subhead font-medium text-card-foreground">
               内置默认
             </Text>
             {activePromptPresetId() ? (
@@ -607,16 +612,16 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               />
             ) : null}
           </View>
-          <View class="h-px bg-border/60" />
+          <View class={surface.insetSeparator} />
 
           {promptPresetsLoading() && promptPresets().length === 0 ? (
-            <Text class="px-1 py-2 text-xs text-muted-foreground">
+            <Text class="px-1 py-2 text-footnote text-secondary-label">
               正在读取预设列表…
             </Text>
           ) : null}
 
           {!promptPresetsLoading() && promptPresets().length === 0 ? (
-            <Text class="px-4 py-5 text-center text-xs text-muted-foreground">
+            <Text class="px-4 py-5 text-center text-footnote text-secondary-label">
               还没有自定义预设
             </Text>
           ) : null}
@@ -624,7 +629,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           <Each of={promptPresets()} key={(preset) => preset.id}>
             {(preset, index) => (
               <>
-              {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+              {index() > 0 ? <View class={surface.insetSeparator} /> : null}
               <ItemContextMenu
                 testID={`prompt-preset-context-menu-${preset().name}`}
                 actions={[
@@ -668,11 +673,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 trigger={
               <View
                 testID={`prompt-preset-row-${preset().name}`}
-                class={`gap-2.5 px-4 py-2.5 ${
-                  selectedPresetId() === preset().id ? "bg-muted" : ""
+                class={`min-h-12 gap-2 px-4 py-2.5 active:opacity-75 ${
+                  selectedPresetId() === preset().id ? "bg-selection" : ""
                 }`}
               >
                 <View class="flex-row items-center gap-2">
+                  <IconTile icon="prompt" tone="purple" />
                   <View
                     testID={`prompt-preset-select-${preset().name}`}
                     role="button"
@@ -683,10 +689,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                     onPress={() => selectPreset(preset())}
                     class="flex-1 gap-0.5 active:opacity-80"
                   >
-                    <Text class="text-sm font-medium text-card-foreground">
+                    <Text class={`${type.headline} text-card-foreground`}>
                       {preset().name}
                     </Text>
-                    <Text class="text-xs text-muted-foreground">
+                    <Text class={`${type.footnote} text-secondary-label`}>
                       {presetLayerCount(preset())} 层
                     </Text>
                   </View>
@@ -749,21 +755,21 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           />
         </View>
         <View class="gap-2">
-          <Text class="text-xs font-medium text-muted-foreground">
+          <Text class={`${type.footnote} font-medium text-secondary-label`}>
             发送顺序
           </Text>
           <Each of={presetLayers()} key={(layer) => layer.id}>
             {(layer, index) => (
               <View
                 testID={`prompt-layer-${index()}`}
-                class="gap-2.5 rounded-xl bg-foreground/5 px-3 py-2.5"
+                class="gap-2.5 rounded-control bg-fill-tertiary px-3 py-2.5"
               >
                 <View class="flex-row items-center justify-between gap-2">
                   <View class="flex-1 gap-0.5" style={{ minWidth: 160 }}>
-                    <Text class="text-sm font-medium text-card-foreground">
+                    <Text class="text-subhead font-medium text-card-foreground">
                       {index() + 1}. {layerLabel(layer())}
                     </Text>
-                    <Text class="text-xs text-muted-foreground">
+                    <Text class={`${type.footnote} text-secondary-label`}>
                       {layer().injection_position === 1
                         ? `深度注入 ${layer().injection_depth ?? 0}`
                         : sectionLabel(layer().section)}{" "}
@@ -793,7 +799,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   </View>
                 </View>
                 {expandedIndex() === index() ? (
-                  <View class="gap-3 border-t border-border pt-3">
+                  <View class="gap-3 border-t border-separator pt-3">
                     <View class="flex-row flex-wrap items-center gap-1.5">
                       <ChoiceGroup
                         accessibilityLabel="提示词角色"
@@ -942,7 +948,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           minHeight={72}
           onChange={(value) => postHistory.set(value)}
         />
-        <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-separator pt-3">
           <View class="flex-row flex-wrap items-center gap-2">
             <ActionButton
               testID="reload-prompt-preset"
@@ -983,24 +989,24 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           <View testID="prompt-preview-panel" class="gap-3">
             <View
               testID="prompt-preview-summary"
-              class="gap-2 rounded-xl bg-foreground/5 p-3.5"
+              class="gap-2 rounded-control bg-fill-tertiary p-3.5"
             >
               <View class="flex-row flex-wrap items-center gap-2">
                 <Badge tone="primary">
-                  <Text class="text-xs">
+                  <Text class="text-footnote">
                     稳定前缀 {preview()!.prefix_len} / 总消息{" "}
                     {preview()!.messages.length}
                   </Text>
                 </Badge>
                 <Badge tone="secondary">
-                  <Text class="text-xs">
+                  <Text class="text-footnote">
                     预设 {preview()!.preset_name ?? "内置默认"}
                   </Text>
                 </Badge>
               </View>
               <Text
                 testID="prompt-prefix-hash"
-                class="text-xs text-muted-foreground"
+                class={`${type.footnote} text-secondary-label`}
               >
                 prefix hash: {preview()!.prefix_hash}
               </Text>
@@ -1009,7 +1015,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               {(message, index) => (
                 <View
                   testID={`prompt-preview-message-${index()}`}
-                  class="gap-2 rounded-xl bg-foreground/5 p-3.5"
+                  class="gap-2 rounded-control bg-fill-tertiary p-3.5"
                 >
                   <View class="flex-row flex-wrap items-center gap-2">
                     <View
@@ -1017,12 +1023,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                       style={{ backgroundColor: roleColor(message().role) }}
                     />
                     <Text
-                      class="text-xs font-semibold"
+                      class="text-footnote font-semibold"
                       style={{ color: roleColor(message().role) }}
                     >
                       {roleLabel(message().role)}
                     </Text>
-                    <Text class="text-xs text-muted-foreground">
+                    <Text class={`${type.footnote} text-secondary-label`}>
                       #{index() + 1}
                     </Text>
                     <Badge
@@ -1030,7 +1036,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                         index() < preview()!.prefix_len ? "primary" : "outline"
                       }
                     >
-                      <Text class="text-xs">
+                      <Text class="text-footnote">
                         {index() < preview()!.prefix_len
                           ? "固定前缀"
                           : "对话历史 / 尾部"}
@@ -1038,7 +1044,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                     </Badge>
                   </View>
                   <TextView
-                    class="text-sm"
+                    class="text-subhead"
                     markdown={message().content}
                     selectable
                   />
@@ -1055,7 +1061,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         openSignal={modulesOpen}
       >
         <View testID="prompt-modules-panel" class="gap-4">
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
+          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
             <SwitchControl
               testID="prompt-author-note-enabled"
               checked={authorNoteEnabled()}
@@ -1093,7 +1099,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </View>
           </View>
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
+          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
             <SwitchControl
               testID="prompt-context-template-enabled"
               checked={contextTemplateEnabled()}
@@ -1122,7 +1128,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </FormRow>
           </View>
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
+          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
             <SwitchControl
               testID="prompt-instruct-enabled"
               checked={instructEnabled()}
@@ -1219,8 +1225,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
-            <Text class="text-xs font-medium text-muted-foreground">
+          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+            <Text class={`${type.footnote} font-medium text-secondary-label`}>
               辅助指令
             </Text>
             <Field
@@ -1253,7 +1259,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
 
-          <View class="gap-2 rounded-xl bg-foreground/5 p-3">
+          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
             <Field
               label="自定义停止词（每行一个）"
               testID="prompt-stop-strings"
@@ -1278,7 +1284,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </View>
           </View>
 
-          <View class="flex-row justify-end border-t border-border pt-3">
+          <View class="flex-row justify-end border-t border-separator pt-3">
             <ActionButton
               testID="save-prompt-modules"
               label={modulesSaving() ? "保存中…" : "保存模块设置"}

@@ -15,25 +15,23 @@ import { playFeedbackSound } from "./src/sound";
 import { importPrompt } from "./src/filePicker";
 import { loadQuickReplySets } from "./src/quickReplies";
 import { t } from "./src/i18n";
+import { layout, surface, type } from "./src/styles";
 
 function Surface(props: { title: string; testID?: string; maxWidth?: number; children: JSX.Element }) {
   if (isCompact()) return props.children;
   return (
-    <View
-      testID="app-overlay"
-      class="flex-1 flex-col items-center justify-center bg-black/25 p-5"
-    >
+    <View testID="app-overlay" class={surface.scrim}>
       <View
         testID="overlay-panel"
-        class="flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
-        style={{ width: "100%", maxWidth: props.maxWidth ?? 1180, maxHeight: "100%" }}
+        class={surface.overlayPanel}
+        style={{ width: "100%", maxWidth: props.maxWidth ?? 1240, maxHeight: "100%" }}
       >
         <View
           testID="overlay-header"
-          class="flex-row items-center gap-3 border-b border-border bg-card px-3 py-2.5"
+          class={`min-h-14 flex-row items-center gap-3 px-5 py-2.5 ${surface.chrome}`}
         >
           <Text
-            class="flex-1 text-sm font-semibold text-card-foreground"
+            class={`flex-1 ${type.title3} text-foreground`}
             style={{ numberOfLines: 1 }}
           >
             {props.title}
@@ -45,7 +43,7 @@ function Surface(props: { title: string; testID?: string; maxWidth?: number; chi
             icon="close"
             hideLabel
             tone="ghost"
-            class="h-8 w-8 rounded-lg px-0"
+            class="h-9 w-9 rounded-full px-0"
             onPress={closeOverlay}
           />
         </View>
@@ -123,7 +121,7 @@ function App() {
   return (
     <View
       testID="app-root"
-      class="flex-1 bg-background"
+      class={`flex-1 bg-background`}
       style={{
         flexDirection: "column",
         // The app stack only hosts transitions; every route owns its own

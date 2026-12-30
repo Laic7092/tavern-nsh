@@ -1,4 +1,4 @@
-import { effect, Image, signal, Text, View } from "nsh";
+import { effect, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
@@ -6,6 +6,7 @@ import { characterSprites, ensureCharacterSprites, importCharacterSprite, remove
 import { t } from "../i18n";
 import type { CharacterItem } from "../types";
 import { ActionButton, Field, SectionCard, FormRow } from "./ui";
+import { AppIcon } from "../icons";
 
 import { toastSignal } from "../toast";
 import { formatAttachmentSize } from "../attachments";
@@ -91,7 +92,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
       {readOnly() ? (
         <Text
           testID="sprite-readonly-note"
-          class="text-xs text-muted-foreground"
+          class="text-footnote text-secondary-label"
         >
           内置表情由系统维护，不可修改。
         </Text>
@@ -120,7 +121,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
       {rows().length === 0 ? (
         <Text
           testID="sprite-empty"
-          class="text-xs text-muted-foreground"
+          class="text-footnote text-secondary-label"
         >
           {t("characters.spriteEmpty")}
         </Text>
@@ -130,22 +131,22 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
             {(row) => (
               <View
                 testID={`sprite-row-${row().emotion}`}
-                class="w-24 gap-1"
+                class="w-24 gap-1.5"
               >
                 <View class="relative">
                   {row().data_url ? (
                     <Image
                       testID={`sprite-preview-${row().emotion}`}
                       src={row().data_url ?? undefined}
-                      class="overflow-hidden rounded-xl"
+                      class="overflow-hidden rounded-control"
                       style={{ width: 96, height: 96 }}
                     />
                   ) : (
                     <View
-                      class="items-center justify-center rounded-xl bg-foreground/5"
+                      class="items-center justify-center rounded-control bg-fill-tertiary"
                       style={{ width: 96, height: 96 }}
                     >
-                      <Text class="text-xs text-muted-foreground">?</Text>
+                      <Text class="text-footnote text-secondary-label">?</Text>
                     </View>
                   )}
                   {!readOnly() ? (
@@ -169,18 +170,18 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
                         height: 24,
                       }}
                     >
-                      <Text class="text-xs text-muted-foreground">×</Text>
+                      <AppIcon name="close" size={11} color={token("secondary-label")} />
                     </Button>
                   ) : null}
                 </View>
                 <Text
-                  class="text-xs font-medium text-card-foreground"
+                  class="text-caption1 font-medium text-card-foreground"
                   style={{ numberOfLines: 1 }}
                 >
                   {row().emotion}
                 </Text>
                 <Text
-                  class="text-[10px] text-muted-foreground"
+                  class="text-caption2 text-tertiary-label"
                   style={{ numberOfLines: 1 }}
                 >
                   {row().name} · {formatAttachmentSize(row().size)}

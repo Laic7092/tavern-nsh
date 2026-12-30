@@ -1,4 +1,4 @@
-import { colorScheme, Image, Scroll, safeArea, Text, View } from "nsh";
+import { colorScheme, Image, Scroll, safeArea, Text, token, View } from "nsh";
 import { Input } from "nsh/base";
 import { ActionButton, Field, MoreMenu } from "../../components/ui";
 import {
@@ -19,6 +19,7 @@ import { chatWidthStyle } from "../../preferences";
 import { formatAttachmentSize, isImageAttachment } from "../../attachments";
 import { executeQuickReply } from "../../slashCommands";
 import { useChat } from "./context";
+import { chat as chatRecipe, surface, type } from "../../styles";
 
 export function ChatComposer() {
   const chat = useChat();
@@ -49,42 +50,26 @@ export function ChatComposer() {
     };
   };
 
-  const composerFallbackStyle = () => {
-    const dark = colorScheme() === "dark";
-    return {
-      backgroundColor: dark ? "rgba(32,32,36,0.52)" : "rgba(255,255,255,0.48)",
-      backdropFilter: "blur(32px) saturate(190%)",
-      overflow: "hidden" as const,
-      boxShadow: [
-        {
-          x: 0,
-          y: 12,
-          blur: 32,
-          spread: 0,
-          color: dark ? "rgba(0,0,0,0.42)" : "rgba(15,23,42,0.18)",
-        },
-        {
-          x: 0,
-          y: 1,
-          blur: 1,
-          spread: 0,
-          color: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.65)",
-        },
-      ],
-    };
-  };
-  const composerGlassStyle = () => {
-    const dark = colorScheme() === "dark";
-    return {
-      glassTintColor: dark
-        ? "rgba(32,32,36,0.52)"
-        : "rgba(255,255,255,0.48)",
-      backdropFilter: "blur(32px) saturate(190%)",
-      glassEffect: "regular" as const,
-      overflow: "hidden" as const,
-    };
-  };
-
+  const composerFallbackStyle = () => ({
+    backgroundColor: token("glass-background"),
+    backdropFilter: "blur(32px) saturate(190%)",
+    overflow: "hidden" as const,
+    boxShadow: [
+      {
+        x: 0,
+        y: 12,
+        blur: 32,
+        spread: 0,
+        color: token("scrim"),
+      },
+    ],
+  });
+  const composerGlassStyle = () => ({
+    glassTintColor: token("glass-background"),
+    backdropFilter: "blur(32px) saturate(190%)",
+    glassEffect: "regular" as const,
+    overflow: "hidden" as const,
+  });
 
   return (
                 <View style={composerDockStyle()}>
@@ -100,9 +85,9 @@ export function ChatComposer() {
                   {chat.media.imageDialogOpen() && currentChat() ? (
                     <View
                       testID="image-gen-dialog"
-                      class="gap-2 rounded-2xl bg-foreground/5 p-3"
+                      class={chatRecipe.composerTray}
                     >
-                      <Text class="text-sm font-semibold text-card-foreground">
+                      <Text class={`${type.headline} text-card-foreground`}>
                         {t("chat.imageDialogTitle")}
                       </Text>
                       <Field
@@ -138,18 +123,18 @@ export function ChatComposer() {
                   {chat.ui.quickTrayOpen() && currentChat() ? (
                     <View
                       testID="composer-quick-tray"
-                      class="gap-2 rounded-2xl bg-foreground/5 p-3"
+                      class={chatRecipe.composerTray}
                     >
                       <View class="flex-row items-center justify-between gap-2">
-                        <Text class="text-xs font-semibold text-card-foreground">
+                        <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                           快捷回复
                         </Text>
-                        <Text class="text-[11px] text-muted-foreground">
+                        <Text class={`${type.caption2} text-secondary-label`}>
                           点按使用
                         </Text>
                       </View>
                       {chat.data.quickItems().length === 0 ? (
-                        <Text class="text-xs text-muted-foreground">
+                        <Text class={`${type.footnote} text-secondary-label`}>
                           还没有启用的快捷回复，可在面板的「快捷回复」中添加。
                         </Text>
                       ) : (
@@ -185,7 +170,8 @@ export function ChatComposer() {
                       <View class="flex-row justify-end">
                         <ActionButton
                           testID="scroll-to-bottom"
-                          label="↓ 回到底部"
+                          label="回到底部"
+                          icon="arrowDown"
                           tone="outline"
                           class="rounded-full"
                           onPress={() => chat.scroll.scrollToBottom()}
@@ -196,9 +182,9 @@ export function ChatComposer() {
                   currentChat()?.file_name === deletedMessage()!.file ? (
                     <View
                       testID="undo-delete-bar"
-                      class="flex-row items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-2"
+                      class="flex-row items-center justify-between gap-2 rounded-control border border-separator bg-card px-3 py-2 shadow-overlay"
                     >
-                      <Text class="flex-1 text-xs text-secondary-foreground">
+                      <Text class={`flex-1 ${type.footnote} text-card-foreground`}>
                         已删除一条消息
                       </Text>
                       <View class="flex-row items-center gap-1.5">
@@ -219,7 +205,7 @@ export function ChatComposer() {
                   ) : null}
                   <View
                     testID="chat-composer"
-                    class="gap-2 rounded-[28px] p-1.5"
+                    class={chatRecipe.composer}
                     style={
                       usesLiquidGlass()
                         ? composerGlassStyle()
@@ -229,13 +215,13 @@ export function ChatComposer() {
                   {pendingAttachments().length > 0 ? (
                     <View
                       testID="pending-attachments"
-                      class="flex-row flex-wrap gap-2 px-1 pt-1"
+                      class="flex-row flex-wrap gap-2 px-1.5 pt-1.5"
                     >
                       <Each of={pendingAttachments()} key={(attachment) => attachment.id}>
                         {(attachment, index) => (
                           <View
                             testID={`pending-attachment-${index()}`}
-                            class="flex-row items-center gap-2 rounded-xl bg-foreground/5 px-2 py-1.5"
+                            class="flex-row items-center gap-2 rounded-control bg-card px-2 py-1.5"
                             style={{ maxWidth: "100%" }}
                           >
                             {isImageAttachment(attachment()) &&
@@ -243,28 +229,30 @@ export function ChatComposer() {
                               <Image
                                 testID={`pending-attachment-image-${index()}`}
                                 src={attachment().data_url!}
-                                class="overflow-hidden rounded-lg"
+                                class="overflow-hidden rounded-control"
                                 style={{ width: 30, height: 30 }}
                               />
                             ) : null}
                             <View class="gap-0.5" style={{ minWidth: 0, flexShrink: 1 }}>
                               <Text
-                                class="text-xs text-card-foreground"
+                                class={`${type.footnote} text-card-foreground`}
                                 style={{ numberOfLines: 1 }}
                               >
                                 {attachment().name}
                               </Text>
-                              <Text class="text-[10px] text-muted-foreground">
+                              <Text class={`${type.caption2} text-tertiary-label`}>
                                 {formatAttachmentSize(attachment().size)}
                               </Text>
                             </View>
                             <ActionButton
                               testID={`remove-pending-attachment-${index()}`}
-                              label="×"
+                              label="移除"
+                              icon="close"
+                              hideLabel
                               tone="ghost"
                               accessibilityLabel="移除待发送附件"
                               hitSlop={6}
-                              class="h-7 px-2"
+                              class="h-8 w-8 rounded-full px-0"
                               disabled={sending()}
                               onPress={() =>
                                 removePendingAttachment(attachment().id)
@@ -275,7 +263,7 @@ export function ChatComposer() {
                       </Each>
                     </View>
                   ) : null}
-                  <View class="flex-row items-end gap-1">
+                  <View class="flex-row items-end gap-1.5">
                     <MoreMenu
                       testID="chat-input-actions"
                       accessibilityLabel={t("chat.quickActions")}
@@ -368,7 +356,7 @@ export function ChatComposer() {
                         draft.set(event.value);
                         if (event.value === "/") chat.ui.quickTrayOpen.set(true);
                       }}
-                      class="flex-1 border-0 bg-transparent px-2 py-2 text-sm text-foreground"
+                      class="flex-1 border-0 bg-transparent px-2.5 py-2 text-body text-foreground"
                       style={{
                         minHeight: 40,
                         maxHeight: isCompact() ? 110 : 140,
@@ -380,18 +368,22 @@ export function ChatComposer() {
                       <ActionButton
                         testID="cancel-button"
                         label={t("chat.stop")}
+                        icon="stop"
                         tone="destructive"
                         size="md"
-                        class="h-10 rounded-full px-4"
+                        accessibilityLabel={t("chat.stop")}
+                        class="min-h-10 rounded-full px-4"
                         onPress={cancelGeneration}
                       />
                     ) : (
                       <ActionButton
                         testID="send-button"
                         label={t("chat.send")}
+                        icon="send"
                         tone="primary"
                         size="md"
-                        class="h-10 rounded-full px-4"
+                        accessibilityLabel={t("chat.send")}
+                        class="min-h-10 rounded-full px-4"
                         disabled={
                           draft().trim() === "" &&
                           pendingAttachments().length === 0

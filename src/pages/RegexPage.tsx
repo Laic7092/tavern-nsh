@@ -1,9 +1,11 @@
-import { List, signal, Text, View } from "nsh";
+import { List, signal, Text, token, View } from "nsh";
 import { createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { closeOverlay } from "../store";
 import { deleteRegexScript, loadRegexScripts, nextRegexScriptId, previewRegexScript, regexError, regexNotice, regexScripts, regexScriptsLoading, saveRegexScript, type RegexScript, type RegexTarget } from "../regexScripts";
-import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, ItemContextMenu, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, IconTile, ItemContextMenu, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { AppIcon } from "../icons";
+import { surface, type } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -177,7 +179,13 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
   const listView = (
     <>
       {isCompact() ? null : (
-        <View class="flex-row items-center justify-end border-b border-border px-4 py-3">
+        <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
+          <View class="flex-1 gap-0.5">
+            <Text class={type.title3}>正则脚本</Text>
+            <Text class={`${type.footnote} text-secondary-label`}>
+              {regexScripts().length} 个脚本
+            </Text>
+          </View>
           {newButton()}
         </View>
       )}
@@ -185,13 +193,13 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
         testID="regex-list"
         each={regexScripts()}
         keyExtractor={(script) => script.id}
-        estimatedItemSize={64}
-        class="flex-1"
+        estimatedItemSize={68}
+        class="flex-1 bg-background"
         contentClass="pb-4"
-        separator={<View class="h-px bg-border/60" />}
+        separator={<View class={surface.insetSeparator} />}
         empty={
           regexScriptsLoading() ? (
-            <Text class="px-2 py-4 text-xs text-muted-foreground">
+            <Text class={`px-4 py-4 ${type.footnote} text-secondary-label`}>
               正在读取正则脚本…
             </Text>
           ) : (
@@ -245,35 +253,37 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
           <View
             testID={`regex-script-${script().id}`}
             onPress={() => selectScript(script())}
-            class={`gap-1 px-4 py-2.5 active:bg-muted/60 ${
-              selectedId() === script().id
-                ? "bg-muted"
-                : ""
+            class={`min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
+              selectedId() === script().id ? "bg-selection" : "bg-background"
             }`}
           >
-            <View class="flex-row items-center gap-2">
+            <IconTile icon="wand" tone={script().enabled ? "purple" : "gray"} />
+            <View class="flex-1 gap-0.5">
+              <View class="flex-row items-center gap-2">
+                <Text
+                  class={`flex-1 ${type.headline} text-card-foreground`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  {script().name}
+                </Text>
+                {script().enabled ? (
+                  <Badge tone="success">
+                    <Text class={`${type.caption2} font-medium text-success`}>启用</Text>
+                  </Badge>
+                ) : (
+                  <Badge tone="muted">
+                    <Text class={`${type.caption2} font-medium text-secondary-label`}>停用</Text>
+                  </Badge>
+                )}
+              </View>
               <Text
-                class="flex-1 text-sm font-medium text-card-foreground"
+                class={`${type.footnote} text-secondary-label`}
                 style={{ numberOfLines: 1 }}
               >
-                {script().name}
+                {targetValue(script())} · /{script().find}/{script().flags}
               </Text>
-              {script().enabled ? (
-                <Badge tone="primary">
-                  <Text class="text-xs">启用</Text>
-                </Badge>
-              ) : (
-                <Badge tone="outline">
-                  <Text class="text-xs">停用</Text>
-                </Badge>
-              )}
             </View>
-            <Text
-              class="text-xs text-muted-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {targetValue(script())} · /{script().find}/{script().flags}
-            </Text>
+            <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
           </View>
             }
           />
@@ -291,13 +301,15 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
               <ActionButton
                 testID="regex-delete"
                 label="删除"
+                icon="delete"
+                tone="ghost"
                 onPress={() => void removeSelected()}
               />
             ) : null}
           </View>
         </View>
 
-              <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
+              <View class="gap-4 rounded-card border border-separator bg-card p-4">
                 <Field
                   label="名称"
                   testID="regex-name"
@@ -336,7 +348,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                     />
                   </View>
                   <View class="flex-1 gap-1.5">
-                    <Text class="text-xs font-medium text-muted-foreground">
+                    <Text class={`${type.footnote} font-medium text-secondary-label`}>
                       生效范围
                     </Text>
                     <ChoiceGroup
@@ -360,8 +372,8 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                 />
               </View>
 
-              <View class="gap-4 rounded-2xl bg-foreground/5 p-4">
-                <Text class="text-base font-semibold text-card-foreground">
+              <View class="gap-4 rounded-card border border-separator bg-card p-4">
+                <Text class={type.title3}>
                   测试预览
                 </Text>
                 <Field
@@ -387,12 +399,12 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                 {previewOutput() ? (
                   <View
                     testID="regex-preview-output"
-                    class="gap-1.5 rounded-xl bg-foreground/5 p-3.5"
+                    class="gap-1.5 rounded-control bg-fill-tertiary p-3.5"
                   >
-                    <Text class="text-xs font-semibold text-muted-foreground">
+                    <Text class="text-footnote font-semibold text-secondary-label">
                       替换结果
                     </Text>
-                    <Text class="text-sm text-foreground">
+                    <Text class="text-subhead text-foreground">
                       {previewOutput()}
                     </Text>
                   </View>

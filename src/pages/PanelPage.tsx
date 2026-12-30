@@ -3,11 +3,12 @@ import { Button } from "nsh/base";
 import { panelSection, selectPanelSection, type PanelSection } from "../store";
 import { isCompact } from "../adaptation";
 
-import { ActionButton } from "../components/ui";
+import { ActionButton, IconTile } from "../components/ui";
 import { AppIcon } from "../icons";
 import { SectionFrame } from "../components/SectionFrame";
 import { PANEL_ENTRIES, type PanelEntry } from "../panelEntries";
 import { t } from "../i18n";
+import { chrome, control, layout, surface, tileColor, type, type TileTone } from "../styles";
 import { CharactersPage } from "./CharactersPage";
 import { PersonaPage } from "./PersonaPage";
 import { WorldInfoPage } from "./WorldInfoPage";
@@ -19,6 +20,25 @@ import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } fro
 import { BackupPage } from "./BackupPage";
 
 const ALL_ENTRIES = PANEL_ENTRIES;
+
+function entryTone(entry: PanelEntry): TileTone {
+  switch (entry.icon) {
+    case "settings":
+      return "gray";
+    case "cloud":
+      return "blue";
+    case "prompt":
+      return "purple";
+    case "book":
+      return "orange";
+    case "palette":
+      return "green";
+    case "puzzle":
+      return "red";
+    default:
+      return "blue";
+  }
+}
 
 /**
  * A section stays mounted once visited; each condition only reads its own
@@ -45,28 +65,22 @@ function PanelEntryButton(props: {
       accessibilityLabel={t(entry.labelKey)}
       accessibilityState={{ selected: props.selected }}
       onPress={() => selectPanelSection(entry.section)}
-      class={`w-full flex-row items-center gap-2.5 rounded-lg px-2 py-2 active:opacity-80 ${
-        props.selected ? "bg-muted" : "bg-transparent"
+      class={`${chrome.sidebarRow} ${
+        props.selected ? chrome.sidebarRowSelected : ""
       }`}
     >
-      <View
-        class={`h-7 w-7 items-center justify-center rounded-md ${
-          props.selected ? "bg-primary/15" : "bg-muted"
-        }`}
-      >
-        <AppIcon
-          name={entry.icon}
-          size={14}
-          color={token(props.selected ? "primary" : "muted-foreground")}
-        />
-      </View>
+      <IconTile icon={entry.icon} tone={props.selected ? "blue" : entryTone(entry)} />
       <View class="flex-1 gap-0.5">
-        <Text class="text-left text-[13px] font-medium text-card-foreground">
+        <Text
+          class={`text-left ${type.subhead} font-medium ${
+            props.selected ? "text-primary" : "text-sidebar-foreground"
+          }`}
+        >
           {t(entry.labelKey)}
         </Text>
         {!props.hideDetail ? (
           <Text
-            class="text-left text-[11px] text-muted-foreground"
+            class={`text-left ${type.caption1} text-secondary-label`}
             style={{ numberOfLines: 1 }}
           >
             {t(entry.detailKey)}
@@ -100,12 +114,16 @@ function PanelSidebar() {
   return (
     <View
       testID="panel-sidebar"
-      class="flex-col border-r border-border bg-card"
-      style={{ width: 188 }}
+      class={`${layout.page} ${surface.sidebar}`}
+      style={{ width: 244 }}
     >
+      <View class="gap-1 px-4 pb-2 pt-4">
+        <Text class={type.title2}>面板</Text>
+        <Text class={type.footnote}>角色、提示词与生成设置</Text>
+      </View>
       <Scroll class="flex-1">
-        <View class="p-2">
-          <PanelEntries selected={panelSection()} hideDetail />
+        <View class="gap-1 px-2.5 pb-4">
+          <PanelEntries selected={panelSection()} />
         </View>
       </Scroll>
     </View>
@@ -138,23 +156,25 @@ function TabbedSection(props: {
       backTestID="panel-back"
       hidesBottomBarWhenPushed
     >
-      <View class="flex-1 flex-col">
-        <View
-          testID={`panel-subtabs-${props.section}`}
-          class="flex-row flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1.5"
-        >
-          <Each of={items} key={(tab) => tab.key}>
-            {(tab) => (
-              <ActionButton
-                testID={`panel-tab-${props.section}-${tab().key}`}
-                label={tab().label}
-                tone={active() === tab().key ? "primary" : "ghost"}
-                size="sm"
-                selected={active() === tab().key}
-                onPress={() => active.set(tab().key)}
-              />
-            )}
-          </Each>
+      <View class={layout.page}>
+        <View class={`${surface.chrome} px-4 py-2.5`}>
+          <View
+            testID={`panel-subtabs-${props.section}`}
+            class="flex-row flex-wrap items-center gap-1.5"
+          >
+            <Each of={items} key={(tab) => tab.key}>
+              {(tab) => (
+                <ActionButton
+                  testID={`panel-tab-${props.section}-${tab().key}`}
+                  label={tab().label}
+                  tone={active() === tab().key ? "primary" : "ghost"}
+                  size="sm"
+                  selected={active() === tab().key}
+                  onPress={() => active.set(tab().key)}
+                />
+              )}
+            </Each>
+          </View>
         </View>
         <View class="flex-1 flex-col">
           <Each of={items} key={(tab) => tab.key}>

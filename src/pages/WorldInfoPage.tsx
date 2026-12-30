@@ -4,7 +4,9 @@ import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
 import { addWorldEntry, config, currentChat, deleteWorldBook, deleteWorldEntry, exportWorldBook, importWorldBook, loadWorldBooks, messageOf, openWorldBook, runWorldScan, saveWorldEntry, saveWorldInfoSettings, selectedBookName, closeOverlay, toggleActiveWorldBook, worldBooks, worldEntries, worldError, worldLoading, worldNotice } from "../store";
 import type { WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, ItemContextMenu, MoreMenu, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, IconTile, ItemContextMenu, MoreMenu, SectionHeader, SwitchControl, FormRow } from "../components/ui";
+import { AppIcon } from "../icons";
+import { surface, type } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction } from "../headerActions";
@@ -229,9 +231,9 @@ function EntryEditor(props: {
   return (
     <View
       testID="world-entry-editor"
-      class="gap-4 rounded-2xl bg-primary/10 p-4"
+      class="gap-4 rounded-card border border-primary/30 bg-primary-soft p-4"
     >
-      <Text class="text-base font-semibold text-card-foreground">
+      <Text class="text-body font-semibold text-card-foreground">
         {props.isNew ? "新增条目" : "编辑条目"}
       </Text>
       <Field
@@ -259,7 +261,6 @@ function EntryEditor(props: {
       <CollapsibleCard
         title="高级字段"
         toggleTestID="toggle-world-entry-advanced"
-        class="p-4"
       >
       <FormRow gap="md">
         <View class="flex-1">
@@ -314,8 +315,8 @@ function EntryEditor(props: {
         />
       </View>
 
-      <View class="gap-3 rounded-xl bg-foreground/5 p-4">
-        <Text class="text-xs font-semibold text-muted-foreground">
+      <View class="gap-3 rounded-control bg-fill-tertiary p-4">
+        <Text class={`${type.caption1} font-semibold text-secondary-label`}>
           匹配规则与递归
         </Text>
         <View class="flex-row flex-wrap items-center gap-4">
@@ -339,7 +340,7 @@ function EntryEditor(props: {
           onChange={(value) => props.onChange({ secondaryKeys: value })}
         />
         <View class="flex-row flex-wrap items-center gap-2">
-          <Text class="text-xs text-muted-foreground">次关键词逻辑</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>次关键词逻辑</Text>
           <ChoiceGroup
             accessibilityLabel="次关键词逻辑"
             items={LOGIC_OPTIONS.map((option) => ({
@@ -354,7 +355,7 @@ function EntryEditor(props: {
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Text class="text-xs text-muted-foreground">大小写</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>大小写</Text>
           <ChoiceGroup
             accessibilityLabel="大小写"
             items={[
@@ -369,7 +370,7 @@ function EntryEditor(props: {
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Text class="text-xs text-muted-foreground">整词匹配</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>整词匹配</Text>
           <ChoiceGroup
             accessibilityLabel="整词匹配"
             items={[
@@ -407,8 +408,8 @@ function EntryEditor(props: {
         </View>
       </View>
 
-      <View class="gap-3 rounded-xl bg-foreground/5 p-4">
-        <Text class="text-xs font-semibold text-muted-foreground">
+      <View class="gap-3 rounded-control bg-fill-tertiary p-4">
+        <Text class={`${type.caption1} font-semibold text-secondary-label`}>
           分组、扫描深度与角色
         </Text>
         <FormRow gap="md">
@@ -486,7 +487,7 @@ function EntryEditor(props: {
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Text class="text-xs text-muted-foreground">注入位置</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>注入位置</Text>
           <ChoiceGroup
             accessibilityLabel="注入位置"
             items={POSITION_OPTIONS.map((option) => ({
@@ -501,7 +502,7 @@ function EntryEditor(props: {
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Text class="text-xs text-muted-foreground">注入角色</Text>
+          <Text class={`${type.footnote} text-secondary-label`}>注入角色</Text>
           <ChoiceGroup
             accessibilityLabel="注入角色"
             items={ROLE_OPTIONS.map((option) => ({
@@ -517,7 +518,7 @@ function EntryEditor(props: {
 
       </CollapsibleCard>
 
-      <View class="flex-row justify-end gap-2 border-t border-border pt-4">
+      <View class="flex-row justify-end gap-2 border-t border-separator pt-4">
         <ActionButton
           testID="cancel-world-entry"
           label="取消"
@@ -811,28 +812,35 @@ export function WorldInfoPage() {
   const listView = (
     <>
             {isCompact() ? null : (
-              <View class="flex-row items-center justify-end gap-3 border-b border-border px-4 py-4">
+              <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
+                <View class="flex-1 gap-0.5">
+                  <Text class={type.title3}>世界书</Text>
+                  <Text class={`${type.footnote} text-secondary-label`}>
+                    {worldBooks().length} 本 · 关键词触发注入
+                  </Text>
+                </View>
                 <ActionButton
                   testID="world-import"
                   label="导入"
+                  icon="import"
                   tone="primary"
                   onPress={importWorldBook}
                 />
               </View>
             )}
 
-            <View class="flex-1">
+            <View class="flex-1 bg-background">
               <List
                 testID="world-list"
                 each={worldBooks()}
                 keyExtractor={(book) => book.file_id}
-                estimatedItemSize={64}
+                estimatedItemSize={68}
                 class="flex-1"
                 contentClass="pb-4"
-                separator={<View class="h-px bg-border/60" />}
+                separator={<View class={surface.insetSeparator} />}
                 header={
                   worldLoading() ? (
-                    <Text class="px-2 py-4 text-xs text-muted-foreground">
+                    <Text class={`px-4 py-4 ${type.footnote} text-secondary-label`}>
                       正在读取世界书…
                     </Text>
                   ) : worldBooks().length === 0 ? (
@@ -885,38 +893,40 @@ export function WorldInfoPage() {
                     <View
                       testID={`world-book-${book().file_id}`}
                       onPress={() => {
-                                            editingId.set("");
+                        editingId.set("");
                         scanResult.set(null);
                         showRoute({ kind: "detail" });
                         void openWorldBook(book());
                       }}
-                      class={`gap-1 px-4 py-2.5 active:bg-muted/60 ${
+                      class={`min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
                         selectedBookName() === book().file_id
-                          ? "bg-muted"
+                          ? "bg-selection"
                           : ""
                       }`}
                     >
-                      <View class="flex-row items-center gap-2">
+                      <IconTile icon="book" tone={isActive(book().file_id) ? "orange" : "gray"} />
+                      <View class="flex-1 gap-0.5">
                         <Text
-                          class="flex-1 text-sm font-medium text-card-foreground"
+                          class={`${type.headline} text-card-foreground`}
                           style={{ numberOfLines: 1 }}
                         >
                           {book().name || book().file_id}
                         </Text>
-                        {isActive(book().file_id) ? (
-                          <Badge tone="primary">
-                            <Text class="text-xs">已启用</Text>
-                          </Badge>
+                        {book().name && book().name !== book().file_id ? (
+                          <Text
+                            class={`${type.footnote} text-secondary-label`}
+                            style={{ numberOfLines: 1 }}
+                          >
+                            {book().file_id}
+                          </Text>
                         ) : null}
                       </View>
-                      {book().name && book().name !== book().file_id ? (
-                        <Text
-                          class="text-xs text-muted-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {book().file_id}
-                        </Text>
+                      {isActive(book().file_id) ? (
+                        <Badge tone="success">
+                          <Text class={`${type.caption2} font-medium text-success`}>已启用</Text>
+                        </Badge>
                       ) : null}
+                      <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
                     </View>
                       }
                     />
@@ -955,7 +965,7 @@ export function WorldInfoPage() {
     >
             {selectedBook() ? (
               <View class="flex-1 flex-col">
-                <View class="gap-3 border-b border-border bg-card px-4 py-3">
+                <View class={`gap-3 px-4 py-3 ${surface.chrome}`}>
                   <View class="flex-row flex-wrap items-center justify-between gap-2">
                     <View class="flex-row flex-wrap items-center gap-2">
                       <ActionButton
@@ -1001,16 +1011,19 @@ export function WorldInfoPage() {
                       />
                     </View>
                   </View>
-                  <Input
-                    testID="world-search"
-                    accessibilityLabel="搜索条目"
-                    value={searchQuery()}
-                    placeholder="搜索关键词或内容…"
-                    onChange={(event: { value: string }) =>
-                      searchQuery.set(event.value)
-                    }
-                    class="w-full rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground"
-                  />
+                  <View class="h-10 flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3">
+                    <AppIcon name="search" size={16} color={token("secondary-label")} />
+                    <Input
+                      testID="world-search"
+                      accessibilityLabel="搜索条目"
+                      value={searchQuery()}
+                      placeholder="搜索关键词或内容…"
+                      onChange={(event: { value: string }) =>
+                        searchQuery.set(event.value)
+                      }
+                      class="flex-1 border-0 bg-transparent px-0 py-0 text-body text-foreground"
+                    />
+                  </View>
                 </View>
 
                 <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
@@ -1143,7 +1156,7 @@ export function WorldInfoPage() {
                       </View>
                       <Text
                         testID="world-budget-usage"
-                        class="text-xs"
+                        class="text-footnote"
                         style={{
                           color: budgetOver()
                             ? token("destructive")
@@ -1152,9 +1165,9 @@ export function WorldInfoPage() {
                       >
                         {budgetSummary()}
                       </Text>
-                      <View class="gap-2 rounded-xl bg-foreground/5 p-4">
+                      <View class="gap-2 rounded-control bg-fill-tertiary p-4">
                         <View class="flex-row flex-wrap items-center justify-between gap-2">
-                          <Text class="text-xs font-semibold text-muted-foreground">
+                          <Text class={`${type.caption1} font-semibold text-secondary-label`}>
                             关键词扫描 / 测试
                           </Text>
                           <ActionButton
@@ -1184,9 +1197,9 @@ export function WorldInfoPage() {
                         {scanResult() ? (
                           <View
                             testID="world-scan-result"
-                            class="gap-2 rounded-xl bg-foreground/5 p-3"
+                            class="gap-2 rounded-control bg-fill-tertiary p-3"
                           >
-                            <Text class="text-xs font-medium text-card-foreground">
+                            <Text class={`${type.footnote} font-medium text-card-foreground`}>
                               模式：{scanResult()!.mode} · 常驻{" "}
                               {scanResult()!.static_entries.length} · 动态{" "}
                               {scanResult()!.dynamic_entries.length} · 未激活{" "}
@@ -1199,15 +1212,15 @@ export function WorldInfoPage() {
                               {(entry) => (
                                 <View
                                   testID={`world-scan-static-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-lg bg-foreground/5 px-2.5 py-1.5"
+                                  class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-2.5 py-1.5"
                                 >
                                   <Badge tone="primary">
-                                    <Text class="text-xs">常驻</Text>
+                                    <Text class="text-footnote">常驻</Text>
                                   </Badge>
-                                  <Text class="text-xs font-medium text-card-foreground">
+                                  <Text class={`${type.footnote} font-medium text-card-foreground`}>
                                     {entry().comment || `条目 #${entry().uid}`}
                                   </Text>
-                                  <Text class="text-xs text-muted-foreground">
+                                  <Text class={`${type.footnote} text-secondary-label`}>
                                     {entry().reason} · {entry().role}
                                   </Text>
                                 </View>
@@ -1220,15 +1233,15 @@ export function WorldInfoPage() {
                               {(entry) => (
                                 <View
                                   testID={`world-scan-dynamic-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-lg bg-foreground/5 px-2.5 py-1.5"
+                                  class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-2.5 py-1.5"
                                 >
                                   <Badge tone="secondary">
-                                    <Text class="text-xs">动态</Text>
+                                    <Text class="text-footnote">动态</Text>
                                   </Badge>
-                                  <Text class="text-xs font-medium text-card-foreground">
+                                  <Text class={`${type.footnote} font-medium text-card-foreground`}>
                                     {entry().comment || `条目 #${entry().uid}`}
                                   </Text>
-                                  <Text class="text-xs text-muted-foreground">
+                                  <Text class={`${type.footnote} text-secondary-label`}>
                                     {entry().reason} · 深度{" "}
                                     {entry().recursion_depth} · {entry().role}
                                   </Text>
@@ -1242,15 +1255,15 @@ export function WorldInfoPage() {
                               {(entry) => (
                                 <View
                                   testID={`world-scan-inactive-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-lg bg-foreground/5 px-2.5 py-1.5"
+                                  class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-2.5 py-1.5"
                                 >
                                   <Badge tone="outline">
-                                    <Text class="text-xs">未激活</Text>
+                                    <Text class="text-footnote">未激活</Text>
                                   </Badge>
-                                  <Text class="text-xs font-medium text-card-foreground">
+                                  <Text class={`${type.footnote} font-medium text-card-foreground`}>
                                     {entry().comment || `条目 #${entry().uid}`}
                                   </Text>
-                                  <Text class="text-xs text-muted-foreground">
+                                  <Text class={`${type.footnote} text-secondary-label`}>
                                     {entry().reason}
                                   </Text>
                                 </View>
@@ -1275,10 +1288,11 @@ export function WorldInfoPage() {
                       </View>
                     ) : null}
 
+                    <View class="overflow-hidden rounded-card border border-separator bg-card">
                     <Each of={filteredEntries()} key={(entry) => entry.id}>
                       {(entry, index) => (
                         <>
-                        {index() > 0 ? <View class="h-px bg-border/60" /> : null}
+                        {index() > 0 ? <View class={surface.separator} /> : null}
                         <ItemContextMenu
                           testID={`world-entry-context-menu-${entry().id}`}
                           actions={[
@@ -1305,13 +1319,13 @@ export function WorldInfoPage() {
                           trigger={
                         <View
                           testID={`world-entry-${entry().id}`}
-                          class="gap-2 py-3"
+                          class="gap-2 px-4 py-3.5"
                         >
                           <View class="gap-1">
-                            <Text class="text-sm font-semibold text-card-foreground">
+                            <Text class={`${type.headline} text-card-foreground`}>
                               {entry().comment || `条目 #${entry().id}`}
                             </Text>
-                            <Text class="text-xs text-muted-foreground">
+                            <Text class={`${type.footnote} text-secondary-label`}>
                               {entry().constant ? "常驻 · " : ""}
                               {entry().disabled ? "禁用 · " : ""}
                               {entry().use_regex ? "正则 · " : ""}
@@ -1331,8 +1345,8 @@ export function WorldInfoPage() {
                             <View class="flex-row flex-wrap gap-1.5">
                               <Each of={entry().keys} key="index">
                                 {(key) => (
-                                  <View class="rounded-lg bg-foreground/5 px-2 py-0.5">
-                                    <Text class="text-xs text-muted-foreground">
+                                  <View class="rounded-control bg-fill-tertiary px-2 py-0.5">
+                                    <Text class={`${type.footnote} text-secondary-label`}>
                                       {key()}
                                     </Text>
                                   </View>
@@ -1341,7 +1355,7 @@ export function WorldInfoPage() {
                             </View>
                           ) : null}
 
-                          <Text class="text-sm text-card-foreground">
+                          <Text class="text-subhead text-card-foreground">
                             {entry().content || "（空内容）"}
                           </Text>
 
@@ -1370,6 +1384,7 @@ export function WorldInfoPage() {
                         </>
                       )}
                     </Each>
+                    </View>
                   </View>
                 </Scroll>
               </View>
