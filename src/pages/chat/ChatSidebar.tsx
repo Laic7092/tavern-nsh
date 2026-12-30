@@ -1,4 +1,4 @@
-import { colorScheme, List, Scroll, signal, Text, token, View } from "nsh";
+import { colorScheme, List, signal, Text, token, View } from "nsh";
 import { Button, Input, Toolbar } from "nsh/base";
 import { ActionButton, EmptyState, MoreMenu } from "../../components/ui";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
@@ -157,6 +157,53 @@ export function ChatSidebar() {
     </List>
   );
 
+  const listHeader = () => (
+    <>
+      <If when={isCompact()}>
+        <View class="flex-row items-end justify-between gap-2 px-5 pb-2 pt-2">
+          <Text
+            testID={`character-row-${(selected() ?? chatTargets()[0])?.name ?? ""}`}
+            class={`flex-1 ${type.section}`}
+          >
+            继续上次
+          </Text>
+          <Button
+            testID="import-chat"
+            accessibilityLabel={t("chat.import")}
+            onPress={importing}
+            class="min-h-9 flex-row items-center gap-1 rounded-full bg-fill-tertiary px-3 active:opacity-70"
+          >
+            <AppIcon name="import" size={14} color={token("primary")} />
+            <Text class={`${type.footnote} font-medium text-primary`}>
+              {t("chat.import")}
+            </Text>
+          </Button>
+        </View>
+        <SessionGallery testID="chat-session-gallery" onSelect={pickEntry} />
+      </If>
+      <NewChatComposer />
+      <If when={!isCompact()}>
+        <View
+          testID={`character-row-${(selected() ?? chatTargets()[0])?.name ?? ""}`}
+          class="flex-row items-center gap-2 px-4 pb-1 pt-4"
+        >
+          <Text class={`flex-1 ${type.section}`}>全部会话</Text>
+          <Button
+            testID="import-chat"
+            accessibilityLabel={t("chat.import")}
+            onPress={importing}
+            class="min-h-8 flex-row items-center gap-1 rounded-full px-2 active:opacity-60"
+          >
+            <AppIcon name="import" size={13} color={token("primary")} />
+            <Text class={`${type.footnote} font-medium text-primary`}>
+              {t("chat.import")}
+            </Text>
+          </Button>
+        </View>
+      </If>
+    </>
+  );
+
   return (
     <View
       testID="chat-sidebar"
@@ -170,45 +217,6 @@ export function ChatSidebar() {
             onChange={(value) => query.set(value)}
           />
         </View>
-
-        <If when={query().trim().length > 0}>{() => searchList}</If>
-
-        <If when={query().trim().length === 0}>
-          <Scroll
-            testID="chat-list"
-            scrollbar={false}
-            class="flex-1 bg-background"
-            contentClass="pb-8"
-          >
-            <View class="flex-row items-end justify-between gap-2 px-5 pb-2 pt-2">
-              <View class="flex-1 gap-0.5">
-                <Text
-                  testID={`character-row-${(selected() ?? chatTargets()[0])?.name ?? ""}`}
-                  class={type.largeTitle}
-                >
-                  继续上次
-                </Text>
-                <Text class={type.footnote}>从最近的会话开始</Text>
-              </View>
-              <Button
-                testID="import-chat"
-                accessibilityLabel={t("chat.import")}
-                onPress={importing}
-                class="min-h-9 flex-row items-center gap-1 rounded-full bg-fill-tertiary px-3 active:opacity-70"
-              >
-                <AppIcon name="import" size={14} color={token("primary")} />
-                <Text class={`${type.footnote} font-medium text-primary`}>
-                  {t("chat.import")}
-                </Text>
-              </Button>
-            </View>
-            <SessionGallery
-              testID="chat-session-gallery"
-              onSelect={pickEntry}
-            />
-            <NewChatComposer />
-          </Scroll>
-        </If>
       </If>
 
       <If when={!isCompact()}>
@@ -256,43 +264,23 @@ export function ChatSidebar() {
             onChange={(value) => query.set(value)}
           />
         </View>
+      </If>
 
-        <If when={query().trim().length > 0}>{() => searchList}</If>
+      <If when={query().trim().length > 0}>{() => searchList}</If>
 
-        <If when={query().trim().length === 0}>
-          <List
-            testID="chat-list"
-            class="flex-1"
-            each={session.data.sidebarRows()}
-            keyExtractor={(row) => row.key}
-            estimatedItemSize={72}
-            contentClass="pb-6"
-            header={() => (
-              <>
-                <NewChatComposer />
-                <View
-                  testID={`character-row-${(selected() ?? chatTargets()[0])?.name ?? ""}`}
-                  class="flex-row items-center gap-2 px-4 pb-1 pt-4"
-                >
-                  <Text class={`flex-1 ${type.section}`}>全部会话</Text>
-                  <Button
-                    testID="import-chat"
-                    accessibilityLabel={t("chat.import")}
-                    onPress={importing}
-                    class="min-h-8 flex-row items-center gap-1 rounded-full px-2 active:opacity-60"
-                  >
-                    <AppIcon name="import" size={13} color={token("primary")} />
-                    <Text class={`${type.footnote} font-medium text-primary`}>
-                      {t("chat.import")}
-                    </Text>
-                  </Button>
-                </View>
-              </>
-            )}
-            empty={() => (
-              <EmptyState icon="person" title="还没有角色" class="py-12" />
-            )}
-          >
+      <If when={query().trim().length === 0}>
+        <List
+          testID="chat-list"
+          class="flex-1"
+          each={session.data.sidebarRows()}
+          keyExtractor={(row) => row.key}
+          estimatedItemSize={72}
+          contentClass="pb-8"
+          header={listHeader}
+          empty={() => (
+            <EmptyState icon="person" title="还没有角色" class="py-12" />
+          )}
+        >
             {(item) => (
               <If when={item().kind === "session"}>
                 {() => {
@@ -368,7 +356,7 @@ export function ChatSidebar() {
                             <View style={{ width: 24 }} />
                           )}
                           <Button
-                            testID={`chat-row-${chatRow().chat.file_name}`}
+                            testID={`${isCompact() ? "chat-list-row-" : "chat-row-"}${chatRow().chat.file_name}`}
                             accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
                             selected={chatRow().current}
                             onPress={() =>
@@ -485,9 +473,11 @@ export function ChatSidebar() {
                 }}
               </If>
             )}
-          </List>
-        </If>
 
+        </List>
+      </If>
+
+      <If when={!isCompact()}>
         <If when={!session.ui.sidebarCollapsed()}>
           <View class="border-t border-separator px-2.5 py-2.5">
             <Button

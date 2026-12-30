@@ -1,10 +1,11 @@
+import { dialogAnimation } from "../adaptation";
 import { computed, effect, List, Scroll, signal, Text, token, View } from "nsh";
-import { createNavStack, Input } from "nsh/base";
+import { Button, createNavStack, Dialog, Input } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { ListDetailLayout } from "../components/ListDetail";
 import { addWorldEntry, config, currentChat, deleteWorldBook, deleteWorldEntry, exportWorldBook, importWorldBook, loadWorldBooks, messageOf, openWorldBook, runWorldScan, saveWorldEntry, saveWorldInfoSettings, selectedBookName, closeOverlay, toggleActiveWorldBook, worldBooks, worldEntries, worldError, worldLoading, worldNotice } from "../store";
 import type { WorldActivation, WorldBookItem, WorldEntryItem, WorldEntryPatch, WorldInfoSettings } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, IconTile, ItemContextMenu, MoreMenu, SectionHeader, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, IconTile, ItemContextMenu, MoreMenu, SectionHeader, SettingsDisclosure, SettingsFieldRow, SettingsGroup, SettingsOptionRow, SettingsSwitchRow, SwitchRow, FormRow } from "../components/ui";
 import { AppIcon } from "../icons";
 import { surface, type } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
@@ -244,7 +245,7 @@ function EntryEditor(props: {
         onChange={(value) => props.onChange({ comment: value })}
       />
       <Field
-        label="关键词（逗号分隔）"
+        label="关键词"
         testID="world-edit-keys"
         value={props.draft.keys}
         placeholder="逗号分隔"
@@ -265,6 +266,7 @@ function EntryEditor(props: {
       <FormRow gap="md">
         <View class="flex-1">
           <Field
+            inline
             label="顺序"
             testID="world-edit-order"
             value={props.draft.order}
@@ -273,6 +275,7 @@ function EntryEditor(props: {
         </View>
         <View class="flex-1">
           <Field
+            inline
             label="概率 %"
             testID="world-edit-probability"
             value={props.draft.probability}
@@ -281,7 +284,8 @@ function EntryEditor(props: {
         </View>
         <View class="flex-1">
           <Field
-            label="深度 depth"
+            inline
+            label="深度"
             testID="world-edit-depth"
             value={props.draft.depth}
             onChange={(value) => props.onChange({ depth: value })}
@@ -289,25 +293,25 @@ function EntryEditor(props: {
         </View>
       </FormRow>
       <View class="flex-row flex-wrap items-center gap-4">
-        <SwitchControl
+        <SwitchRow
           testID="world-edit-constant"
           checked={props.draft.constant}
           label="常驻"
           onChange={(checked) => props.onChange({ constant: checked })}
         />
-        <SwitchControl
+        <SwitchRow
           testID="world-edit-disabled"
           checked={props.draft.disabled}
           label="禁用"
           onChange={(checked) => props.onChange({ disabled: checked })}
         />
-        <SwitchControl
+        <SwitchRow
           testID="world-edit-use-probability"
           checked={props.draft.useProbability}
           label="概率生效"
           onChange={(checked) => props.onChange({ useProbability: checked })}
         />
-        <SwitchControl
+        <SwitchRow
           testID="world-edit-ignore-budget"
           checked={props.draft.ignoreBudget}
           label="忽略预算"
@@ -320,13 +324,13 @@ function EntryEditor(props: {
           匹配规则与递归
         </Text>
         <View class="flex-row flex-wrap items-center gap-4">
-          <SwitchControl
+          <SwitchRow
             testID="world-edit-selective"
             checked={props.draft.selective}
             label="选择性触发"
             onChange={(checked) => props.onChange({ selective: checked })}
           />
-          <SwitchControl
+          <SwitchRow
             testID="world-edit-regex"
             checked={props.draft.useRegex}
             label="正则匹配"
@@ -334,7 +338,7 @@ function EntryEditor(props: {
           />
         </View>
         <Field
-          label="次关键词（逗号分隔）"
+          label="次关键词"
           testID="world-edit-secondary-keys"
           value={props.draft.secondaryKeys}
           onChange={(value) => props.onChange({ secondaryKeys: value })}
@@ -385,19 +389,19 @@ function EntryEditor(props: {
           />
         </View>
         <View class="flex-row flex-wrap items-center gap-4">
-          <SwitchControl
+          <SwitchRow
             testID="world-edit-exclude-recursion"
             checked={props.draft.excludeRecursion}
             label="禁止递归触发"
             onChange={(checked) => props.onChange({ excludeRecursion: checked })}
           />
-          <SwitchControl
+          <SwitchRow
             testID="world-edit-prevent-recursion"
             checked={props.draft.preventRecursion}
             label="不触发递归"
             onChange={(checked) => props.onChange({ preventRecursion: checked })}
           />
-          <SwitchControl
+          <SwitchRow
             testID="world-edit-delay-recursion"
             checked={props.draft.delayUntilRecursion}
             label="延迟到递归"
@@ -432,7 +436,7 @@ function EntryEditor(props: {
           </View>
           <View class="flex-1">
             <Field
-              label="扫描深度 scanDepth"
+              label="扫描深度"
               testID="world-edit-scan-depth"
               value={props.draft.scanDepth}
               placeholder="继承全局"
@@ -443,7 +447,7 @@ function EntryEditor(props: {
         <FormRow gap="md">
           <View class="flex-1">
             <Field
-              label="Sticky 持续消息数"
+              label="Sticky"
               testID="world-edit-sticky"
               value={props.draft.sticky}
               placeholder="0"
@@ -452,7 +456,7 @@ function EntryEditor(props: {
           </View>
           <View class="flex-1">
             <Field
-              label="Cooldown 冷却消息数"
+              label="Cooldown"
               testID="world-edit-cooldown"
               value={props.draft.cooldown}
               placeholder="0"
@@ -461,7 +465,7 @@ function EntryEditor(props: {
           </View>
           <View class="flex-1">
             <Field
-              label="Delay 起始延迟消息数"
+              label="Delay"
               testID="world-edit-delay"
               value={props.draft.delay}
               placeholder="0"
@@ -470,7 +474,7 @@ function EntryEditor(props: {
           </View>
           <View class="flex-1">
             <Field
-              label="Outlet 名称（Position=Outlet）"
+              label="Outlet 名称"
               testID="world-edit-outlet"
               value={props.draft.outlet}
               placeholder="例如 outlet"
@@ -479,7 +483,7 @@ function EntryEditor(props: {
           </View>
         </FormRow>
         <View class="flex-row flex-wrap items-center gap-2">
-          <SwitchControl
+          <SwitchRow
             testID="world-edit-group-override"
             checked={props.draft.groupOverride}
             label="分组覆盖"
@@ -518,13 +522,6 @@ function EntryEditor(props: {
 
       </CollapsibleCard>
 
-      <View class="flex-row justify-end gap-2 border-t border-separator pt-4">
-        <ActionButton
-          testID="cancel-world-entry"
-          label="取消"
-          onPress={props.onCancel}
-        />
-      </View>
     </View>
   );
 }
@@ -771,6 +768,37 @@ export function WorldInfoPage() {
     }
   }
 
+  const scanRows = () => {
+    const result = scanResult();
+    if (!result) return [];
+    return [
+      ...result.static_entries.map((entry) => ({
+        key: `static-${entry.uid}`,
+        testID: `world-scan-static-${entry.uid}`,
+        label: "常驻",
+        tone: "primary" as const,
+        title: entry.comment || `条目 #${entry.uid}`,
+        detail: `${entry.reason} · ${entry.role}`,
+      })),
+      ...result.dynamic_entries.map((entry) => ({
+        key: `dynamic-${entry.uid}`,
+        testID: `world-scan-dynamic-${entry.uid}`,
+        label: "动态",
+        tone: "secondary" as const,
+        title: entry.comment || `条目 #${entry.uid}`,
+        detail: `${entry.reason} · 深度 ${entry.recursion_depth} · ${entry.role}`,
+      })),
+      ...result.inactive_entries.map((entry) => ({
+        key: `inactive-${entry.uid}`,
+        testID: `world-scan-inactive-${entry.uid}`,
+        label: "未激活",
+        tone: "outline" as const,
+        title: entry.comment || `条目 #${entry.uid}`,
+        detail: entry.reason,
+      })),
+    ];
+  };
+
   function fillLastMessage() {
     const messages = currentChat()?.messages ?? [];
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -798,6 +826,62 @@ export function WorldInfoPage() {
     ];
   }
 
+  function worldToggleActiveAction(): HeaderAction {
+    const book = selectedBook();
+    return {
+      key: "toggle-world-active",
+      testID: "toggle-world-active",
+      label:
+        book && isActive(book.file_id) ? "已启用注入" : "启用注入",
+      icon: "book",
+      onPress: () => {
+        if (book) void toggleActiveWorldBook(book.file_id);
+      },
+    };
+  }
+
+  function worldMoreAction(): HeaderAction {
+    return {
+      key: "world-detail-more",
+      testID: "world-detail-more",
+      label: "更多世界书操作",
+      icon: "more",
+      menu: [
+        { id: "export", label: "导出世界书 JSON", testID: "export-world", icon: "export" },
+        { id: "delete", label: "删除世界书", testID: "delete-world", icon: "delete", destructive: true },
+      ],
+      onSelect: (id) => {
+        const book = selectedBook();
+        if (!book) return;
+        if (id === "export") void exportWorldBook(book);
+        if (id === "delete") {
+          void confirmDestructiveDelete({
+            title: "删除世界书",
+            description: `删除「${book.name || book.file_id}」后无法恢复。`,
+          }).then((ok) => {
+            if (ok) void deleteWorldBook(book);
+          });
+        }
+      },
+    };
+  }
+
+  function worldDetailPrimaryAction(): HeaderAction | undefined {
+    if (!selectedBook()) return undefined;
+    return {
+      key: "add-world-entry",
+      testID: "add-world-entry",
+      label: "新增条目",
+      icon: "add",
+      disabled: editingId() === "__new__",
+      onPress: beginCreateEntry,
+    };
+  }
+
+  function worldDetailActions(): HeaderAction[] {
+    return [worldToggleActiveAction(), worldMoreAction()];
+  }
+
   function worldEntrySaveAction(): HeaderAction {
     return {
       key: "save-world-entry",
@@ -813,12 +897,7 @@ export function WorldInfoPage() {
     <>
             {isCompact() ? null : (
               <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
-                <View class="flex-1 gap-0.5">
-                  <Text class={type.title3}>世界书</Text>
-                  <Text class={`${type.footnote} text-secondary-label`}>
-                    {worldBooks().length} 本 · 关键词触发注入
-                  </Text>
-                </View>
+                <Text class={`flex-1 ${type.title3}`}>世界书</Text>
                 <ActionButton
                   testID="world-import"
                   label="导入"
@@ -890,15 +969,17 @@ export function WorldInfoPage() {
                         }
                       }}
                       trigger={
-                    <View
+                    <Button
                       testID={`world-book-${book().file_id}`}
+                      accessibilityLabel={`打开世界书 ${book().name || book().file_id}`}
+                      selected={selectedBookName() === book().file_id}
                       onPress={() => {
                         editingId.set("");
                         scanResult.set(null);
                         showRoute({ kind: "detail" });
                         void openWorldBook(book());
                       }}
-                      class={`min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
+                      class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
                         selectedBookName() === book().file_id
                           ? "bg-selection"
                           : ""
@@ -927,7 +1008,7 @@ export function WorldInfoPage() {
                         </Badge>
                       ) : null}
                       <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
-                    </View>
+                    </Button>
                       }
                     />
                 )}
@@ -938,79 +1019,78 @@ export function WorldInfoPage() {
 
   const detailView = (
     <>
-    <If when={editingId() !== ""}>
-      {() => (
-    <View
-      testID="world-entry-dialog"
-      class="flex-1 flex-col bg-background"
-    >
-      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-        <View class="p-4">
-          <EntryEditor
-            isNew={editingId() === "__new__"}
-            draft={entryDraft()}
-            saving={savingEntry()}
-            onChange={patchEntryDraft}
-            onSave={() => void saveEntry()}
-            onCancel={() => editingId.set("")}
-          />
+      <Dialog
+        testID="world-entry-dialog"
+        open={editingId() !== ""}
+        presentation={isCompact() ? "pageSheet" : undefined}
+        grabber={isCompact()}
+        animation={dialogAnimation()}
+        accessibilityLabel={editingId() === "__new__" ? "新增条目" : "编辑条目"}
+        class={
+          isCompact()
+            ? "bg-background"
+            : "rounded-sheet border border-separator bg-background shadow-sheet"
+        }
+        style={
+          isCompact()
+            ? { width: "100%", flex: 1 }
+            : { width: 640, maxWidth: "100%", alignSelf: "center" }
+        }
+        backdropClass="bg-scrim"
+        onCancel={() => {
+          if (!savingEntry()) editingId.set("");
+        }}
+        onOpenChange={(event) => {
+          if (!event.open && !savingEntry()) editingId.set("");
+        }}
+      >
+        <View
+          class="flex-col bg-background"
+          style={{ flex: 1, maxHeight: isCompact() ? undefined : 640 }}
+        >
+          <View class="flex-row items-center justify-between gap-3 border-b border-separator px-4 py-3">
+            <Text class={`${type.headline} text-foreground`}>
+              {editingId() === "__new__" ? "新增条目" : "编辑条目"}
+            </Text>
+          </View>
+          <Scroll
+            class="flex-1"
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+          >
+            <View class="p-4">
+              <EntryEditor
+                isNew={editingId() === "__new__"}
+                draft={entryDraft()}
+                saving={savingEntry()}
+                onChange={patchEntryDraft}
+                onSave={() => void saveEntry()}
+                onCancel={() => editingId.set("")}
+              />
+            </View>
+          </Scroll>
+          <View class="flex-row justify-end gap-2 border-t border-separator px-4 py-3">
+            <ActionButton
+              testID="cancel-world-entry"
+              label="取消"
+              tone="outline"
+              disabled={savingEntry()}
+              onPress={() => editingId.set("")}
+            />
+            <ActionButton
+              testID="save-world-entry"
+              label={savingEntry() ? "保存中…" : "保存条目"}
+              tone="primary"
+              disabled={savingEntry()}
+              onPress={() => void saveEntry()}
+            />
+          </View>
         </View>
-      </Scroll>
-    </View>
-      )}
-    </If>
-    <View
-      class="flex-1 flex-col bg-background"
-      style={{ display: editingId() === "" ? "flex" : "none" }}
-    >
+      </Dialog>
+      <View class="flex-1 flex-col bg-background">
             {selectedBook() ? (
               <View class="flex-1 flex-col">
                 <View class={`gap-3 px-4 py-3 ${surface.chrome}`}>
-                  <View class="flex-row flex-wrap items-center justify-between gap-2">
-                    <View class="flex-row flex-wrap items-center gap-2">
-                      <ActionButton
-                        testID="toggle-world-active"
-                        label={
-                          isActive(selectedBook()!.file_id)
-                            ? "已启用注入"
-                            : "启用注入"
-                        }
-                        tone="primary"
-                        onPress={() => {
-                          const book = selectedBook();
-                          if (book) void toggleActiveWorldBook(book.file_id);
-                        }}
-                      />
-                      <ActionButton
-                        testID="add-world-entry"
-                        label="新增条目"
-                        tone="primary"
-                        disabled={editingId() === "__new__"}
-                        onPress={beginCreateEntry}
-                      />
-                      <MoreMenu
-                        testID="world-detail-more"
-                        accessibilityLabel="更多世界书操作"
-                        items={[
-                          { id: "export", label: "导出世界书 JSON", testID: "export-world" },
-                          { id: "delete", label: "删除世界书", testID: "delete-world", destructive: true },
-                        ]}
-                        onSelect={(id) => {
-                          const book = selectedBook();
-                          if (!book) return;
-                          if (id === "export") void exportWorldBook(book);
-                          if (id === "delete") {
-                            void confirmDestructiveDelete({
-                              title: "删除世界书",
-                              description: `删除「${book.name || book.file_id}」后无法恢复。`,
-                            }).then((ok) => {
-                              if (ok) void deleteWorldBook(book);
-                            });
-                          }
-                        }}
-                      />
-                    </View>
-                  </View>
                   <View class="h-10 flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3">
                     <AppIcon name="search" size={16} color={token("secondary-label")} />
                     <Input
@@ -1026,7 +1106,15 @@ export function WorldInfoPage() {
                   </View>
                 </View>
 
-                <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+                <List
+                  class="flex-1"
+                  each={[0]}
+                  keyExtractor={(index) => String(index)}
+                  estimatedItemSize={900}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {() => (
                   <View
                     class="gap-4 pb-24"
                     style={{
@@ -1035,12 +1123,12 @@ export function WorldInfoPage() {
                       paddingTop: 16,
                     }}
                   >
-                    <CollapsibleCard
+                    <SettingsDisclosure
                       title="激活、扫描与预算设置"
                       testID="world-settings-panel"
                       toggleTestID="toggle-world-settings"
                     >
-                      <View class="flex-row flex-wrap items-center gap-2">
+                      <SettingsOptionRow title="世界书激活模式">
                         <ChoiceGroup
                           accessibilityLabel="世界书激活模式"
                           items={[
@@ -1062,138 +1150,122 @@ export function WorldInfoPage() {
                             })
                           }
                         />
+                      </SettingsOptionRow>
+                      <SettingsFieldRow
+                        label="扫描深度"
+                        testID="world-settings-scan-depth"
+                        value={worldSettings().scanDepth}
+                        onChange={(value) =>
+                          patchWorldSettings({ scanDepth: value })
+                        }
+                      />
+                      <SettingsFieldRow
+                        label="最大递归层数"
+                        testID="world-settings-max-recursion"
+                        value={worldSettings().maxRecursion}
+                        onChange={(value) =>
+                          patchWorldSettings({ maxRecursion: value })
+                        }
+                      />
+                      <SettingsFieldRow
+                        label="预算字符"
+                        testID="world-settings-budget"
+                        value={worldSettings().budgetChars}
+                        onChange={(value) =>
+                          patchWorldSettings({ budgetChars: value })
+                        }
+                      />
+                      <SettingsFieldRow
+                        label="随机种子"
+                        testID="world-settings-seed"
+                        value={worldSettings().seed}
+                        onChange={(value) =>
+                          patchWorldSettings({ seed: value })
+                        }
+                      />
+                      <SettingsFieldRow
+                        label="条目格式模板"
+                        testID="world-settings-entry-format"
+                        value={worldSettings().entryFormat}
+                        onChange={(value) =>
+                          patchWorldSettings({ entryFormat: value })
+                        }
+                      />
+                      <SettingsSwitchRow
+                        testID="world-settings-include-names"
+                        checked={worldSettings().includeNames}
+                        label="包含角色名"
+                        onChange={(checked) =>
+                          patchWorldSettings({ includeNames: checked })
+                        }
+                      />
+                      <SettingsSwitchRow
+                        testID="world-settings-recursive"
+                        checked={worldSettings().recursive}
+                        label="递归扫描"
+                        onChange={(checked) =>
+                          patchWorldSettings({ recursive: checked })
+                        }
+                      />
+                      <SettingsSwitchRow
+                        testID="world-settings-case-sensitive"
+                        checked={worldSettings().caseSensitive}
+                        label="默认区分大小写"
+                        onChange={(checked) =>
+                          patchWorldSettings({ caseSensitive: checked })
+                        }
+                      />
+                      <SettingsSwitchRow
+                        testID="world-settings-whole-words"
+                        checked={worldSettings().matchWholeWords}
+                        label="默认整词匹配"
+                        onChange={(checked) =>
+                          patchWorldSettings({ matchWholeWords: checked })
+                        }
+                      />
+                      <View class="px-4 py-3">
+                        <Text
+                          testID="world-budget-usage"
+                          class="text-footnote"
+                          style={{
+                            color: budgetOver()
+                              ? token("destructive")
+                              : token("muted-foreground"),
+                          }}
+                        >
+                          {budgetSummary()}
+                        </Text>
                       </View>
-                      <View class="flex-row flex-wrap gap-3">
-                        <View style={{ flex: 1, minWidth: 140 }}>
-                          <Field
-                            label="扫描深度 scanDepth"
-                            testID="world-settings-scan-depth"
-                            value={worldSettings().scanDepth}
-                            onChange={(value) =>
-                              patchWorldSettings({ scanDepth: value })
-                            }
-                          />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 140 }}>
-                          <Field
-                            label="最大递归层数"
-                            testID="world-settings-max-recursion"
-                            value={worldSettings().maxRecursion}
-                            onChange={(value) =>
-                              patchWorldSettings({ maxRecursion: value })
-                            }
-                          />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 140 }}>
-                          <Field
-                            label="预算字符 budget_chars"
-                            testID="world-settings-budget"
-                            value={worldSettings().budgetChars}
-                            
-                            onChange={(value) =>
-                              patchWorldSettings({ budgetChars: value })
-                            }
-                          />
-                        </View>
-                      </View>
-                      <View class="flex-row flex-wrap gap-3">
-                        <View style={{ flex: 1, minWidth: 140 }}>
-                          <Field
-                            label="随机种子 seed"
-                            testID="world-settings-seed"
-                            value={worldSettings().seed}
-                            
-                            onChange={(value) =>
-                              patchWorldSettings({ seed: value })
-                            }
-                          />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 180 }}>
-                          <Field
-                            label="条目格式模板"
-                            testID="world-settings-entry-format"
-                            value={worldSettings().entryFormat}
-                            
-                            onChange={(value) =>
-                              patchWorldSettings({ entryFormat: value })
-                            }
-                          />
-                        </View>
-                      </View>
-                      <View class="flex-row flex-wrap items-center gap-4">
-                        <SwitchControl
-                          testID="world-settings-include-names"
-                          checked={worldSettings().includeNames}
-                          label="包含角色名"
-                          onChange={(checked) =>
-                            patchWorldSettings({ includeNames: checked })
-                          }
-                        />
-                        <SwitchControl
-                          testID="world-settings-recursive"
-                          checked={worldSettings().recursive}
-                          label="递归扫描"
-                          onChange={(checked) =>
-                            patchWorldSettings({ recursive: checked })
-                          }
-                        />
-                        <SwitchControl
-                          testID="world-settings-case-sensitive"
-                          checked={worldSettings().caseSensitive}
-                          label="默认区分大小写"
-                          onChange={(checked) =>
-                            patchWorldSettings({ caseSensitive: checked })
-                          }
-                        />
-                        <SwitchControl
-                          testID="world-settings-whole-words"
-                          checked={worldSettings().matchWholeWords}
-                          label="默认整词匹配"
-                          onChange={(checked) =>
-                            patchWorldSettings({ matchWholeWords: checked })
-                          }
-                        />
-                      </View>
-                      <Text
-                        testID="world-budget-usage"
-                        class="text-footnote"
-                        style={{
-                          color: budgetOver()
-                            ? token("destructive")
-                            : token("muted-foreground"),
-                        }}
+                      <SettingsOptionRow
+                        title="关键词扫描 / 测试"
+                        divider={false}
                       >
-                        {budgetSummary()}
-                      </Text>
-                      <View class="gap-2 rounded-control bg-fill-tertiary p-4">
-                        <View class="flex-row flex-wrap items-center justify-between gap-2">
-                          <Text class={`${type.caption1} font-semibold text-secondary-label`}>
-                            关键词扫描 / 测试
-                          </Text>
-                          <ActionButton
-                            testID="world-scan-fill-last"
-                            label="填入聊天最后消息"
-                            onPress={fillLastMessage}
+                        <View class="gap-2">
+                          <View class="flex-row justify-end">
+                            <ActionButton
+                              testID="world-scan-fill-last"
+                              label="填入聊天最后消息"
+                              onPress={fillLastMessage}
+                            />
+                          </View>
+                          <Field
+                            label="测试消息"
+                            testID="world-scan-text"
+                            value={scanText()}
+                            placeholder="输入测试文本"
+                            multiline
+                            minHeight={72}
+                            onChange={(value) => scanText.set(value)}
                           />
-                        </View>
-                        <Field
-                          label="测试消息"
-                          testID="world-scan-text"
-                          value={scanText()}
-                          placeholder="输入测试文本"
-                          multiline
-                          minHeight={72}
-                          onChange={(value) => scanText.set(value)}
-                        />
-                        <View class="flex-row flex-wrap items-center gap-2">
-                          <ActionButton
-                            testID="world-scan-button"
-                            label={scanning() ? "扫描中…" : "测试扫描（当前设置草稿）"}
-                            tone="primary"
-                            disabled={scanning()}
-                            onPress={() => void testScan()}
-                          />
-                        </View>
+                          <View class="flex-row flex-wrap items-center gap-2">
+                            <ActionButton
+                              testID="world-scan-button"
+                              label={scanning() ? "扫描中…" : "测试扫描"}
+                              tone="primary"
+                              disabled={scanning()}
+                              onPress={() => void testScan()}
+                            />
+                          </View>
                         {scanResult() ? (
                           <View
                             testID="world-scan-result"
@@ -1205,74 +1277,35 @@ export function WorldInfoPage() {
                               {scanResult()!.dynamic_entries.length} · 未激活{" "}
                               {scanResult()!.inactive_entries.length}
                             </Text>
-                            <Each
-                              of={scanResult()!.static_entries}
-                              key={(entry) => entry.uid}
+                            <List
+                              viewport="parent"
+                              each={scanRows()}
+                              keyExtractor={(row) => row.key}
+                              estimatedItemSize={34}
+                              contentClass="gap-2 pb-0"
                             >
-                              {(entry) => (
+                              {(row) => (
                                 <View
-                                  testID={`world-scan-static-${entry().uid}`}
+                                  testID={row().testID}
                                   class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-2.5 py-1.5"
                                 >
-                                  <Badge tone="primary">
-                                    <Text class="text-footnote">常驻</Text>
+                                  <Badge tone={row().tone}>
+                                    <Text class="text-footnote">{row().label}</Text>
                                   </Badge>
                                   <Text class={`${type.footnote} font-medium text-card-foreground`}>
-                                    {entry().comment || `条目 #${entry().uid}`}
+                                    {row().title}
                                   </Text>
                                   <Text class={`${type.footnote} text-secondary-label`}>
-                                    {entry().reason} · {entry().role}
+                                    {row().detail}
                                   </Text>
                                 </View>
                               )}
-                            </Each>
-                            <Each
-                              of={scanResult()!.dynamic_entries}
-                              key={(entry) => entry.uid}
-                            >
-                              {(entry) => (
-                                <View
-                                  testID={`world-scan-dynamic-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-2.5 py-1.5"
-                                >
-                                  <Badge tone="secondary">
-                                    <Text class="text-footnote">动态</Text>
-                                  </Badge>
-                                  <Text class={`${type.footnote} font-medium text-card-foreground`}>
-                                    {entry().comment || `条目 #${entry().uid}`}
-                                  </Text>
-                                  <Text class={`${type.footnote} text-secondary-label`}>
-                                    {entry().reason} · 深度{" "}
-                                    {entry().recursion_depth} · {entry().role}
-                                  </Text>
-                                </View>
-                              )}
-                            </Each>
-                            <Each
-                              of={scanResult()!.inactive_entries}
-                              key={(entry) => entry.uid}
-                            >
-                              {(entry) => (
-                                <View
-                                  testID={`world-scan-inactive-${entry().uid}`}
-                                  class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-2.5 py-1.5"
-                                >
-                                  <Badge tone="outline">
-                                    <Text class="text-footnote">未激活</Text>
-                                  </Badge>
-                                  <Text class={`${type.footnote} font-medium text-card-foreground`}>
-                                    {entry().comment || `条目 #${entry().uid}`}
-                                  </Text>
-                                  <Text class={`${type.footnote} text-secondary-label`}>
-                                    {entry().reason}
-                                  </Text>
-                                </View>
-                              )}
-                            </Each>
+                            </List>
                           </View>
                         ) : null}
-                      </View>
-                    </CollapsibleCard>
+                        </View>
+                      </SettingsOptionRow>
+                    </SettingsDisclosure>
 
                     {filteredEntries().length === 0 && editingId() === "" ? (
                       <View testID="world-empty">
@@ -1288,11 +1321,16 @@ export function WorldInfoPage() {
                       </View>
                     ) : null}
 
-                    <View class="overflow-hidden rounded-card border border-separator bg-card">
-                    <Each of={filteredEntries()} key={(entry) => entry.id}>
-                      {(entry, index) => (
-                        <>
-                        {index() > 0 ? <View class={surface.separator} /> : null}
+                    <SettingsGroup>
+                    <List
+                      viewport="parent"
+                      each={filteredEntries()}
+                      keyExtractor={(entry) => entry.id}
+                      estimatedItemSize={180}
+                      separator={<View class={surface.insetSeparator} />}
+                      contentClass="pb-0"
+                    >
+                      {(entry) => (
                         <ItemContextMenu
                           testID={`world-entry-context-menu-${entry().id}`}
                           actions={[
@@ -1381,12 +1419,12 @@ export function WorldInfoPage() {
                         </View>
                           }
                         />
-                        </>
                       )}
-                    </Each>
-                    </View>
+                    </List>
+                    </SettingsGroup>
                   </View>
-                </Scroll>
+                  )}
+                </List>
               </View>
             ) : (
               <EmptyState
@@ -1421,11 +1459,8 @@ export function WorldInfoPage() {
           <PageFrame
             testID={`world-detail-${route.kind}`}
             title={routeTitle(route)}
-            primaryAction={() =>
-              route.kind === "detail" && editingId()
-                ? worldEntrySaveAction()
-                : undefined
-            }
+            actions={worldDetailActions}
+            primaryAction={worldDetailPrimaryAction}
           >
             {content}
           </PageFrame>
@@ -1440,13 +1475,8 @@ export function WorldInfoPage() {
             onBack={isList ? closeOverlay : () => stack.pop()}
             backTestID={isList ? "library-back" : undefined}
             onBackPress={isList ? closeOverlay : undefined}
-            actions={isList ? () => worldListActions() : undefined}
-            primaryAction={
-              () =>
-                route.kind === "detail" && editingId()
-                  ? worldEntrySaveAction()
-                  : undefined
-            }
+            actions={isList ? () => worldListActions() : worldDetailActions}
+            primaryAction={isList ? undefined : worldDetailPrimaryAction}
           >
             {content}
           </PageFrame>

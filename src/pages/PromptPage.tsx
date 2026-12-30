@@ -1,11 +1,11 @@
-import { effect, signal, Text, token, View } from "nsh";
-import { TextView } from "nsh/base";
+import { effect, List, signal, Text, token, View } from "nsh";
+import { Button, TextView } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { activePromptPresetId, config, deletePromptPreset, loadPromptPresets, importPromptPreset, loadPromptPreviewDetail, messageOf, promptPresets, promptPresetsError, promptPresetsLoading, saveOptions, savePromptPreset, setActivePromptPreset } from "../store";
 import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import type { PromptLayer, PromptPreset, PromptPresetRecord, PromptPreviewDetail, RegexScript } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, IconTile, ItemContextMenu, MoreMenu, PageScaffold, SectionCard, SectionHeader, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, IconTile, ItemContextMenu, MoreMenu, PageScaffold, SectionCard, SectionHeader, SettingsGroup, SwitchControl, SwitchRow, FormRow } from "../components/ui";
 import { surface, type } from "../styles";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 
@@ -573,10 +573,10 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             )
           }
         />
-        <View testID="prompt-preset-panel" class="gap-0 overflow-hidden rounded-card border border-separator bg-card">
+        <SettingsGroup testID="prompt-preset-panel">
           <Text
             testID="prompt-preset-summary"
-            class={`px-1 ${type.footnote} text-secondary-label`}
+            class={`px-4 pt-3 ${type.footnote} text-secondary-label`}
           >
             {config().prompt_preset
               ? `当前预设：${config().prompt_preset!.name} · ${
@@ -615,7 +615,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           <View class={surface.insetSeparator} />
 
           {promptPresetsLoading() && promptPresets().length === 0 ? (
-            <Text class="px-1 py-2 text-footnote text-secondary-label">
+            <Text class="px-4 py-2 text-footnote text-secondary-label">
               正在读取预设列表…
             </Text>
           ) : null}
@@ -626,10 +626,15 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </Text>
           ) : null}
 
-          <Each of={promptPresets()} key={(preset) => preset.id}>
-            {(preset, index) => (
-              <>
-              {index() > 0 ? <View class={surface.insetSeparator} /> : null}
+          <List
+            viewport="parent"
+            each={promptPresets()}
+            keyExtractor={(preset) => preset.id}
+            estimatedItemSize={64}
+            separator={<View class={surface.insetSeparator} />}
+            contentClass="pb-0"
+          >
+            {(preset) => (
               <ItemContextMenu
                 testID={`prompt-preset-context-menu-${preset().name}`}
                 actions={[
@@ -679,15 +684,12 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               >
                 <View class="flex-row items-center gap-2">
                   <IconTile icon="prompt" tone="purple" />
-                  <View
+                  <Button
                     testID={`prompt-preset-select-${preset().name}`}
-                    role="button"
                     accessibilityLabel={`编辑预设 ${preset().name}`}
-                    accessibilityState={{
-                      selected: selectedPresetId() === preset().id,
-                    }}
+                    selected={selectedPresetId() === preset().id}
                     onPress={() => selectPreset(preset())}
-                    class="flex-1 gap-0.5 active:opacity-80"
+                    class="flex-1 flex-col items-start gap-0.5 active:opacity-80"
                   >
                     <Text class={`${type.headline} text-card-foreground`}>
                       {preset().name}
@@ -695,7 +697,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                     <Text class={`${type.footnote} text-secondary-label`}>
                       {presetLayerCount(preset())} 层
                     </Text>
-                  </View>
+                  </Button>
                   {activePromptPresetId() !== preset().id ? (
                     <ActionButton
                       testID={`prompt-preset-use-${preset().name}`}
@@ -722,10 +724,9 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
                 }
               />
-              </>
             )}
-          </Each>
-        </View>
+          </List>
+        </SettingsGroup>
       </View>
 
       <CollapsibleCard
@@ -734,6 +735,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         openSignal={layersOpen}
       >
         <Field
+          inline
           label="预设名称"
           testID="prompt-preset-name"
           value={presetName()}
@@ -893,7 +895,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                         <>
                           <View style={{ width: 130 }}>
                             <Field
-                              label="注入深度 depth"
+                              label="注入深度"
                               testID={`prompt-layer-depth-${index()}`}
                               value={String(layer().injection_depth ?? 0)}
                               onChange={(value) =>
@@ -908,7 +910,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                           </View>
                           <View style={{ width: 130 }}>
                             <Field
-                              label="注入顺序 injection_order"
+                              label="注入顺序"
                               testID={`prompt-layer-order-${index()}`}
                               value={String(layer().injection_order ?? 100)}
                               onChange={(value) =>
@@ -923,7 +925,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                       ) : null}
                     </View>
                     <Field
-                      label="Outlet 名称（消费世界书 Outlet 条目；留空按层 id 匹配）"
+                      label="Outlet 名称"
                       testID={`prompt-layer-outlet-${index()}`}
                       value={layer().outlet_name ?? ""}
                       placeholder="留空不启用"
@@ -1062,7 +1064,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
       >
         <View testID="prompt-modules-panel" class="gap-4">
           <View class="gap-2 rounded-control bg-fill-tertiary p-3">
-            <SwitchControl
+            <SwitchRow
               testID="prompt-author-note-enabled"
               checked={authorNoteEnabled()}
               label="Author's Note"
@@ -1090,7 +1092,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               />
               <View style={{ width: 110 }}>
                 <Field
-                  label="注入深度 depth"
+                  label="注入深度"
                   testID="prompt-author-note-depth"
                   value={authorNoteDepth()}
                   onChange={(value) => authorNoteDepth.set(value)}
@@ -1100,7 +1102,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           </View>
 
           <View class="gap-2 rounded-control bg-fill-tertiary p-3">
-            <SwitchControl
+            <SwitchRow
               testID="prompt-context-template-enabled"
               checked={contextTemplateEnabled()}
               label="上下文模板 Context Template"
@@ -1109,6 +1111,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             <FormRow gap="md">
               <View class="flex-1">
                 <Field
+                  inline
                   label="最大历史消息数"
                   testID="prompt-context-template-max-messages"
                   value={contextTemplateMaxMessages()}
@@ -1118,6 +1121,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
               <View class="flex-1">
                 <Field
+                  inline
                   label="上下文窗口覆盖"
                   testID="prompt-context-template-window"
                   value={contextTemplateWindow()}
@@ -1129,7 +1133,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           </View>
 
           <View class="gap-2 rounded-control bg-fill-tertiary p-3">
-            <SwitchControl
+            <SwitchRow
               testID="prompt-instruct-enabled"
               checked={instructEnabled()}
               label="Instruct Mode"
@@ -1167,6 +1171,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             <FormRow gap="md">
               <View class="flex-1">
                 <Field
+                  inline
                   label="系统名称"
                   testID="prompt-instruct-system-name"
                   value={instructSystemName()}
@@ -1175,6 +1180,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
               <View class="flex-1">
                 <Field
+                  inline
                   label="用户名称"
                   testID="prompt-instruct-user-name"
                   value={instructUserName()}
@@ -1183,6 +1189,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
               <View class="flex-1">
                 <Field
+                  inline
                   label="助手名称"
                   testID="prompt-instruct-assistant-name"
                   value={instructAssistantName()}
@@ -1193,6 +1200,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             <FormRow gap="md">
               <View class="flex-1">
                 <Field
+                  inline
                   label="系统后缀"
                   testID="prompt-instruct-system-suffix"
                   value={instructSystemSuffix()}
@@ -1201,6 +1209,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
               <View class="flex-1">
                 <Field
+                  inline
                   label="用户后缀"
                   testID="prompt-instruct-user-suffix"
                   value={instructUserSuffix()}
@@ -1209,6 +1218,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
               <View class="flex-1">
                 <Field
+                  inline
                   label="助手后缀"
                   testID="prompt-instruct-assistant-suffix"
                   value={instructAssistantSuffix()}
@@ -1217,6 +1227,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               </View>
             </FormRow>
             <Field
+              inline
               label="Instruct 停止序列"
               testID="prompt-instruct-stop"
               value={instructStopSequence()}
@@ -1261,14 +1272,14 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
 
           <View class="gap-2 rounded-control bg-fill-tertiary p-3">
             <Field
-              label="自定义停止词（每行一个）"
+              label="自定义停止词"
               testID="prompt-stop-strings"
               value={stopStringsText()}
               multiline
               minHeight={72}
               onChange={(value) => stopStringsText.set(value)}
             />
-            <SwitchControl
+            <SwitchRow
               testID="prompt-summary-enabled"
               checked={summaryEnabled()}
               label="聊天摘要注入"

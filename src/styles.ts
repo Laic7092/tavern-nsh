@@ -160,7 +160,7 @@ export const chat = {
     "text-footnote leading-relaxed text-muted-foreground",
   composerDock: "gap-2",
   composer:
-    "gap-2 rounded-[24px] border border-glass-border bg-glass-background p-2 shadow-composer",
+    "gap-2 rounded-[24px] border border-glass-border bg-glass-background px-3 py-2 shadow-composer",
   composerInput:
     "w-full rounded-[18px] bg-fill-tertiary px-3.5 py-2.5 text-body text-foreground",
   composerAction:

@@ -3,6 +3,7 @@ import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { currentChat, hasActiveChatRun, selected } from "../../store";
 import type { CharacterItem, ChatItem } from "../../types";
 import { useChat } from "./context";
+import { surface } from "../../styles";
 
 export function chatContextMenu(
     character: CharacterItem,
@@ -20,7 +21,25 @@ export function chatContextMenu(
       <ContextMenu
         testID={`chat-context-menu-${chat.file_name}`}
         trigger={trigger}
-        popupClass="min-w-48 rounded-card border border-separator bg-popover p-1.5 shadow-overlay"
+        preview={
+          <View
+            class={`w-72 gap-2 ${surface.card} p-4 shadow-overlay`}
+          >
+            <Text class="text-headline font-semibold text-card-foreground">
+              {character.name}
+            </Text>
+            <Text class="text-footnote text-secondary-label">
+              {chat.file_name}
+            </Text>
+            <Text
+              class="text-footnote text-card-foreground"
+              style={{ numberOfLines: 3 }}
+            >
+              {chat.snippet?.trim() || "还没有消息"}
+            </Text>
+          </View>
+        }
+        popupClass={`min-w-48 ${surface.popover}`}
         items={[
           { id: "open", label: "打开聊天", disabled: isCurrent },
           { id: "rename", label: "重命名…", disabled: running },

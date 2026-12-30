@@ -1,10 +1,11 @@
-import { Scroll, View } from "nsh";
+import { List } from "nsh";
+import { Button } from "nsh/base";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { characters as charactersSignal, selected, startChatWith } from "../store";
 import type { CharacterItem } from "../types";
 
 /**
- * 角色卡画廊：原生 Scroll 单行横向排列，每项仅一张封面头像。
+ * 角色卡画廊：原生横向 List，每项仅一张封面头像。
  */
 export function CharacterGallery(props: {
   characters?: CharacterItem[];
@@ -24,39 +25,36 @@ export function CharacterGallery(props: {
   };
 
   return (
-    <Scroll
+    <List
       testID={props.testID ?? "character-gallery"}
       horizontal
       scrollbar={false}
-      bounces={false}
-      keyboardShouldPersistTaps="handled"
       class={props.class ?? "w-full"}
+      style={{ height: size + 16 }}
+      estimatedItemSize={size + 8}
+      each={items()}
+      keyExtractor={(character) => character.avatar}
       contentClass="flex-row items-center gap-2 p-1"
     >
-      <Each of={items()} key={(character) => character.avatar}>
-        {(character) => (
-          <View
-            testID={`character-gallery-card-${character().name}`}
-            role="button"
-            accessibilityLabel={`角色卡 ${character().name}`}
-            accessibilityState={{
-              selected: selected()?.avatar === character().avatar,
-            }}
-            onPress={() => select(character())}
-            class={`shrink-0 overflow-hidden rounded-card border p-0.5 active:opacity-80 ${
-              selected()?.avatar === character().avatar
-                ? "border-primary bg-primary-soft"
-                : "border-transparent bg-fill-tertiary opacity-75"
-            }`}
-          >
-            <CharacterAvatar
-              character={character()}
-              size={size}
-              class="rounded-none"
-            />
-          </View>
-        )}
-      </Each>
-    </Scroll>
+      {(character) => (
+        <Button
+          testID={`character-gallery-card-${character().name}`}
+          accessibilityLabel={`角色卡 ${character().name}`}
+          selected={selected()?.avatar === character().avatar}
+          onPress={() => select(character())}
+          class={`shrink-0 overflow-hidden rounded-card border p-0.5 active:opacity-80 ${
+            selected()?.avatar === character().avatar
+              ? "border-primary bg-primary-soft"
+              : "border-transparent bg-fill-tertiary opacity-75"
+          }`}
+        >
+          <CharacterAvatar
+            character={character()}
+            size={size}
+            class="rounded-none"
+          />
+        </Button>
+      )}
+    </List>
   );
 }

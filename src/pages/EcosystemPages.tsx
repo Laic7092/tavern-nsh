@@ -1,4 +1,4 @@
-import { effect, signal, Text, token, View } from "nsh";
+import { effect, List, signal, Text, token, View } from "nsh";
 import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
 import { t } from "../i18n";
@@ -26,12 +26,12 @@ import {
   removeExtensionPackage,
   setExtensionEnabled,
 } from "../extensions";
-import { ActionButton, ChoiceGroup, Field, FormRow, IconTile, ItemContextMenu, PageScaffold, SectionCard, SectionHeader, SwitchControl } from "../components/ui";
+import { ActionButton, ChoiceGroup, IconTile, ItemContextMenu, PageScaffold, SectionHeader, SettingsFieldRow, SettingsGroup, SettingsOptionRow, SettingsSwitchRow, SwitchControl, GroupCard } from "../components/ui";
 import { AppIcon } from "../icons";
 import { surface, type } from "../styles";
 import { HOTKEY_ACTIONS, resolveHotkeys } from "../hotkeys";
 import type { TagFolder } from "../types";
-import type { HeaderAction } from "../headerActions";
+import type { HeaderAction, HeaderActionProvider } from "../headerActions";
 import { SettingsFrame } from "./settingsFrame";
 import { syncBuiltinAssistantPresets } from "../store";
 import { toastSignal } from "../toast";
@@ -104,247 +104,261 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
   };
 
   return (
-    <SettingsFrame embedded={props.embedded} route={view() === "background" ? "backgrounds" : "user-settings"}>
-    <PageScaffold testID={view() === "background" ? "background-panel" : "appearance-panel"} maxWidth={720}>
-      <SectionCard title={t("settings.appearance.language")}>
-        <ChoiceGroup
-          accessibilityLabel={t("settings.appearance.language")}
-          items={[
-            { value: "zh", label: t("settings.appearance.localeZh"), testID: "appearance-locale-zh" },
-            { value: "en", label: t("settings.appearance.localeEn"), testID: "appearance-locale-en" },
-          ]}
-          value={preferences().locale}
-          onChange={(value) => persist({ locale: value as "zh" | "en" })}
-        />
-        <View class="gap-2">
-          <Text class={`${type.footnote} font-medium text-secondary-label`}>
-            {t("settings.appearance.accent")}
-          </Text>
-          <ChoiceGroup
-            accessibilityLabel={t("settings.appearance.accent")}
-            items={accentItems()}
-            value={preferences().accent_preset}
-            onChange={(value) =>
-              persist({
-                accent_preset: value as
-                  | "default"
-                  | "ocean"
-                  | "forest"
-                  | "rose"
-                  | "amber"
-                  | "custom",
-              })
-            }
-          />
-        </View>
-      </SectionCard>
-
-      {view() !== "user" ? (
-        <>
-      <SectionCard title={t("settings.appearance.width")}>
-        <ChoiceGroup
-          accessibilityLabel={t("settings.appearance.width")}
-          items={[
-            { value: "standard", label: t("settings.appearance.widthStandard"), testID: "appearance-chat-width-standard" },
-            { value: "wide", label: t("settings.appearance.widthWide"), testID: "appearance-chat-width-wide" },
-            { value: "full", label: t("settings.appearance.widthFull"), testID: "appearance-chat-width-full" },
-          ]}
-          value={preferences().chat_width}
-          onChange={(value) =>
-            persist({ chat_width: value as "standard" | "wide" | "full" })
-          }
-        />
-        <SwitchControl
-          testID="appearance-timestamps"
-          checked={preferences().show_timestamps}
-          label={t("settings.appearance.timestamps")}
-          onChange={(checked) => persist({ show_timestamps: checked })}
-        />
-      </SectionCard>
-
-      <SectionCard title={t("settings.appearance.avatarShape")}>
-        <ChoiceGroup
-          accessibilityLabel={t("settings.appearance.avatarShape")}
-          items={[
-            { value: "circle", label: t("settings.appearance.shapeCircle"), testID: "appearance-avatar-shape-circle" },
-            { value: "rounded", label: t("settings.appearance.shapeRounded"), testID: "appearance-avatar-shape-rounded" },
-            { value: "square", label: t("settings.appearance.shapeSquare"), testID: "appearance-avatar-shape-square" },
-          ]}
-          value={preferences().avatar_shape}
-          onChange={(value) =>
-            persist({ avatar_shape: value as "circle" | "rounded" | "square" })
-          }
-        />
-        <View class="gap-2">
-          <Text class={`${type.footnote} font-medium text-secondary-label`}>
-            {t("settings.appearance.avatarSize")}
-          </Text>
-          <ChoiceGroup
-            accessibilityLabel={t("settings.appearance.avatarSize")}
-            items={[
-              { value: "sm", label: t("settings.appearance.sizeSm"), testID: "appearance-avatar-size-sm" },
-              { value: "md", label: t("settings.appearance.sizeMd"), testID: "appearance-avatar-size-md" },
-              { value: "lg", label: t("settings.appearance.sizeLg"), testID: "appearance-avatar-size-lg" },
-            ]}
-            value={preferences().avatar_size}
-            onChange={(value) =>
-              persist({ avatar_size: value as "sm" | "md" | "lg" })
-            }
-          />
-        </View>
-      </SectionCard>
-
-        </>
-      ) : null}
-      {view() !== "background" ? (
-        <>
-      <SectionCard title={t("settings.assistant.title")}>
-        <SwitchControl
-          testID="appearance-assistant-emotion-tags"
-          checked={preferences().assistant_emotion_tags === true}
-          label={t("settings.assistant.emotionTags")}
-          onChange={(checked) => persist({ assistant_emotion_tags: checked })}
-        />
-        <Text class={`${type.footnote} text-secondary-label`}>
-          {t("settings.assistant.emotionTagsHint")}
-        </Text>
-      </SectionCard>
-      <SectionCard title={t("settings.appearance.tagFolders")}>
-        <Text class={`${type.footnote} text-secondary-label`}>
-          {t("settings.appearance.tagFoldersHint")}
-        </Text>
-        {(preferences().tag_folders ?? []).length === 0 ? (
-          <Text class={`${type.footnote} text-secondary-label`}>{t("settings.appearance.tagFoldersEmpty")}</Text>
-        ) : null}
-        {currentFolders().map((folder, index) => (
-          <View
-            testID={`tag-folder-row-${index}`}
-            class="gap-2 rounded-control bg-fill-tertiary p-2.5"
+    <SettingsFrame
+      embedded={props.embedded}
+      route={view() === "background" ? "backgrounds" : "user-settings"}
+    >
+      <PageScaffold
+        testID={view() === "background" ? "background-panel" : "appearance-panel"}
+        maxWidth={720}
+      >
+        <SettingsGroup title={t("settings.appearance.language")}>
+          <View class="px-4 py-3">
+            <ChoiceGroup
+              accessibilityLabel={t("settings.appearance.language")}
+              items={[
+                { value: "zh", label: t("settings.appearance.localeZh"), testID: "appearance-locale-zh" },
+                { value: "en", label: t("settings.appearance.localeEn"), testID: "appearance-locale-en" },
+              ]}
+              value={preferences().locale}
+              onChange={(value) => persist({ locale: value as "zh" | "en" })}
+            />
+          </View>
+          <SettingsOptionRow
+            title={t("settings.appearance.accent")}
+            divider={false}
           >
-            <Field
-              label={t("settings.appearance.tagFolderName")}
-              testID={`tag-folder-name-${index}`}
-              value={folder.name}
+            <ChoiceGroup
+              accessibilityLabel={t("settings.appearance.accent")}
+              items={accentItems()}
+              value={preferences().accent_preset}
               onChange={(value) =>
-                saveFolders(
-                  currentFolders().map((item) =>
-                    item.id === folder.id ? { ...item, name: value } : item,
-                  ),
-                )
+                persist({
+                  accent_preset: value as
+                    | "default"
+                    | "ocean"
+                    | "forest"
+                    | "rose"
+                    | "amber"
+                    | "custom",
+                })
               }
             />
-            <Field
-              label={t("settings.appearance.tagFolderTags")}
-              testID={`tag-folder-tags-${index}`}
-              value={folder.tags.join(", ")}
-              onChange={(value) =>
-                saveFolders(
-                  currentFolders().map((item) =>
-                    item.id === folder.id
-                      ? {
-                          ...item,
-                          tags: value
-                            .split(/[,，\n]/)
-                            .map((tag) => tag.trim())
-                            .filter((tag) => tag.length > 0),
-                        }
-                      : item,
-                  ),
-                )
-              }
-            />
-            <View class="flex-row justify-end">
-              <ActionButton
-                testID={`tag-folder-remove-${index}`}
-                label={t("settings.appearance.tagFolderRemove")}
-                tone="ghost"
-                onPress={() =>
-                  saveFolders(
-                    currentFolders().filter((item) => item.id !== folder.id),
-                  )
-                }
-              />
-            </View>
-          </View>
-        ))}
-        <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
-          <Field
-            label={t("settings.appearance.tagFolderNewName")}
-            testID="tag-folder-new-name"
-            value={folderName()}
-            onChange={(value) => folderName.set(value)}
-          />
-          <Field
-            label={t("settings.appearance.tagFolderNewTags")}
-            testID="tag-folder-new-tags"
-            value={folderTags()}
-            onChange={(value) => folderTags.set(value)}
-          />
-          <View class="flex-row justify-end">
-            <ActionButton
-              testID="tag-folder-add"
-              label={t("settings.appearance.tagFolderAdd")}
-              tone="outline"
-              onPress={addFolder}
-            />
-          </View>
-        </View>
-      </SectionCard>
+          </SettingsOptionRow>
+        </SettingsGroup>
 
-      <SectionCard title={t("settings.appearance.hotkeys")}>
-        <SwitchControl
-          testID="appearance-sound-effects"
-          checked={preferences().sound_effects === true}
-          label={t("settings.appearance.soundEffects")}
-          onChange={(checked) => persist({ sound_effects: checked })}
-        />
-        {HOTKEY_ACTIONS.map((action) => {
-          const current =
-            resolveHotkeys(preferences())[action.id] ?? action.defaultKeys;
-          return (
-            <View class="gap-1.5">
-              <Field
-                label={
-                  action.id === "search"
-                    ? t("settings.appearance.hotkeySearch")
-                    : action.id === "manage"
-                      ? t("settings.appearance.hotkeyManage")
-                      : action.id === "settings"
-                        ? t("settings.appearance.hotkeySettings")
-                        : t("settings.appearance.hotkeyClose")
-                }
-                testID={`hotkey-${action.id}`}
-                value={current}
-                placeholder={action.defaultKeys}
-                onChange={(value) => {
-                  const keys = value.trim().toLowerCase();
-                  const existing = (preferences().hotkeys ?? []).filter(
-                    (entry) => entry.id !== action.id,
-                  );
-                  if (!keys) {
-                    persist({ hotkeys: existing });
-                    return;
+        {view() !== "user" ? (
+          <>
+            <SettingsGroup title={t("settings.appearance.width")}>
+              <SettingsOptionRow title={t("settings.appearance.width")}>
+                <ChoiceGroup
+                  accessibilityLabel={t("settings.appearance.width")}
+                  items={[
+                    { value: "standard", label: t("settings.appearance.widthStandard"), testID: "appearance-chat-width-standard" },
+                    { value: "wide", label: t("settings.appearance.widthWide"), testID: "appearance-chat-width-wide" },
+                    { value: "full", label: t("settings.appearance.widthFull"), testID: "appearance-chat-width-full" },
+                  ]}
+                  value={preferences().chat_width}
+                  onChange={(value) =>
+                    persist({ chat_width: value as "standard" | "wide" | "full" })
                   }
-                  persist({
-                    hotkeys: [...existing, { id: action.id, keys }],
-                  });
-                }}
+                />
+              </SettingsOptionRow>
+              <SettingsSwitchRow
+                testID="appearance-timestamps"
+                checked={preferences().show_timestamps}
+                label={t("settings.appearance.timestamps")}
+                divider={false}
+                onChange={(checked) => persist({ show_timestamps: checked })}
               />
-            </View>
-          );
-        })}
-        <Text class={`${type.footnote} text-secondary-label`}>
-          {t("settings.appearance.hotkeysHint")}
-        </Text>
-      </SectionCard>
-        </>
-      ) : null}
-    </PageScaffold>
+            </SettingsGroup>
+
+            <SettingsGroup title={t("settings.appearance.avatarShape")}>
+              <SettingsOptionRow title={t("settings.appearance.avatarShape")}>
+                <ChoiceGroup
+                  accessibilityLabel={t("settings.appearance.avatarShape")}
+                  items={[
+                    { value: "circle", label: t("settings.appearance.shapeCircle"), testID: "appearance-avatar-shape-circle" },
+                    { value: "rounded", label: t("settings.appearance.shapeRounded"), testID: "appearance-avatar-shape-rounded" },
+                    { value: "square", label: t("settings.appearance.shapeSquare"), testID: "appearance-avatar-shape-square" },
+                  ]}
+                  value={preferences().avatar_shape}
+                  onChange={(value) =>
+                    persist({ avatar_shape: value as "circle" | "rounded" | "square" })
+                  }
+                />
+              </SettingsOptionRow>
+              <SettingsOptionRow
+                title={t("settings.appearance.avatarSize")}
+                divider={false}
+              >
+                <ChoiceGroup
+                  accessibilityLabel={t("settings.appearance.avatarSize")}
+                  items={[
+                    { value: "sm", label: t("settings.appearance.sizeSm"), testID: "appearance-avatar-size-sm" },
+                    { value: "md", label: t("settings.appearance.sizeMd"), testID: "appearance-avatar-size-md" },
+                    { value: "lg", label: t("settings.appearance.sizeLg"), testID: "appearance-avatar-size-lg" },
+                  ]}
+                  value={preferences().avatar_size}
+                  onChange={(value) =>
+                    persist({ avatar_size: value as "sm" | "md" | "lg" })
+                  }
+                />
+              </SettingsOptionRow>
+            </SettingsGroup>
+          </>
+        ) : null}
+
+        {view() !== "background" ? (
+          <>
+            <SettingsGroup title={t("settings.assistant.title")}>
+              <SettingsSwitchRow
+                testID="appearance-assistant-emotion-tags"
+                checked={preferences().assistant_emotion_tags === true}
+                label={t("settings.assistant.emotionTags")}
+                divider={false}
+                onChange={(checked) => persist({ assistant_emotion_tags: checked })}
+              />
+            </SettingsGroup>
+
+            <SettingsGroup title={t("settings.appearance.tagFolders")}>
+              {(preferences().tag_folders ?? []).length === 0 ? (
+                <View class="px-4 py-3">
+                  <Text class={`${type.footnote} text-secondary-label`}>
+                    {t("settings.appearance.tagFoldersEmpty")}
+                  </Text>
+                </View>
+              ) : null}
+              {currentFolders().map((folder, index) => (
+                <View
+                  testID={`tag-folder-row-${index}`}
+                  class="border-b border-separator"
+                >
+                  <SettingsFieldRow
+                    label={t("settings.appearance.tagFolderName")}
+                    testID={`tag-folder-name-${index}`}
+                    value={folder.name}
+                    onChange={(value) =>
+                      saveFolders(
+                        currentFolders().map((item) =>
+                          item.id === folder.id ? { ...item, name: value } : item,
+                        ),
+                      )
+                    }
+                  />
+                  <SettingsFieldRow
+                    label={t("settings.appearance.tagFolderTags")}
+                    testID={`tag-folder-tags-${index}`}
+                    value={folder.tags.join(", ")}
+                    divider={false}
+                    onChange={(value) =>
+                      saveFolders(
+                        currentFolders().map((item) =>
+                          item.id === folder.id
+                            ? {
+                                ...item,
+                                tags: value
+                                  .split(/[,，\n]/)
+                                  .map((tag) => tag.trim())
+                                  .filter((tag) => tag.length > 0),
+                              }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  <View class="flex-row justify-end px-4 pb-3">
+                    <ActionButton
+                      testID={`tag-folder-remove-${index}`}
+                      label={t("settings.appearance.tagFolderRemove")}
+                      tone="ghost"
+                      onPress={() =>
+                        saveFolders(
+                          currentFolders().filter((item) => item.id !== folder.id),
+                        )
+                      }
+                    />
+                  </View>
+                </View>
+              ))}
+              <View>
+                <SettingsFieldRow
+                  label={t("settings.appearance.tagFolderNewName")}
+                  testID="tag-folder-new-name"
+                  value={folderName()}
+                  onChange={(value) => folderName.set(value)}
+                />
+                <SettingsFieldRow
+                  label={t("settings.appearance.tagFolderNewTags")}
+                  testID="tag-folder-new-tags"
+                  value={folderTags()}
+                  divider={false}
+                  onChange={(value) => folderTags.set(value)}
+                />
+                <View class="flex-row justify-end px-4 pb-3">
+                  <ActionButton
+                    testID="tag-folder-add"
+                    label={t("settings.appearance.tagFolderAdd")}
+                    tone="outline"
+                    onPress={addFolder}
+                  />
+                </View>
+              </View>
+            </SettingsGroup>
+
+            <SettingsGroup title={t("settings.appearance.hotkeys")}>
+              <SettingsSwitchRow
+                testID="appearance-sound-effects"
+                checked={preferences().sound_effects === true}
+                label={t("settings.appearance.soundEffects")}
+                onChange={(checked) => persist({ sound_effects: checked })}
+              />
+              {HOTKEY_ACTIONS.map((action, actionIndex) => {
+                const current =
+                  resolveHotkeys(preferences())[action.id] ?? action.defaultKeys;
+                return (
+                  <SettingsFieldRow
+                    label={
+                      action.id === "search"
+                        ? t("settings.appearance.hotkeySearch")
+                        : action.id === "manage"
+                          ? t("settings.appearance.hotkeyManage")
+                          : action.id === "settings"
+                            ? t("settings.appearance.hotkeySettings")
+                            : t("settings.appearance.hotkeyClose")
+                    }
+                    testID={`hotkey-${action.id}`}
+                    value={current}
+                    placeholder={action.defaultKeys}
+                    divider={actionIndex !== HOTKEY_ACTIONS.length - 1 ? true : false}
+                    onChange={(value) => {
+                      const keys = value.trim().toLowerCase();
+                      const existing = (preferences().hotkeys ?? []).filter(
+                        (entry) => entry.id !== action.id,
+                      );
+                      if (!keys) {
+                        persist({ hotkeys: existing });
+                        return;
+                      }
+                      persist({
+                        hotkeys: [...existing, { id: action.id, keys }],
+                      });
+                    }}
+                  />
+                );
+              })}
+            </SettingsGroup>
+          </>
+        ) : null}
+      </PageScaffold>
     </SettingsFrame>
   );
 }
 
-export function MediaSettingsPage(props: { embedded?: boolean } = {}) {
+export function MediaSettingsPage(props: {
+  embedded?: boolean;
+  registerHeader?: (provider: HeaderActionProvider) => void;
+} = {}) {
   const initial = mediaSettings();
   const translationLanguage = signal(
     preferences().translation_target_language,
@@ -431,168 +445,144 @@ export function MediaSettingsPage(props: { embedded?: boolean } = {}) {
     };
   }
 
+  props.registerHeader?.({ primaryAction: mediaSaveAction });
+
   return (
-    <SettingsFrame embedded={props.embedded} route="media" primaryAction={mediaSaveAction}>
-    <PageScaffold
-      testID="media-panel"
-      maxWidth={860}
+    <SettingsFrame
+      embedded={props.embedded}
+      route="media"
+      primaryAction={mediaSaveAction}
     >
-      {props.embedded ? (
-        <View class="flex-row justify-end">
-          <ActionButton
-            testID="save-media-settings"
-            label={saving() ? "保存中…" : t("settings.media.save")}
-            tone="primary"
-            disabled={saving()}
-            onPress={() => void save()}
+      <PageScaffold testID="media-panel" maxWidth={860}>
+        <SettingsGroup title={t("settings.media.translation")}>
+          <SettingsFieldRow
+            label={t("settings.media.targetLanguage")}
+            testID="media-translation-language"
+            value={translationLanguage()}
+            placeholder="中文 / English / 日本語"
+            divider={false}
+            onChange={(value) => translationLanguage.set(value)}
           />
-        </View>
-      ) : null}
-      <SectionCard title={t("settings.media.translation")}>
-        <Field
-          label={t("settings.media.targetLanguage")}
-          testID="media-translation-language"
-          value={translationLanguage()}
-          placeholder="中文 / English / 日本語"
-          onChange={(value) => translationLanguage.set(value)}
-        />
-      </SectionCard>
+        </SettingsGroup>
 
-      <SectionCard title={t("settings.media.image")}>
-        <Field
-          label={t("settings.media.baseUrl")}
-          testID="image-base-url"
-          value={imageBaseUrl()}
-          placeholder="https://api.openai.com/v1"
-          onChange={(value) => imageBaseUrl.set(value)}
-        />
-        <FormRow gap="md">
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.model")}
-              testID="image-model"
-              value={imageModel()}
-              placeholder="gpt-image-1 / dall-e-3"
-              onChange={(value) => imageModel.set(value)}
-            />
-          </View>
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.size")}
-              testID="image-size"
-              value={imageSize()}
-              placeholder="1024x1024"
-              onChange={(value) => imageSize.set(value)}
-            />
-          </View>
-        </FormRow>
-        <Field
-          label={t("settings.media.apiKey")}
-          testID="image-api-key"
-          value={imageKey()}
-          masked
-          placeholder={
-            mediaSettings().image.has_key
-              ? t("settings.media.keySaved")
-              : t("settings.media.keyPlaceholder")
-          }
-          onChange={(value) => imageKey.set(value)}
-        />
-      </SectionCard>
+        <SettingsGroup title={t("settings.media.image")}>
+          <SettingsFieldRow
+            label={t("settings.media.baseUrl")}
+            testID="image-base-url"
+            value={imageBaseUrl()}
+            placeholder="https://api.openai.com/v1"
+            onChange={(value) => imageBaseUrl.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.model")}
+            testID="image-model"
+            value={imageModel()}
+            placeholder="gpt-image-1 / dall-e-3"
+            onChange={(value) => imageModel.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.size")}
+            testID="image-size"
+            value={imageSize()}
+            placeholder="1024x1024"
+            onChange={(value) => imageSize.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.apiKey")}
+            testID="image-api-key"
+            value={imageKey()}
+            masked
+            divider={false}
+            placeholder={
+              mediaSettings().image.has_key
+                ? t("settings.media.keySaved")
+                : t("settings.media.keyPlaceholder")
+            }
+            onChange={(value) => imageKey.set(value)}
+          />
+        </SettingsGroup>
 
-      <SectionCard title={t("settings.media.tts")}>
-        <Field
-          label={t("settings.media.baseUrl")}
-          testID="tts-base-url"
-          value={ttsBaseUrl()}
-          placeholder="https://api.openai.com/v1"
-          onChange={(value) => ttsBaseUrl.set(value)}
-        />
-        <FormRow gap="md">
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.model")}
-              testID="tts-model"
-              value={ttsModel()}
-              placeholder="tts-1 / gpt-4o-mini-tts"
-              onChange={(value) => ttsModel.set(value)}
-            />
-          </View>
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.voice")}
-              testID="tts-voice"
-              value={ttsVoice()}
-              placeholder="alloy / nova / shimmer"
-              onChange={(value) => ttsVoice.set(value)}
-            />
-          </View>
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.format")}
-              testID="tts-format"
-              value={ttsFormat()}
-              placeholder="mp3 / wav / opus"
-              onChange={(value) => ttsFormat.set(value)}
-            />
-          </View>
-        </FormRow>
-        <Field
-          label={t("settings.media.apiKey")}
-          testID="tts-api-key"
-          value={ttsKey()}
-          masked
-          placeholder={
-            mediaSettings().tts.has_key
-              ? t("settings.media.keySaved")
-              : t("settings.media.keyPlaceholder")
-          }
-          onChange={(value) => ttsKey.set(value)}
-        />
-      </SectionCard>
+        <SettingsGroup title={t("settings.media.tts")}>
+          <SettingsFieldRow
+            label={t("settings.media.baseUrl")}
+            testID="tts-base-url"
+            value={ttsBaseUrl()}
+            placeholder="https://api.openai.com/v1"
+            onChange={(value) => ttsBaseUrl.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.model")}
+            testID="tts-model"
+            value={ttsModel()}
+            placeholder="tts-1 / gpt-4o-mini-tts"
+            onChange={(value) => ttsModel.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.voice")}
+            testID="tts-voice"
+            value={ttsVoice()}
+            placeholder="alloy / nova / shimmer"
+            onChange={(value) => ttsVoice.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.format")}
+            testID="tts-format"
+            value={ttsFormat()}
+            placeholder="mp3 / wav / opus"
+            onChange={(value) => ttsFormat.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.apiKey")}
+            testID="tts-api-key"
+            value={ttsKey()}
+            masked
+            divider={false}
+            placeholder={
+              mediaSettings().tts.has_key
+                ? t("settings.media.keySaved")
+                : t("settings.media.keyPlaceholder")
+            }
+            onChange={(value) => ttsKey.set(value)}
+          />
+        </SettingsGroup>
 
-      <SectionCard title={t("settings.media.stt")}>
-        <Field
-          label={t("settings.media.baseUrl")}
-          testID="stt-base-url"
-          value={sttBaseUrl()}
-          placeholder="https://api.openai.com/v1"
-          onChange={(value) => sttBaseUrl.set(value)}
-        />
-        <FormRow gap="md">
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.model")}
-              testID="stt-model"
-              value={sttModel()}
-              placeholder="whisper-1"
-              onChange={(value) => sttModel.set(value)}
-            />
-          </View>
-          <View class="flex-1">
-            <Field
-              label={t("settings.media.language")}
-              testID="stt-language"
-              value={sttLanguage()}
-              placeholder="zh / en / auto"
-              onChange={(value) => sttLanguage.set(value)}
-            />
-          </View>
-        </FormRow>
-        <Field
-          label={t("settings.media.apiKey")}
-          testID="stt-api-key"
-          value={sttKey()}
-          masked
-          placeholder={
-            mediaSettings().stt.has_key
-              ? t("settings.media.keySaved")
-              : t("settings.media.keyPlaceholder")
-          }
-          onChange={(value) => sttKey.set(value)}
-        />
-      </SectionCard>
-    </PageScaffold>
+        <SettingsGroup title={t("settings.media.stt")}>
+          <SettingsFieldRow
+            label={t("settings.media.baseUrl")}
+            testID="stt-base-url"
+            value={sttBaseUrl()}
+            placeholder="https://api.openai.com/v1"
+            onChange={(value) => sttBaseUrl.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.model")}
+            testID="stt-model"
+            value={sttModel()}
+            placeholder="whisper-1"
+            onChange={(value) => sttModel.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.language")}
+            testID="stt-language"
+            value={sttLanguage()}
+            placeholder="zh / en / auto"
+            onChange={(value) => sttLanguage.set(value)}
+          />
+          <SettingsFieldRow
+            label={t("settings.media.apiKey")}
+            testID="stt-api-key"
+            value={sttKey()}
+            masked
+            divider={false}
+            placeholder={
+              mediaSettings().stt.has_key
+                ? t("settings.media.keySaved")
+                : t("settings.media.keyPlaceholder")
+            }
+            onChange={(value) => sttKey.set(value)}
+          />
+        </SettingsGroup>
+      </PageScaffold>
     </SettingsFrame>
   );
 }
@@ -619,7 +609,10 @@ function packageSummary(pkg: {
   return parts.join(" · ");
 }
 
-export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
+export function ExtensionsSettingsPage(props: {
+  embedded?: boolean;
+  registerHeader?: (provider: HeaderActionProvider) => void;
+} = {}) {
   const importing = signal(false);
 
   toastSignal(() => extensionsNotice(), () => extensionsNotice.set(""), {
@@ -661,33 +654,34 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
     }
   }
 
+  function importHeaderAction(): HeaderAction {
+    return {
+      key: "extensions-import",
+      testID: "extensions-import",
+      label:
+        importing() || extensionsBusy()
+          ? t("settings.extensions.importing")
+          : t("settings.extensions.import"),
+      icon: "import",
+      disabled: importing() || extensionsBusy(),
+      onPress: () => void importPackage(),
+    };
+  }
+  props.registerHeader?.({ primaryAction: importHeaderAction });
+
   return (
-    <SettingsFrame embedded={props.embedded} route="extensions">
+    <SettingsFrame
+      embedded={props.embedded}
+      route="extensions"
+      primaryAction={importHeaderAction}
+    >
     <PageScaffold testID="extensions-panel" maxWidth={820}>
-      <SectionHeader
-        title={t("panel.tab.packages")}
-        subtitle={t("settings.extensions.title")}
-        action={
-          <ActionButton
-            testID="extensions-import"
-            label={
-              importing() || extensionsBusy()
-                ? t("settings.extensions.importing")
-                : t("settings.extensions.import")
-            }
-            icon="import"
-            tone="primary"
-            size="md"
-            disabled={importing() || extensionsBusy()}
-            onPress={() => void importPackage()}
-          />
-        }
-      />
+      <SectionHeader title={t("panel.tab.packages")} />
 
       {extensionPackages().length === 0 ? (
-        <View
+        <GroupCard
           testID="extensions-empty"
-          class="items-center gap-2.5 rounded-card border border-separator bg-card px-4 py-10"
+          class="items-center gap-2.5 py-10"
         >
           <IconTile icon="puzzle" tone="red" large />
           <Text class={`${type.subhead} text-secondary-label`}>
@@ -695,15 +689,20 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
               ? t("settings.extensions.importing")
               : t("settings.extensions.empty")}
           </Text>
-        </View>
+        </GroupCard>
       ) : (
-        <View class="overflow-hidden rounded-card border border-separator bg-card">
-          <Each of={extensionPackages()} key={(pkg) => pkg.id}>
-            {(pkg, index) => {
+        <SettingsGroup>
+          <List
+            viewport="parent"
+            each={extensionPackages()}
+            keyExtractor={(pkg) => pkg.id}
+            estimatedItemSize={96}
+            separator={<View class={surface.insetSeparator} />}
+            contentClass="pb-0"
+          >
+            {(pkg) => {
               const summary = () => packageSummary(pkg());
               return (
-              <>
-              {index() > 0 ? <View class={surface.insetSeparator} /> : null}
               <ItemContextMenu
                 testID={`extension-context-menu-${pkg().id}`}
                 actions={[
@@ -779,11 +778,10 @@ export function ExtensionsSettingsPage(props: { embedded?: boolean } = {}) {
               </View>
                 }
               />
-              </>
               );
             }}
-          </Each>
-        </View>
+          </List>
+        </SettingsGroup>
       )}
     </PageScaffold>
     </SettingsFrame>

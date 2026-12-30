@@ -1,11 +1,13 @@
-import { computed, Scroll, signal, Text, token, View } from "nsh";
-import { Button } from "nsh/base";
+import { computed, List, signal, Text, token, View } from "nsh";
+import { Button, Tab, Tabs } from "nsh/base";
 import { panelSection, selectPanelSection, type PanelSection } from "../store";
 import { isCompact } from "../adaptation";
+import { selectionHaptic } from "../haptics";
 
-import { ActionButton, IconTile } from "../components/ui";
+import { IconTile } from "../components/ui";
 import { AppIcon } from "../icons";
 import { SectionFrame } from "../components/SectionFrame";
+import type { HeaderActionProvider } from "../headerActions";
 import { PANEL_ENTRIES, type PanelEntry } from "../panelEntries";
 import { t } from "../i18n";
 import { chrome, control, layout, surface, tileColor, type, type TileTone } from "../styles";
@@ -19,7 +21,21 @@ import { ModelSettingsPage } from "./SettingsPage";
 import { AppearanceSettingsPage, ExtensionsSettingsPage, MediaSettingsPage } from "./EcosystemPages";
 import { BackupPage } from "./BackupPage";
 
+
 const ALL_ENTRIES = PANEL_ENTRIES;
+
+/**
+ * A section stays mounted once visited; each condition only reads its own
+ * latched boolean so switching sections never remounts the previous one.
+ */
+function visitedSection(
+  section: PanelSection,
+  active: () => PanelSection | null,
+) {
+  return computed<boolean>(
+    (previous) => previous === true || active() === section,
+  );
+}
 
 function entryTone(entry: PanelEntry): TileTone {
   switch (entry.icon) {
@@ -40,23 +56,9 @@ function entryTone(entry: PanelEntry): TileTone {
   }
 }
 
-/**
- * A section stays mounted once visited; each condition only reads its own
- * latched boolean so switching sections never remounts the previous one.
- */
-function visitedSection(
-  section: PanelSection,
-  active: () => PanelSection | null,
-) {
-  return computed<boolean>(
-    (previous) => previous === true || active() === section,
-  );
-}
-
 function PanelEntryButton(props: {
   entry: PanelEntry;
   selected: boolean;
-  hideDetail?: boolean;
 }) {
   const entry = props.entry;
   return (
@@ -70,43 +72,14 @@ function PanelEntryButton(props: {
       }`}
     >
       <IconTile icon={entry.icon} tone={props.selected ? "blue" : entryTone(entry)} />
-      <View class="flex-1 gap-0.5">
-        <Text
-          class={`text-left ${type.subhead} font-medium ${
-            props.selected ? "text-primary" : "text-sidebar-foreground"
-          }`}
-        >
-          {t(entry.labelKey)}
-        </Text>
-        {!props.hideDetail ? (
-          <Text
-            class={`text-left ${type.caption1} text-secondary-label`}
-            style={{ numberOfLines: 1 }}
-          >
-            {t(entry.detailKey)}
-          </Text>
-        ) : null}
-      </View>
+      <Text
+        class={`flex-1 text-left ${type.subhead} font-medium ${
+          props.selected ? "text-primary" : "text-sidebar-foreground"
+        }`}
+      >
+        {t(entry.labelKey)}
+      </Text>
     </Button>
-  );
-}
-
-function PanelEntries(props: {
-  selected?: PanelSection;
-  hideDetail?: boolean;
-}) {
-  return (
-    <View class="gap-1">
-      <Each of={PANEL_ENTRIES} key={(entry) => entry.section}>
-        {(entry) => (
-          <PanelEntryButton
-            entry={entry()}
-            selected={props.selected === entry().section}
-            hideDetail={props.hideDetail}
-          />
-        )}
-      </Each>
-    </View>
   );
 }
 
@@ -114,26 +87,36 @@ function PanelSidebar() {
   return (
     <View
       testID="panel-sidebar"
-      class={`${layout.page} ${surface.sidebar}`}
-      style={{ width: 244 }}
+      class={`${surface.sidebar} h-full`}
+      style={{ width: 192, flexGrow: 0, flexShrink: 0, alignSelf: "stretch" as const }}
     >
-      <View class="gap-1 px-4 pb-2 pt-4">
+      <View class="px-4 pb-2 pt-4">
         <Text class={type.title2}>面板</Text>
-        <Text class={type.footnote}>角色、提示词与生成设置</Text>
       </View>
-      <Scroll class="flex-1">
-        <View class="gap-1 px-2.5 pb-4">
-          <PanelEntries selected={panelSection()} />
-        </View>
-      </Scroll>
+      <List
+        testID="panel-sidebar-list"
+        class="flex-1"
+        each={PANEL_ENTRIES}
+        keyExtractor={(entry) => entry.section}
+        contentClass="gap-1 px-2.5 pb-4"
+      >
+        {(entry) => (
+          <PanelEntryButton
+            entry={entry()}
+            selected={panelSection() === entry().section}
+          />
+        )}
+      </List>
     </View>
   );
 }
 
+type RegisterHeader = (provider: HeaderActionProvider) => void;
+
 interface SectionTab {
   key: string;
   label: string;
-  render: () => any;
+  render: (register: RegisterHeader) => any;
 }
 
 function TabbedSection(props: {
@@ -142,11 +125,15 @@ function TabbedSection(props: {
   tabs: SectionTab[];
 }) {
   const active = signal(props.tabs[0]?.key ?? "");
+  const providers = new Map<string, HeaderActionProvider>();
   const items = props.tabs.map((tab) => ({
     key: tab.key,
     label: tab.label,
-    content: tab.render(),
+    content: tab.render((provider) => {
+      providers.set(tab.key, provider);
+    }),
   }));
+  const activeProvider = () => providers.get(active());
   return (
     <SectionFrame
       testID={`panel-tabs-${props.section}`}
@@ -155,26 +142,41 @@ function TabbedSection(props: {
       title={props.title}
       backTestID="panel-back"
       hidesBottomBarWhenPushed
+      actions={() => activeProvider()?.actions?.() ?? []}
+      primaryAction={() => activeProvider()?.primaryAction?.()}
     >
       <View class={layout.page}>
-        <View class={`${surface.chrome} px-4 py-2.5`}>
-          <View
-            testID={`panel-subtabs-${props.section}`}
-            class="flex-row flex-wrap items-center gap-1.5"
+        <View testID={`panel-subtabs-${props.section}`} class={`${surface.chrome} px-4 py-2.5`}>
+          <Tabs
+            orientation="horizontal"
+            accessibilityLabel={props.title}
+            class="flex-row flex-wrap items-center gap-1 rounded-control bg-fill-tertiary p-1"
+            indicatorClass="inset-y-1 rounded-control bg-card shadow-card"
           >
             <Each of={items} key={(tab) => tab.key}>
               {(tab) => (
-                <ActionButton
+                <Tab
                   testID={`panel-tab-${props.section}-${tab().key}`}
-                  label={tab().label}
-                  tone={active() === tab().key ? "primary" : "ghost"}
-                  size="sm"
                   selected={active() === tab().key}
-                  onPress={() => active.set(tab().key)}
-                />
+                  onPress={() => {
+                    selectionHaptic();
+                    active.set(tab().key);
+                  }}
+                  class="min-h-8 flex-row items-center justify-center rounded-control px-3 py-1.5 active:opacity-75"
+                >
+                  <Text
+                    class={`${type.footnote} font-medium ${
+                      active() === tab().key
+                        ? "text-foreground"
+                        : "text-secondary-label"
+                    }`}
+                  >
+                    {tab().label}
+                  </Text>
+                </Tab>
               )}
             </Each>
-          </View>
+          </Tabs>
         </View>
         <View class="flex-1 flex-col">
           <Each of={items} key={(tab) => tab.key}>
@@ -211,7 +213,9 @@ function UserSettingsSection() {
         {
           key: "data",
           label: t("settings.data.title"),
-          render: () => <BackupPage embedded />,
+          render: (register) => (
+            <BackupPage embedded registerHeader={register} />
+          ),
         },
       ]}
     />
@@ -227,22 +231,30 @@ function ExtensionsSection() {
         {
           key: "packages",
           label: t("panel.tab.packages"),
-          render: () => <ExtensionsSettingsPage embedded />,
+          render: (register) => (
+            <ExtensionsSettingsPage embedded registerHeader={register} />
+          ),
         },
         {
           key: "quickreplies",
           label: t("library.quickreplies"),
-          render: () => <QuickRepliesPage embedded />,
+          render: (register) => (
+            <QuickRepliesPage embedded registerHeader={register} />
+          ),
         },
         {
           key: "regex",
           label: t("library.regex"),
-          render: () => <RegexPage embedded />,
+          render: (register) => (
+            <RegexPage embedded registerHeader={register} />
+          ),
         },
         {
           key: "media",
           label: t("settings.media.title"),
-          render: () => <MediaSettingsPage embedded />,
+          render: (register) => (
+            <MediaSettingsPage embedded registerHeader={register} />
+          ),
         },
       ]}
     />

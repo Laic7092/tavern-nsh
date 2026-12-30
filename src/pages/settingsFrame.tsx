@@ -21,6 +21,7 @@ export function settingsTitle(section: string): string {
 export function SettingsFrame(props: {
   route: string;
   embedded?: boolean;
+  actions?: () => HeaderAction[];
   primaryAction?: () => HeaderAction | undefined;
   children?: JSX.Element;
 }) {
@@ -36,6 +37,7 @@ export function SettingsFrame(props: {
       backTestID="panel-back"
       title={settingsTitle(props.route)}
       hidesBottomBarWhenPushed
+      actions={props.actions}
       primaryAction={props.primaryAction}
     >
       {props.children}

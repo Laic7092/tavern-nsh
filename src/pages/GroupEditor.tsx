@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, List, signal, Text, View } from "nsh";
 import {
   characters,
   characterId,
@@ -15,7 +15,7 @@ import {
   MoreMenu,
   PageScaffold,
   SectionCard,
-  SwitchControl,
+  SwitchRow,
 } from "../components/ui";
 
 function characterById(id: string): CharacterItem | undefined {
@@ -222,7 +222,7 @@ export function GroupEditor(props: {
 
           <View class="gap-2 rounded-control bg-fill-tertiary p-3">
             <Text class="text-footnote font-medium text-secondary-label">
-              提示词拼接（Generation Mode）
+              提示词拼接
             </Text>
             <ChoiceGroup
               accessibilityLabel="群聊提示词拼接模式"
@@ -246,21 +246,22 @@ export function GroupEditor(props: {
               value={generationMode()}
               onChange={(value) => generationMode.set(value as number)}
             />
-            <SwitchControl
+            <SwitchRow
               testID="group-allow-self"
               checked={allowSelfResponses()}
               label="允许连续自我回复"
               onChange={(checked) => allowSelfResponses.set(checked)}
             />
-            <SwitchControl
+            <SwitchRow
               testID="group-auto-mode"
               checked={autoMode()}
-              label="自动模式（回复后按间隔继续下一位）"
+              label="自动模式"
               onChange={(checked) => autoMode.set(checked)}
             />
             <FormRow gap="md">
               <View class="flex-1">
                 <Field
+                  inline
                   label="自动模式间隔（秒）"
                   testID="group-auto-delay"
                   value={autoModeDelay()}
@@ -269,7 +270,7 @@ export function GroupEditor(props: {
               </View>
               <View class="flex-1">
                 <Field
-                  label="拼接前缀（支持 <FIELDNAME>）"
+                  label="拼接前缀"
                   testID="group-join-prefix"
                   value={joinPrefix()}
                   onChange={(value) => joinPrefix.set(value)}
@@ -277,7 +278,7 @@ export function GroupEditor(props: {
               </View>
               <View class="flex-1">
                 <Field
-                  label="拼接后缀（支持 <FIELDNAME>）"
+                  label="拼接后缀"
                   testID="group-join-suffix"
                   value={joinSuffix()}
                   onChange={(value) => joinSuffix.set(value)}
@@ -293,7 +294,13 @@ export function GroupEditor(props: {
             {memberIds().length === 0 ? (
               <Text class="text-footnote text-secondary-label">还没有成员</Text>
             ) : (
-              <Each of={memberIds()} key={(id) => id}>
+              <List
+                viewport="parent"
+                each={memberIds()}
+                keyExtractor={(id) => id}
+                estimatedItemSize={48}
+                contentClass="gap-2 pb-0"
+              >
                 {(id, index) => (
                   <View
                     testID={`group-member-${id()}`}
@@ -346,7 +353,7 @@ export function GroupEditor(props: {
                     />
                   </View>
                 )}
-              </Each>
+              </List>
             )}
           </View>
 
@@ -361,9 +368,12 @@ export function GroupEditor(props: {
                 没有可添加的角色
               </Text>
             ) : (
-              <Each
-                of={availableCharacters()}
-                key={(character) => character.avatar}
+              <List
+                viewport="parent"
+                each={availableCharacters()}
+                keyExtractor={(character) => character.avatar}
+                estimatedItemSize={48}
+                contentClass="gap-2 pb-0"
               >
                 {(character) => (
                   <View class="flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3 py-2">
@@ -379,7 +389,7 @@ export function GroupEditor(props: {
                     />
                   </View>
                 )}
-              </Each>
+              </List>
             )}
           </View>
 

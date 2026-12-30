@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { NavPage } from "nsh/base";
 import {
   chatStack,
@@ -16,7 +16,7 @@ import { ConversationContext } from "./ConversationContext";
 import { ChatSidebar } from "./chat/ChatSidebar";
 import { ChatComposer } from "./chat/ChatComposer";
 import { CheckpointsView } from "./chat/CheckpointsView";
-import { ChatHeader } from "./chat/ChatHeader";
+import { ChatHeader, ChatRenameDialog } from "./chat/ChatHeader";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { ChatContext, useChat } from "./chat/context";
 import { createChatSession } from "./chat/session";
@@ -34,6 +34,7 @@ export function ChatPage() {
 function ChatPageContent() {
   const chat = useChat();
   const { ui, actions, header, checkpoints } = chat;
+  const composerHeight = signal(0);
 
   const chatView = (
     <View class="flex-1 bg-background">
@@ -56,10 +57,19 @@ function ChatPageContent() {
               />
             </View>
           ) : null}
-          <View class="flex-1 flex-col" style={{ position: "relative" }}>
+          <View
+            class="flex-1 flex-col"
+            style={{ paddingBottom: "env(keyboard-inset-height)" }}
+          >
             <ChatHeader />
-            <ChatMessageList />
-            <ChatComposer />
+            <View class="flex-1" style={{ position: "relative" }}>
+              <ChatMessageList
+                composerHeight={() => composerHeight()}
+              />
+              <ChatComposer
+                onHeightChange={(height) => composerHeight.set(height)}
+              />
+            </View>
           </View>
 
           {!isCompact() && ui.contextOpen() ? (
@@ -70,9 +80,6 @@ function ChatPageContent() {
         </View>
       ) : (
         <EmptyState icon="chat" title={t("chat.emptyTitle")} class="flex-1">
-          <Text class={`${type.footnote} text-secondary-label`}>
-            在左侧选择一个角色开始聊天，或导入角色卡。
-          </Text>
           <ActionButton
             label={t("chat.importCharacter")}
             icon="import"
@@ -150,6 +157,7 @@ function ChatPageContent() {
                 <PageFrame
                   testID="chat-list-page"
                   title={t("shell.chat")}
+                  headerLargeTitle
                   actions={header.chatListActions}
                 >
                   {content}
@@ -195,6 +203,7 @@ function ChatPageContent() {
             )}
           />
         )}
+        <ChatRenameDialog />
       </View>
     </ChatContext.Provider>
   );

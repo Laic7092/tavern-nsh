@@ -1,6 +1,7 @@
-import { List, Text, View, safeArea, token } from "nsh";
+import { List, Text, View, token } from "nsh";
 import { TextView } from "nsh/base";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
+import { ActionButton, GroupCard } from "../../components/ui";
 import {
   config,
   currentChat,
@@ -9,7 +10,7 @@ import {
   sending,
   streamingText,
 } from "../../store";
-import { isCompact, isTerminalIdiom, keyboardHeight, usesPageSafeArea } from "../../adaptation";
+import { isCompact, isTerminalIdiom } from "../../adaptation";
 import { chatWidthStyle, messageAvatarSize } from "../../preferences";
 import { renderMacros } from "../../macros";
 import { parseReasoningBlocks } from "../chatText";
@@ -23,9 +24,11 @@ import {
 import { useChat } from "./context";
 import { chat, type } from "../../styles";
 
-export function ChatMessageList() {
+export function ChatMessageList(props: {
+  composerHeight?: () => number;
+} = {}) {
   const chatSession = useChat();
-  const insets = safeArea;
+  const reservedBottom = () => Math.max(16, props.composerHeight?.() ?? 0);
   // Inline JSX slot expressions so List re-evaluates them as signals change;
   // function slots are invoked once and would freeze the streaming bubble.
   const showEmptyStreamingBubble = () => chatSession.data.showStreamingBubble();
@@ -33,7 +36,14 @@ export function ChatMessageList() {
     chatSession.data.messageRows().length > 0 &&
     chatSession.data.showStreamingBubble();
   return (
-    <View class="flex-1" style={{ position: "relative" }}>
+    <View
+      class="flex-1"
+      style={{
+        position: "relative",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
+      }}
+    >
       <View
         testID="chat-messages-inner"
         class="flex-1"
@@ -52,14 +62,10 @@ export function ChatMessageList() {
           initialScrollAtEnd
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 0 }}
           contentStyle={{
-            paddingLeft: 20 + (usesPageSafeArea() ? insets().left : 0),
-            paddingRight: 20 + (usesPageSafeArea() ? insets().right : 0),
+            paddingLeft: 20,
+            paddingRight: 20,
             paddingTop: 20,
-            paddingBottom: isTerminalIdiom
-              ? 20
-              : isCompact()
-                ? 104 + insets().bottom + keyboardHeight()
-                : 116,
+            paddingBottom: isTerminalIdiom ? 20 : reservedBottom() + 16,
             gap: 14,
           }}
           keyboardDismissMode="interactive"
@@ -82,6 +88,22 @@ export function ChatMessageList() {
           {(row) => <MessageRow row={row} />}
         </List>
       </View>
+      {chatSession.scroll.showScrollToBottom() &&
+      (currentChat()?.messages.length ?? 0) > 0 ? (
+        <View
+          class="absolute right-3"
+          style={{ bottom: reservedBottom() + 12 }}
+        >
+          <ActionButton
+            testID="scroll-to-bottom"
+            label="回到底部"
+            icon="arrowDown"
+            tone="outline"
+            class="rounded-full"
+            onPress={() => chatSession.scroll.scrollToBottom()}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -144,20 +166,14 @@ function ChatStreamingBubble() {
 
 function ChatWelcome() {
   return (
-    <View
+    <GroupCard
       testID="chat-welcome"
-      class="items-center gap-4 self-center rounded-card border border-separator bg-card px-6 py-8"
-      style={{ maxWidth: 520, width: "100%" }}
+      class="w-full max-w-[520px] items-center gap-4 self-center px-6 py-8"
     >
       <CharacterAvatar character={selected()!} size={76} class="rounded-card" />
-      <View class="items-center gap-1">
-        <Text class={`${type.title2} text-card-foreground`}>
-          {selected()?.name}
-        </Text>
-        <Text class={`${type.footnote} text-secondary-label`}>
-          这段对话还没有开始
-        </Text>
-      </View>
+      <Text class={`${type.title2} text-card-foreground`}>
+        {selected()?.name}
+      </Text>
       {selected()?.first_mes?.trim() ? (
         <View class="gap-2 self-stretch rounded-control bg-fill-tertiary px-4 py-3.5">
           <Text class={`${type.caption1} font-semibold text-secondary-label`}>
@@ -173,24 +189,7 @@ function ChatWelcome() {
             )}
           />
         </View>
-      ) : (
-        <Text class={`${type.subhead} text-secondary-label`}>
-          在下方输入消息，开始这段对话
-        </Text>
-      )}
-      <View class="flex-row items-center gap-1.5">
-        <Text class={`${type.caption1} text-tertiary-label`}>
-          输入
-        </Text>
-        <View class="rounded-control bg-fill-tertiary px-2 py-0.5">
-          <Text class={`${type.caption1} font-medium text-secondary-label`}>
-            /
-          </Text>
-        </View>
-        <Text class={`${type.caption1} text-tertiary-label`}>
-          使用快捷回复
-        </Text>
-      </View>
-    </View>
+      ) : null}
+    </GroupCard>
   );
 }

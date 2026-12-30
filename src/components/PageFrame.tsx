@@ -5,6 +5,7 @@ import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions"
 import { usesNativeIOSHeader } from "../adaptation";
 import { ActionButton } from "./ui";
 import { surface, type } from "../styles";
+import { t } from "../i18n";
 
 function DesktopNavHeader(props: {
   title: string;
@@ -51,6 +52,10 @@ export function PageFrame(props: {
   testID?: string;
   title?: string;
   hidesBottomBarWhenPushed?: boolean;
+  /** iOS large title: the page title collapses into the system header while scrolling. */
+  headerLargeTitle?: boolean;
+  /** iOS zoom transition matched to a `sharedElement` / `sharedBounds` key. */
+  zoomTransition?: string;
   popOnBack?: boolean;
   onBackPress?: () => void;
   onDismiss?: () => void;
@@ -92,12 +97,12 @@ export function PageFrame(props: {
       title={props.title}
       header={header}
       headerLeft={
-        props.rootBack && props.onBack ? (
+        props.rootBack && props.onBack && !usesNativeIOSHeader() ? (
           <ActionButton
             testID={props.backTestID}
-            label="返回"
+            label={t("shell.back")}
             icon="chevronLeft"
-            accessibilityLabel="返回"
+            accessibilityLabel={t("shell.back")}
             tone="ghost"
             onPress={props.onBack}
           />
@@ -111,14 +116,35 @@ export function PageFrame(props: {
           : <HeaderToolbar actions={allActions} />
       }
       hidesBottomBarWhenPushed={props.hidesBottomBarWhenPushed}
+      headerLargeTitle={props.headerLargeTitle}
+      headerShadowVisible={false}
       popOnBack={props.popOnBack}
       onBackPress={props.onBackPress}
       onDismiss={props.onDismiss}
-      ios={
-        usesNativeIOSHeader() && !hasAvatarAction()
-          ? { headerRightItems: rightItems() }
-          : undefined
-      }
+      ios={(() => {
+        if (!usesNativeIOSHeader()) return undefined;
+        const entries: {
+          headerRightItems?: HeaderItem[];
+          headerLeftItems?: HeaderItem[];
+          zoomTransition?: string;
+        } = {};
+        if (!hasAvatarAction()) entries.headerRightItems = rightItems();
+        // The UIKit back button is always preferred when the native stack has
+        // one. For root pages pushed above another stack we expose a real
+        // UIKit leading bar item instead of drawing our own return button.
+        if (props.rootBack && props.onBack) {
+          entries.headerLeftItems = [
+            {
+              key: "root-back",
+              symbol: "chevron.left",
+              label: t("shell.back"),
+              onPress: props.onBack,
+            },
+          ];
+        }
+        if (props.zoomTransition) entries.zoomTransition = props.zoomTransition;
+        return Object.keys(entries).length > 0 ? entries : undefined;
+      })()}
     >
       {props.children}
     </NavPage>

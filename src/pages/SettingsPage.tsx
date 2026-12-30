@@ -1,14 +1,16 @@
-import { computed, signal, Text, untracked, View } from "nsh";
-import { Input } from "nsh/base";
+import { dialogAnimation } from "../adaptation";
+import { computed, List, signal, Text, untracked, View } from "nsh";
+import { Dialog, Input } from "nsh/base";
 import { Tavern } from "tavern-nsh-native";
 import { activateConnectionProfile, config, deleteConnectionProfile, listProviderModels, loadProviderCatalog, messageOf, notice, renameConnectionProfile, saveConnectionProfile, page, saveModelSettings, settingsError, testProviderConnection } from "../store";
 import { t } from "../i18n";
 import type { ConnectionProfile, CustomHeaderEntry, ProviderCatalogEntry, ProviderProbeRequest, ProviderSettingsCatalog, ModelSettingsPatch } from "../types";
-import { ActionButton, AppSelect, CollapsibleCard, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SectionCard, SwitchControl, FormRow } from "../components/ui";
+import { ActionButton, AppSelect, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SettingsDisclosure, SettingsFieldRow, SettingsGroup, SettingsOptionRow, SettingsRow, SettingsSwitchRow } from "../components/ui";
 import type { HeaderAction } from "../headerActions";
 import { isCompact } from "../adaptation";
 import { SettingsFrame } from "./settingsFrame";
 import { dismissToastByTestID, toastSignal } from "../toast";
+import { type } from "../styles";
 
 const PROVIDER_SETTINGS = JSON.parse(
   Tavern.providerSettingsCatalog(),
@@ -260,7 +262,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
           `连接成功：${providerMeta().name} 可用模型 ${result.count} 个`,
         );
       } else {
-        probeNotice.set(`已拉取 ${result.count} 个模型，点击模型名称即可填入`);
+        probeNotice.set(`已拉取 ${result.count} 个模型`);
       }
     } catch (error) {
       const prefix = mode === "test" ? "连接测试失败" : "拉取模型失败";
@@ -477,33 +479,38 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
       route={view() === "api" ? "api-connections" : "ai-config"}
       primaryAction={modelSaveAction}
     >
-    <View class="flex-1">
-    <PageScaffold
-      testID={
-        view() === "api" ? "settings-model-panel" : "settings-generation-panel"
-      }
-      maxWidth={860}
-    >
-          {view() !== "config" ? (
-            <>
-          <SectionCard title={t("settings.model.connectionProfiles")}>
-            <View class="gap-2">
-              <AppSelect
-                testID="profile-select"
-                triggerTestID="settings-profile-select"
-                pickerTitle={t("settings.model.selectProfile")}
-                items={profiles().map((profile) => ({
-                  value: profile.id,
-                  title: profile.name,
-                }))}
-                value={activeProfileId()}
-                accessibilityLabel={t("settings.model.selectProfile")}
-                placeholder={t("settings.model.selectProfile")}
-                onChange={(event) => {
-                  if (event.value) void chooseProfile(event.value);
-                }}
+      <PageScaffold
+        testID={
+          view() === "api" ? "settings-model-panel" : "settings-generation-panel"
+        }
+        maxWidth={860}
+      >
+        {view() !== "config" ? (
+          <>
+            <SettingsGroup title={t("settings.model.connectionProfiles")}>
+              <SettingsRow
+                title="连接配置"
+                trailing={
+                  <View style={{ width: 200, maxWidth: "58%" }}>
+                    <AppSelect
+                      testID="profile-select"
+                      triggerTestID="settings-profile-select"
+                      pickerTitle={t("settings.model.selectProfile")}
+                      items={profiles().map((profile) => ({
+                        value: profile.id,
+                        title: profile.name,
+                      }))}
+                      value={activeProfileId()}
+                      accessibilityLabel={t("settings.model.selectProfile")}
+                      placeholder={t("settings.model.selectProfile")}
+                      onChange={(event) => {
+                        if (event.value) void chooseProfile(event.value);
+                      }}
+                    />
+                  </View>
+                }
               />
-              <View class="flex-row flex-wrap items-center gap-2">
+              <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
                 <ActionButton
                   testID="settings-profile-new"
                   label={t("settings.model.newProfile")}
@@ -561,472 +568,461 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                   }}
                 />
               </View>
-              {profileDialog() ? (
-                <View
-                  testID="settings-profile-dialog"
-                  class="gap-2 rounded-control bg-fill-tertiary p-3"
-                >
-                  <Text class="text-footnote font-medium text-secondary-label">
-                    {profileDialog() === "new"
-                      ? t("settings.model.profileDialogNew")
-                      : t("settings.model.profileDialogRename")}
-                  </Text>
-                  <Field
-                    label={t("settings.model.profileName")}
-                    testID="settings-profile-name-input"
-                    value={profileNameDraft()}
-                    placeholder="本地 Ollama"
-                    onChange={(value) => profileNameDraft.set(value)}
-                  />
-                  <View class="flex-row justify-end gap-2">
-                    <ActionButton
-                      testID="settings-profile-save-confirm"
-                      label={
-                        profileDialog() === "new"
-                          ? t("settings.model.create")
-                          : t("settings.model.save")
+            </SettingsGroup>
+
+            <SettingsGroup title={t("settings.model.service")}>
+              <SettingsRow
+                title={t("settings.model.provider")}
+                trailing={
+                  <View style={{ width: 200, maxWidth: "58%" }}>
+                    <AppSelect
+                      testID="provider-select"
+                      triggerTestID="settings-provider-select"
+                      pickerTitle={t("settings.model.pickProvider")}
+                      items={allProviders().map((item) => ({
+                        value: item.id,
+                        title: item.name,
+                      }))}
+                      value={provider()}
+                      searchable
+                      searchTestID="provider-picker-search"
+                      searchAccessibilityLabel={t("settings.model.searchProvider")}
+                      searchPlaceholder={t("settings.model.searchProvider")}
+                      accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
+                      empty={
+                        <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
+                          {t("settings.model.noProvider")}
+                        </Text>
                       }
-                      tone="primary"
-                      disabled={profileBusy()}
-                      onPress={() => void submitProfileDialog()}
-                    />
-                    <ActionButton
-                      testID="settings-profile-cancel"
-                      label={t("settings.model.cancel")}
-                      tone="outline"
-                      onPress={() => profileDialog.set("")}
+                      onChange={(event) => {
+                        if (event.value) chooseProvider(event.value);
+                      }}
                     />
                   </View>
-                </View>
-              ) : null}
-            </View>
-          </SectionCard>
-
-          <SectionCard
-            title={t("settings.model.service")}
-          >
-            <View class="gap-2">
-              <Text class="text-footnote font-medium text-secondary-label">
-                {t("settings.model.provider")}
-              </Text>
-              <AppSelect
-                testID="provider-select"
-                triggerTestID="settings-provider-select"
-                pickerTitle={t("settings.model.pickProvider")}
-                items={allProviders().map((item) => ({
-                  value: item.id,
-                  title: item.name,
-                }))}
-                value={provider()}
-                searchable
-                searchTestID="provider-picker-search"
-                searchAccessibilityLabel={t("settings.model.searchProvider")}
-                searchPlaceholder={t("settings.model.searchProvider")}
-                accessibilityLabel={`选择服务商，当前 ${providerMeta().name}`}
-                empty={
-                  <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
-                    {t("settings.model.noProvider")}
-                  </Text>
                 }
-                onChange={(event) => {
-                  if (event.value) chooseProvider(event.value);
-                }}
               />
-            </View>
 
-            {editableEndpoint() ? (
-              <View class="gap-2">
-                <Text class="text-footnote font-medium text-secondary-label">
-                  {t("settings.model.apiFormat")}
-                </Text>
-                <ChoiceGroup
-                  accessibilityLabel="API 格式"
-                  items={API_FORMATS.map((item) => ({
-                    value: item.id,
-                    label: item.label,
-                    testID: `settings-format-${item.id}`,
-                  }))}
-                  value={apiFormat()}
-                  onChange={(value) => chooseApiFormat(value)}
-                />
+              {editableEndpoint() ? (
+                <SettingsOptionRow title={t("settings.model.apiFormat")}>
+                  <ChoiceGroup
+                    accessibilityLabel="API 格式"
+                    items={API_FORMATS.map((item) => ({
+                      value: item.id,
+                      label: item.label,
+                      testID: `settings-format-${item.id}`,
+                    }))}
+                    value={apiFormat()}
+                    onChange={(value) => chooseApiFormat(value)}
+                  />
+                </SettingsOptionRow>
+              ) : null}
 
-              </View>
-            ) : null}
+              <SettingsFieldRow
+                label="Base URL"
+                testID="settings-base-url"
+                value={baseUrl()}
+                placeholder={
+                  provider() === PROVIDER_SETTINGS.default_provider
+                    ? "https://api.deepseek.com/v1"
+                    : providerMeta().base_url
+                }
+                readOnly={!editableEndpoint()}
+                onChange={(value) => baseUrl.set(value)}
+              />
 
-            <Field
-              label="Base URL"
-              testID="settings-base-url"
-              value={baseUrl()}
-              placeholder={
-                provider() === PROVIDER_SETTINGS.default_provider
-                  ? "https://api.deepseek.com/v1"
-                  : providerMeta().base_url
-              }
-              readOnly={!editableEndpoint()}
-              onChange={(value) => baseUrl.set(value)}
-            />
-            <View class="flex-row items-end gap-2">
-              <View class="flex-1">
+              <SettingsOptionRow title={t("settings.model.model")}>
                 <Field
+                  hideLabel
                   label={t("settings.model.model")}
                   testID="settings-model"
                   value={model()}
                   placeholder={modelPlaceholder()}
                   onChange={(value) => model.set(value)}
                 />
+                <AppSelect
+                  testID="model-select"
+                  triggerTestID="settings-model-select"
+                  pickerTitle={t("settings.model.pickModel")}
+                  items={availableModels().map((item) => ({
+                    value: item,
+                    title: item,
+                  }))}
+                  value={availableModels().includes(model()) ? model() : null}
+                  disabled={availableModels().length === 0}
+                  searchable
+                  searchTestID="model-picker-search"
+                  searchAccessibilityLabel={t("settings.model.pickModel")}
+                  searchPlaceholder={t("settings.model.pickModel")}
+                  accessibilityLabel={t("settings.model.pickModel")}
+                  placeholder={t("settings.model.pickModel")}
+                  empty={
+                    <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
+                      {t("settings.model.noModelMatch")}
+                    </Text>
+                  }
+                  onChange={(event) => {
+                    if (event.value) model.set(event.value);
+                  }}
+                />
+              </SettingsOptionRow>
+
+              <SettingsFieldRow
+                label="API Key"
+                testID="settings-key"
+                value={apiKey()}
+                masked
+                placeholder={
+                  LOCAL_PROVIDER_IDS.has(provider())
+                    ? t("settings.model.noKey")
+                    : config().has_key
+                      ? t("settings.model.keySaved")
+                      : "sk-…"
+                }
+                onChange={(value) => apiKey.set(value)}
+              />
+
+              <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
+                <ActionButton
+                  testID="settings-test-connection"
+                  label={
+                    probing()
+                      ? t("settings.model.testing")
+                      : t("settings.model.testConnection")
+                  }
+                  tone="secondary"
+                  disabled={probing()}
+                  onPress={() => void probe("test")}
+                />
+                <ActionButton
+                  testID="settings-fetch-models"
+                  label={
+                    probing()
+                      ? t("settings.model.fetching")
+                      : t("settings.model.fetchModels")
+                  }
+                  disabled={probing()}
+                  onPress={() => void probe("fetch")}
+                />
               </View>
-              <AppSelect
-                testID="model-select"
-                triggerTestID="settings-model-select"
-                pickerTitle={t("settings.model.pickModel")}
-                items={availableModels().map((item) => ({
-                  value: item,
-                  title: item,
-                }))}
-                value={
-                  availableModels().includes(model()) ? model() : null
-                }
-                disabled={availableModels().length === 0}
-                searchable
-                searchTestID="model-picker-search"
-                searchAccessibilityLabel={t("settings.model.pickModel")}
-                searchPlaceholder={t("settings.model.pickModel")}
-                accessibilityLabel={t("settings.model.pickModel")}
-                placeholder={t("settings.model.pickModel")}
-                empty={
-                  <Text class="px-4 py-6 text-center text-subhead text-secondary-label">
-                    {t("settings.model.noModelMatch")}
-                  </Text>
-                }
-                onChange={(event) => {
-                  if (event.value) model.set(event.value);
-                }}
-              />
-            </View>
-            <Field
-              label="API Key"
-              testID="settings-key"
-              value={apiKey()}
-              masked
-              placeholder={
-                LOCAL_PROVIDER_IDS.has(provider())
-                  ? t("settings.model.noKey")
-                  : config().has_key
-                    ? t("settings.model.keySaved")
-                    : "sk-…"
+            </SettingsGroup>
+
+            <SettingsDisclosure
+              title={t("settings.model.requestAdvanced")}
+              toggleTestID="toggle-settings-request"
+            >
+              <SettingsOptionRow title={t("settings.model.customHeaders")}>
+                <View testID="settings-custom-headers" class="gap-2">
+                  <View class="flex-row justify-end">
+                    <ActionButton
+                      testID="settings-header-add"
+                      label={t("settings.model.add")}
+                      tone="outline"
+                      onPress={addHeader}
+                    />
+                  </View>
+                  <List
+                    viewport="parent"
+                    each={customHeaders()}
+                    keyExtractor={(_, index) => String(index)}
+                    estimatedItemSize={68}
+                    contentClass="gap-2 pb-0"
+                  >
+                    {(entry, index) => (
+                      <View
+                        class={
+                          isCompact() ? "gap-2" : "flex-row items-center gap-2"
+                        }
+                      >
+                        <Input
+                          testID={`settings-header-name-${index()}`}
+                          accessibilityLabel={t("settings.model.headerName")}
+                          value={entry().name}
+                          placeholder={t("settings.model.headerName")}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          onChange={(event: { value: string }) =>
+                            updateHeader(index(), { name: event.value })
+                          }
+                          class={`rounded-control bg-fill-tertiary px-3 py-2 text-subhead text-foreground ${
+                            isCompact() ? "w-full" : "flex-1"
+                          }`}
+                        />
+                        <Input
+                          testID={`settings-header-value-${index()}`}
+                          accessibilityLabel={t("settings.model.headerValue")}
+                          value={entry().value}
+                          placeholder={t("settings.model.headerValue")}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          onChange={(event: { value: string }) =>
+                            updateHeader(index(), { value: event.value })
+                          }
+                          class={`rounded-control bg-fill-tertiary px-3 py-2 text-subhead text-foreground ${
+                            isCompact() ? "w-full" : "flex-1"
+                          }`}
+                        />
+                        <ActionButton
+                          testID={`settings-header-remove-${index()}`}
+                          label={t("settings.model.remove")}
+                          tone="ghost"
+                          onPress={() => removeHeader(index())}
+                        />
+                      </View>
+                    )}
+                  </List>
+                </View>
+              </SettingsOptionRow>
+              <View class="gap-2 px-4 py-3">
+                <Field
+                  label={t("settings.model.extraBody")}
+                  testID="settings-extra-body"
+                  value={extraBody()}
+                  placeholder='{"thinking": {"type": "enabled"}}'
+                  multiline
+                  minHeight={80}
+                  onChange={(value) => extraBody.set(value)}
+                />
+              </View>
+            </SettingsDisclosure>
+
+            <Dialog
+              testID="settings-profile-dialog"
+              open={!!profileDialog()}
+              presentation={isCompact() ? "pageSheet" : undefined}
+              animation={dialogAnimation()}
+              accessibilityLabel={
+                profileDialog() === "new"
+                  ? t("settings.model.profileDialogNew")
+                  : t("settings.model.profileDialogRename")
               }
-              onChange={(value) => apiKey.set(value)}
-            />
-
-            <View class="flex-row flex-wrap items-center gap-2">
-              <ActionButton
-                testID="settings-test-connection"
-                label={probing() ? t("settings.model.testing") : t("settings.model.testConnection")}
-                tone="secondary"
-                disabled={probing()}
-                onPress={() => void probe("test")}
-              />
-              <ActionButton
-                testID="settings-fetch-models"
-                label={probing() ? t("settings.model.fetching") : t("settings.model.fetchModels")}
-                disabled={probing()}
-                onPress={() => void probe("fetch")}
-              />
-            </View>
-
-          </SectionCard>
-
-          <CollapsibleCard
-            title={t("settings.model.requestAdvanced")}
-            toggleTestID="toggle-settings-request"
-          >
-              <View
-                testID="settings-custom-headers"
-                class="gap-2 rounded-control bg-fill-tertiary px-3.5 py-3"
-              >
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-footnote font-medium text-secondary-label">
-                    {t("settings.model.customHeaders")}
-                  </Text>
+              class={
+                isCompact()
+                  ? "bg-background"
+                  : "rounded-sheet border border-separator bg-background shadow-sheet"
+              }
+              style={
+                isCompact()
+                  ? { width: "100%", flex: 1 }
+                  : { width: 420, maxWidth: "100%", alignSelf: "center" }
+              }
+              backdropClass="bg-scrim"
+              onCancel={() => {
+                if (!profileBusy()) profileDialog.set("");
+              }}
+              onOpenChange={(event) => {
+                if (!event.open && !profileBusy()) profileDialog.set("");
+              }}
+            >
+              <View class="gap-3 p-4">
+                <Text class={`${type.headline} text-foreground`}>
+                  {profileDialog() === "new"
+                    ? t("settings.model.profileDialogNew")
+                    : t("settings.model.profileDialogRename")}
+                </Text>
+                <Field
+                  label={t("settings.model.profileName")}
+                  testID="settings-profile-name-input"
+                  value={profileNameDraft()}
+                  placeholder="本地 Ollama"
+                  onChange={(value) => profileNameDraft.set(value)}
+                />
+                <View class="flex-row justify-end gap-2">
                   <ActionButton
-                    testID="settings-header-add"
-                    label={t("settings.model.add")}
+                    testID="settings-profile-cancel"
+                    label={t("settings.model.cancel")}
                     tone="outline"
-                    onPress={addHeader}
+                    disabled={profileBusy()}
+                    onPress={() => profileDialog.set("")}
+                  />
+                  <ActionButton
+                    testID="settings-profile-save-confirm"
+                    label={
+                      profileDialog() === "new"
+                        ? t("settings.model.create")
+                        : t("settings.model.save")
+                    }
+                    tone="primary"
+                    disabled={profileBusy()}
+                    onPress={() => void submitProfileDialog()}
                   />
                 </View>
-                <Each of={customHeaders()} key="index">
-                  {(entry, index) => (
-                    <View
-                      class={
-                        isCompact()
-                          ? "gap-2"
-                          : "flex-row items-center gap-2"
-                      }
-                    >
-                      <Input
-                        testID={`settings-header-name-${index()}`}
-                        accessibilityLabel={t("settings.model.headerName")}
-                        value={entry().name}
-                        placeholder={t("settings.model.headerName")}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        onChange={(event: { value: string }) =>
-                          updateHeader(index(), { name: event.value })
-                        }
-                        class={`rounded-control bg-fill-tertiary px-3 py-1.5 text-subhead text-foreground ${
-                          isCompact() ? "w-full" : "flex-1"
-                        }`}
-                      />
-                      <Input
-                        testID={`settings-header-value-${index()}`}
-                        accessibilityLabel={t("settings.model.headerValue")}
-                        value={entry().value}
-                        placeholder={t("settings.model.headerValue")}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        onChange={(event: { value: string }) =>
-                          updateHeader(index(), { value: event.value })
-                        }
-                        class={`rounded-control bg-fill-tertiary px-3 py-1.5 text-subhead text-foreground ${
-                          isCompact() ? "w-full" : "flex-1"
-                        }`}
-                      />
-                      <ActionButton
-                        testID={`settings-header-remove-${index()}`}
-                        label={t("settings.model.remove")}
-                        tone="ghost"
-                        onPress={() => removeHeader(index())}
-                      />
-                    </View>
-                  )}
-                </Each>
               </View>
+            </Dialog>
+          </>
+        ) : null}
 
-              <Field
-                label={t("settings.model.extraBody")}
-                testID="settings-extra-body"
-                value={extraBody()}
-                placeholder='{"thinking": {"type": "enabled"}}'
-                multiline
-                minHeight={80}
-                onChange={(value) => extraBody.set(value)}
+        {view() !== "api" ? (
+          <>
+            <SettingsDisclosure
+              title={t("settings.model.advanced")}
+              toggleTestID="toggle-settings-provider"
+            >
+              <SettingsFieldRow
+                label="Top K"
+                testID="settings-top-k"
+                value={topK()}
+                placeholder={t("settings.model.defaultPlaceholder")}
+                onChange={(value) => topK.set(value)}
               />
-          </CollapsibleCard>
-            </>
-          ) : null}
-          {view() !== "api" ? (
-            <>
-          <CollapsibleCard
-            title={t("settings.model.advanced")}
-            toggleTestID="toggle-settings-provider"
-          >
-            <FormRow gap="lg">
-              <View class="flex-1">
-                <Field
-                  label="Top K"
-                  testID="settings-top-k"
-                  value={topK()}
-                  placeholder={t("settings.model.defaultPlaceholder")}
-                  onChange={(value) => topK.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Reasoning Effort"
-                  testID="settings-reasoning-effort"
-                  value={reasoningEffort()}
-                  placeholder="auto / low / medium / high / max"
+              <SettingsFieldRow
+                label="Reasoning Effort"
+                testID="settings-reasoning-effort"
+                value={reasoningEffort()}
+                placeholder="auto / low / medium / high / max"
+                onChange={(value) => reasoningEffort.set(value)}
+              />
+              <SettingsFieldRow
+                label="Min P"
+                testID="settings-min-p"
+                value={minP()}
+                placeholder={t("settings.model.defaultPlaceholder")}
+                onChange={(value) => minP.set(value)}
+              />
+              <SettingsFieldRow
+                label="Top A"
+                testID="settings-top-a"
+                value={topA()}
+                placeholder={t("settings.model.defaultPlaceholder")}
+                onChange={(value) => topA.set(value)}
+              />
+              <SettingsFieldRow
+                label="Typical P"
+                testID="settings-typical-p"
+                value={typicalP()}
+                placeholder={t("settings.model.defaultPlaceholder")}
+                onChange={(value) => typicalP.set(value)}
+              />
+              <SettingsFieldRow
+                label="Repetition Penalty"
+                testID="settings-repetition-penalty"
+                value={repetitionPenalty()}
+                placeholder={t("settings.model.defaultPlaceholder")}
+                onChange={(value) => repetitionPenalty.set(value)}
+              />
+              <SettingsFieldRow
+                label="Seed"
+                testID="settings-seed"
+                value={seed()}
+                placeholder={t("settings.model.randomPlaceholder")}
+                onChange={(value) => seed.set(value)}
+              />
+              <SettingsFieldRow
+                label="CFG Scale"
+                testID="settings-cfg-scale"
+                value={cfgScale()}
+                placeholder={t("settings.model.cfgPlaceholder")}
+                onChange={(value) => cfgScale.set(value)}
+              />
+              <SettingsOptionRow title={t("settings.model.reasoningStrength")}>
+                <ChoiceGroup
+                  accessibilityLabel={t("settings.model.reasoningStrength")}
+                  items={REASONING_EFFORTS.map((item) => ({
+                    value: item.id,
+                    label: item.label,
+                    testID: `settings-reasoning-${item.id || "auto"}`,
+                  }))}
+                  value={
+                    REASONING_EFFORTS.find(
+                      (item) =>
+                        item.id === reasoningEffort().trim().toLowerCase(),
+                    )?.id ?? ""
+                  }
                   onChange={(value) => reasoningEffort.set(value)}
                 />
-              </View>
-            </FormRow>
-            <FormRow gap="lg">
-              <View class="flex-1">
-                <Field
-                  label="Min P"
-                  testID="settings-min-p"
-                  value={minP()}
-                  placeholder={t("settings.model.defaultPlaceholder")}
-                  onChange={(value) => minP.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Top A"
-                  testID="settings-top-a"
-                  value={topA()}
-                  placeholder={t("settings.model.defaultPlaceholder")}
-                  onChange={(value) => topA.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Typical P"
-                  testID="settings-typical-p"
-                  value={typicalP()}
-                  placeholder={t("settings.model.defaultPlaceholder")}
-                  onChange={(value) => typicalP.set(value)}
-                />
-              </View>
-            </FormRow>
-            <FormRow gap="lg">
-              <View class="flex-1">
-                <Field
-                  label="Repetition Penalty"
-                  testID="settings-repetition-penalty"
-                  value={repetitionPenalty()}
-                  placeholder={t("settings.model.defaultPlaceholder")}
-                  onChange={(value) => repetitionPenalty.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Seed"
-                  testID="settings-seed"
-                  value={seed()}
-                  placeholder={t("settings.model.randomPlaceholder")}
-                  onChange={(value) => seed.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="CFG Scale"
-                  testID="settings-cfg-scale"
-                  value={cfgScale()}
-                  placeholder={t("settings.model.cfgPlaceholder")}
-                  onChange={(value) => cfgScale.set(value)}
-                />
-              </View>
-            </FormRow>
-            <SwitchControl
-              testID="settings-logprobs"
-              checked={logprobs()}
-              label={t("settings.model.logprobs")}
-              onChange={(checked) => logprobs.set(checked)}
-            />
-            <ChoiceGroup
-              accessibilityLabel={t("settings.model.reasoningStrength")}
-              items={REASONING_EFFORTS.map((item) => ({
-                value: item.id,
-                label: item.label,
-                testID: `settings-reasoning-${item.id || "auto"}`,
-              }))}
-              value={
-                REASONING_EFFORTS.find(
-                  (item) =>
-                    item.id === reasoningEffort().trim().toLowerCase(),
-                )?.id ?? ""
-              }
-              onChange={(value) => reasoningEffort.set(value)}
-            />
-            <View class="gap-2 rounded-control bg-fill-tertiary px-3.5 py-3">
-              <Text class="text-subhead text-card-foreground">{t("settings.model.thinkingOutput")}</Text>
-              <ChoiceGroup
-                accessibilityLabel={t("settings.model.thinkingOutput")}
-                items={[
-                  {
-                    value: "default",
-                    label: t("settings.model.followDefault"),
-                    testID: "settings-include-reasoning-default",
-                  },
-                  {
-                    value: "on",
-                    label: t("settings.model.on"),
-                    testID: "settings-include-reasoning-on",
-                  },
-                  {
-                    value: "off",
-                    label: t("settings.model.off"),
-                    testID: "settings-include-reasoning-off",
-                  },
-                ]}
-                value={includeReasoning()}
-                onChange={(value) =>
-                  includeReasoning.set(value as "default" | "on" | "off")
-                }
+              </SettingsOptionRow>
+              <SettingsSwitchRow
+                testID="settings-logprobs"
+                checked={logprobs()}
+                label={t("settings.model.logprobs")}
+                onChange={(checked) => logprobs.set(checked)}
               />
-            </View>
+              <SettingsOptionRow title={t("settings.model.thinkingOutput")}>
+                <ChoiceGroup
+                  accessibilityLabel={t("settings.model.thinkingOutput")}
+                  items={[
+                    {
+                      value: "default",
+                      label: t("settings.model.followDefault"),
+                      testID: "settings-include-reasoning-default",
+                    },
+                    {
+                      value: "on",
+                      label: t("settings.model.on"),
+                      testID: "settings-include-reasoning-on",
+                    },
+                    {
+                      value: "off",
+                      label: t("settings.model.off"),
+                      testID: "settings-include-reasoning-off",
+                    },
+                  ]}
+                  value={includeReasoning()}
+                  onChange={(value) =>
+                    includeReasoning.set(value as "default" | "on" | "off")
+                  }
+                />
+              </SettingsOptionRow>
+              <SettingsOptionRow
+                title={t("settings.model.cacheBreakpoint")}
+                testID="settings-cache-ttl"
+                divider={false}
+              >
+                <ChoiceGroup
+                  accessibilityLabel={t("settings.model.cacheBreakpoint")}
+                  items={CACHE_TTLS.map((item) => ({
+                    value: item.id,
+                    label: item.label,
+                    testID: `settings-cache-${item.id}`,
+                  }))}
+                  value={cacheTtl()}
+                  onChange={(value) => cacheTtl.set(value)}
+                />
+              </SettingsOptionRow>
+            </SettingsDisclosure>
 
-            <View testID="settings-cache-ttl" class="gap-2">
-              <Text class="text-footnote font-medium text-secondary-label">
-                {t("settings.model.cacheBreakpoint")}
-              </Text>
-              <ChoiceGroup
-                accessibilityLabel={t("settings.model.cacheBreakpoint")}
-                items={CACHE_TTLS.map((item) => ({
-                  value: item.id,
-                  label: item.label,
-                  testID: `settings-cache-${item.id}`,
-                }))}
-                value={cacheTtl()}
-                onChange={(value) => cacheTtl.set(value)}
+            <SettingsGroup title={t("settings.model.defaults")}>
+              <SettingsFieldRow
+                label={t("settings.model.contextWindow")}
+                testID="generation-context-window"
+                value={contextWindow()}
+                placeholder={t("settings.model.defaultPlaceholder")}
+                onChange={(value) => contextWindow.set(value)}
               />
-
-            </View>
-
-          </CollapsibleCard>
-
-          <SectionCard
-            title={t("settings.model.defaults")}
-          >
-            <Field
-              label={t("settings.model.contextWindow")}
-              testID="generation-context-window"
-              value={contextWindow()}
-              placeholder={t("settings.model.defaultPlaceholder")}
-              onChange={(value) => contextWindow.set(value)}
-            />
-            <FormRow gap="lg">
-              <View class="flex-1">
-                <Field
-                  label="Temperature"
-                  testID="generation-temperature"
-                  value={temperature()}
-                  onChange={(value) => temperature.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Top P"
-                  testID="generation-top-p"
-                  value={topP()}
-                  onChange={(value) => topP.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Max Tokens"
-                  testID="generation-max-tokens"
-                  value={maxTokens()}
-                  onChange={(value) => maxTokens.set(value)}
-                />
-              </View>
-            </FormRow>
-            <FormRow gap="lg">
-              <View class="flex-1">
-                <Field
-                  label="Frequency Penalty"
-                  testID="generation-frequency-penalty"
-                  value={frequencyPenalty()}
-                  onChange={(value) => frequencyPenalty.set(value)}
-                />
-              </View>
-              <View class="flex-1">
-                <Field
-                  label="Presence Penalty"
-                  testID="generation-presence-penalty"
-                  value={presencePenalty()}
-                  onChange={(value) => presencePenalty.set(value)}
-                />
-              </View>
-            </FormRow>
-
-          </SectionCard>
-            </>
-          ) : null}
-    </PageScaffold>
-    </View>
+              <SettingsFieldRow
+                label="Temperature"
+                testID="generation-temperature"
+                value={temperature()}
+                onChange={(value) => temperature.set(value)}
+              />
+              <SettingsFieldRow
+                label="Top P"
+                testID="generation-top-p"
+                value={topP()}
+                onChange={(value) => topP.set(value)}
+              />
+              <SettingsFieldRow
+                label="Max Tokens"
+                testID="generation-max-tokens"
+                value={maxTokens()}
+                onChange={(value) => maxTokens.set(value)}
+              />
+              <SettingsFieldRow
+                label="Frequency Penalty"
+                testID="generation-frequency-penalty"
+                value={frequencyPenalty()}
+                onChange={(value) => frequencyPenalty.set(value)}
+              />
+              <SettingsFieldRow
+                label="Presence Penalty"
+                testID="generation-presence-penalty"
+                value={presencePenalty()}
+                divider={false}
+                onChange={(value) => presencePenalty.set(value)}
+              />
+            </SettingsGroup>
+          </>
+        ) : null}
+      </PageScaffold>
     </SettingsFrame>
   );
 }

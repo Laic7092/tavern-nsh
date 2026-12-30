@@ -1,5 +1,5 @@
-import { computed, Scroll, signal, Text, token, View } from "nsh";
-import { Button, Select } from "nsh/base";
+import { computed, signal, Text, token, View } from "nsh";
+import { Button, Carousel, CarouselContent, CarouselItem } from "nsh/base";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { AppIcon } from "../icons";
 import { isBuiltinAssistantManualBook } from "../roxy";
@@ -13,8 +13,8 @@ import {
   selected,
   worldBooks,
 } from "../store";
-import { IconTile, type TileTone } from "./ui";
-import { layout, surface, type } from "../styles";
+import { AppSelect, IconTile, type TileTone } from "./ui";
+import { surface, type } from "../styles";
 
 /** 首页「新聊天」：角色选择 + 人设 / 预设 / 世界书 + 开始按钮。 */
 export function NewChatComposer() {
@@ -127,17 +127,25 @@ export function NewChatComposer() {
           {props.label}
         </Text>
         <View style={{ width: 172 }}>
-          <Select
+          <AppSelect
+            triggerTestID={props.triggerTestID}
             items={props.items}
             value={props.value}
             accessibilityLabel={`新聊天${props.label}`}
-            popupClass={surface.popover}
-            itemClass="min-h-9 rounded-control px-3 py-2 text-subhead text-popover-foreground focus:bg-fill-tertiary selected:bg-selection"
-            onChange={(event) => props.onChange(event.value ?? "")}
+            pickerTitle={`选择${props.label}`}
+            triggerClass="justify-end gap-1 px-1.5"
+            triggerContent={
+              <Text
+                class={`${type.subhead} text-secondary-label`}
+                style={{ numberOfLines: 1 }}
+              >
+                {props.summary()}
+              </Text>
+            }
             trigger={
               <Button
                 testID={props.triggerTestID}
-                class="min-h-9 w-full flex-row items-center justify-end gap-1 rounded-control px-1.5 active:opacity-60"
+                class="min-h-9 w-full flex-row items-center justify-end gap-1 rounded-control bg-fill-tertiary px-1.5 active:opacity-60"
               >
                 <Text
                   class={`${type.subhead} text-secondary-label`}
@@ -146,12 +154,13 @@ export function NewChatComposer() {
                   {props.summary()}
                 </Text>
                 <AppIcon
-                  name="chevronRight"
+                  name="chevronDown"
                   size={14}
                   color={token("tertiary-label")}
                 />
               </Button>
             }
+            onChange={(event) => props.onChange(event.value ?? "")}
           />
         </View>
       </View>
@@ -170,55 +179,60 @@ export function NewChatComposer() {
           <Text class={`${type.footnote} font-medium text-secondary-label`}>
             选择角色
           </Text>
-          <Scroll
-            horizontal
-            scrollbar={false}
-            bounces={false}
-            keyboardShouldPersistTaps="handled"
-            contentClass="flex-row gap-3 py-1"
-          >
-            <Each of={targets()} key={(character) => character.avatar}>
-              {(character) => {
-                const active = () => character().avatar === activeAvatar();
-                return (
-                  <Button
-                    testID={`new-chat-character-${character().name}`}
-                    accessibilityLabel={`角色 ${character().name}`}
-                    selected={active()}
-                    onPress={() => characterAvatar.set(character().avatar)}
-                    class="w-16 flex-col items-center gap-1.5 active:opacity-75"
-                  >
-                    <View class="relative">
-                      <CharacterAvatar
-                        character={character()}
-                        size={48}
-                        class={active() ? "rounded-control ring-2 ring-primary" : "rounded-control"}
-                      />
-                      {active() ? (
-                        <View class="absolute -bottom-0.5 -right-0.5 h-4 w-4 items-center justify-center rounded-full bg-primary">
-                          <AppIcon
-                            name="save"
-                            size={10}
-                            color={token("primary-foreground")}
-                          />
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text
-                      class={`${type.caption1} ${
-                        active()
-                          ? "font-semibold text-foreground"
-                          : "text-secondary-label"
-                      }`}
-                      style={{ numberOfLines: 1 }}
+          <Carousel accessibilityLabel="选择角色" class="w-full">
+            <CarouselContent class="gap-3 py-1">
+              <Each of={targets()} key={(character) => character.avatar}>
+                {(character) => {
+                  const active = () => character().avatar === activeAvatar();
+                  return (
+                    <CarouselItem
+                      class="w-16"
+                      accessibilityLabel={`角色 ${character().name}`}
                     >
-                      {character().name}
-                    </Text>
-                  </Button>
-                );
-              }}
-            </Each>
-          </Scroll>
+                      <Button
+                        testID={`new-chat-character-${character().name}`}
+                        accessibilityLabel={`角色 ${character().name}`}
+                        selected={active()}
+                        onPress={() => characterAvatar.set(character().avatar)}
+                        class="w-16 flex-col items-center gap-1.5 active:opacity-75"
+                      >
+                        <View class="relative">
+                          <CharacterAvatar
+                            character={character()}
+                            size={48}
+                            class={
+                              active()
+                                ? "rounded-control ring-2 ring-primary"
+                                : "rounded-control"
+                            }
+                          />
+                          {active() ? (
+                            <View class="absolute -bottom-0.5 -right-0.5 h-4 w-4 items-center justify-center rounded-full bg-primary">
+                              <AppIcon
+                                name="save"
+                                size={10}
+                                color={token("primary-foreground")}
+                              />
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text
+                          class={`${type.caption1} ${
+                            active()
+                              ? "font-semibold text-foreground"
+                              : "text-secondary-label"
+                          }`}
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {character().name}
+                        </Text>
+                      </Button>
+                    </CarouselItem>
+                  );
+                }}
+              </Each>
+            </CarouselContent>
+          </Carousel>
         </View>
 
         <View class={surface.separator} />

@@ -100,6 +100,7 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
         <FormRow gap="sm" align="end">
           <View class="flex-1">
             <Field
+              inline
               label={t("characters.spriteEmotion")}
               testID="sprite-emotion-input"
               value={emotion()}

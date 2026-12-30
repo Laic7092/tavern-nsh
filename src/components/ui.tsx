@@ -1,11 +1,12 @@
-import { colorScheme, computed, List, safeArea, safeAreaInsets, Scroll, signal, Text, token, View } from "nsh";
+import { colorScheme, computed, List, Overlay, reduceMotion, safeArea, safeAreaInsets, signal, Text, token, View } from "nsh";
 import type { JSX, Signal } from "nsh";
-import { toasts } from "../toast";
+import { dismissToast, toasts } from "../toast";
 import { AppIcon, type IconName } from "../icons";
-import { AlertDialog, Button, Collapsible, ContextMenu, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch } from "nsh/base";
+import { AlertDialog, Button, Collapsible, ContextMenu, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch, Toast, ToastStack } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
-import { isCompact, usesLiquidGlass, usesNativeMenu, usesNativeSheet, usesPageSafeArea } from "../adaptation";
+import { dialogAnimation, isCompact, usesLiquidGlass, usesNativeMenu, usesNativeSheet, usesPageSafeArea } from "../adaptation";
 import { chrome, control, layout, surface, tile, tileColor, type, type TileTone } from "../styles";
+import { selectionHaptic } from "../haptics";
 export type { TileTone } from "../styles";
 
 /** Native system confirmation for destructive actions. */
@@ -102,6 +103,303 @@ export function IconTile(props: {
   );
 }
 
+/** Grouped inset card used by panels and sheets; iOS Settings visual grammar. */
+export function GroupCard(props: {
+  testID?: string;
+  class?: string;
+  sharedElement?: string;
+  sharedBounds?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      sharedElement={props.sharedElement}
+      sharedBounds={props.sharedBounds}
+      class={`${surface.card} gap-3 p-3.5 ${props.class ?? ""}`}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/** A rounded inset group with a section header outside the card. */
+export function SettingsGroup(props: {
+  title?: string;
+  subtitle?: string;
+  action?: JSX.Element;
+  footer?: string;
+  testID?: string;
+  class?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class={`gap-2 ${props.class ?? ""}`}>
+      {props.title || props.action ? (
+        <View class="flex-row items-end justify-between gap-3 px-1">
+          <View class="flex-1 gap-0.5">
+            {props.title ? (
+              <Text class={type.section}>{props.title}</Text>
+            ) : null}
+            {props.subtitle ? (
+              <Text class={`${type.footnote} text-secondary-label`}>
+                {props.subtitle}
+              </Text>
+            ) : null}
+          </View>
+          {props.action ?? null}
+        </View>
+      ) : null}
+      <View class={`overflow-hidden ${surface.card}`}>{props.children}</View>
+      {props.footer ? (
+        <Text class={`px-1 ${type.footnote} text-secondary-label`}>
+          {props.footer}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** One row of a grouped settings list, with optional leading tile and trailing control. */
+export function SettingsRow(props: {
+  testID?: string;
+  title?: string;
+  subtitle?: string;
+  icon?: IconName;
+  tone?: TileTone;
+  trailing?: JSX.Element;
+  onPress?: () => void;
+  disabled?: boolean;
+  divider?: boolean;
+  class?: string;
+  children?: JSX.Element;
+}) {
+  const content = (
+    <View
+      class={`min-h-12 flex-row items-center gap-3 px-4 py-2.5 ${props.class ?? ""}`}
+    >
+      {props.icon ? <IconTile icon={props.icon} tone={props.tone} /> : null}
+      <View class="flex-1 gap-0.5">
+        {props.title ? (
+          <Text class={`${type.subhead} text-card-foreground`}>
+            {props.title}
+          </Text>
+        ) : null}
+        {props.subtitle ? (
+          <Text class={`${type.footnote} text-secondary-label`}>
+            {props.subtitle}
+          </Text>
+        ) : null}
+        {props.children}
+      </View>
+      {props.trailing ??
+        (props.onPress ? (
+          <AppIcon
+            name="chevronRight"
+            size={13}
+            color={token("tertiary-label")}
+          />
+        ) : null)}
+    </View>
+  );
+  return (
+    <View class="gap-0">
+      {props.onPress ? (
+        <Button
+          testID={props.testID}
+          accessibilityLabel={props.title}
+          disabled={props.disabled}
+          onPress={props.onPress}
+          class="w-full active:bg-fill-tertiary"
+        >
+          {content}
+        </Button>
+      ) : (
+        <View testID={props.testID}>{content}</View>
+      )}
+      {props.divider === false ? null : (
+        <View class="mx-4 h-px bg-separator" />
+      )}
+    </View>
+  );
+}
+
+/** One grouped iOS Settings row containing a leading label and trailing text field. */
+export function SettingsFieldRow(props: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  testID?: string;
+  masked?: boolean;
+  readOnly?: boolean;
+  disabled?: boolean;
+  divider?: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <View class="gap-0">
+      <View class="min-h-12 flex-row items-center gap-3 px-4 py-2">
+        <Text class={`w-28 shrink-0 ${type.subhead} text-card-foreground`}>
+          {props.label}
+        </Text>
+        <View class="flex-1">
+          <Input
+            testID={props.testID}
+            accessibilityLabel={props.label}
+            value={props.value}
+            placeholder={props.placeholder}
+            masked={props.masked ?? false}
+            disabled={props.disabled}
+            readonly={props.readOnly ?? false}
+            autoCapitalize="none"
+            autoCorrect={false}
+            ios={{ keyboardAppearance: colorScheme() }}
+            onChange={(event: { value: string }) => props.onChange(event.value)}
+            class={`${control.field} ${
+              props.readOnly ? control.fieldReadOnly : ""
+            }`}
+          />
+        </View>
+      </View>
+      {props.divider === false ? null : (
+        <View class={surface.insetSeparator} />
+      )}
+    </View>
+  );
+}
+
+/** One grouped iOS Settings row with a leading title and trailing switch. */
+export function SettingsSwitchRow(props: {
+  testID?: string;
+  label: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  divider?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <View class="gap-0">
+      <View class="min-h-12 flex-row items-center gap-3 px-4 py-2">
+        <View class="flex-1 gap-0.5">
+          <Text class={`${type.subhead} text-card-foreground`}>
+            {props.label}
+          </Text>
+          {props.description ? (
+            <Text class={`${type.footnote} text-secondary-label`}>
+              {props.description}
+            </Text>
+          ) : null}
+        </View>
+        <SwitchControl
+          testID={props.testID}
+          checked={props.checked}
+          label={props.label}
+          hideLabel
+          disabled={props.disabled}
+          onChange={props.onChange}
+        />
+      </View>
+      {props.divider === false ? null : (
+        <View class={surface.insetSeparator} />
+      )}
+    </View>
+  );
+}
+
+/** Grouped settings row whose control sits below its title (segmented choices, custom editors). */
+export function SettingsOptionRow(props: {
+  title: string;
+  subtitle?: string;
+  testID?: string;
+  divider?: boolean;
+  children?: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class="gap-0">
+      <View class="gap-2 px-4 py-3">
+        <View class="gap-0.5">
+          <Text class={`${type.subhead} text-card-foreground`}>
+            {props.title}
+          </Text>
+          {props.subtitle ? (
+            <Text class={`${type.footnote} text-secondary-label`}>
+              {props.subtitle}
+            </Text>
+          ) : null}
+        </View>
+        {props.children}
+      </View>
+      {props.divider === false ? null : (
+        <View class={surface.insetSeparator} />
+      )}
+    </View>
+  );
+}
+
+/** A tappable grouped disclosure section, matching iOS Settings expandable cards. */
+export function SettingsDisclosure(props: {
+  title: string;
+  subtitle?: string;
+  testID?: string;
+  toggleTestID?: string;
+  defaultOpen?: boolean;
+  openSignal?: Signal<boolean>;
+  footer?: string;
+  children?: JSX.Element;
+}) {
+  const localOpen = signal(props.defaultOpen ?? false);
+  const open = props.openSignal ?? localOpen;
+  return (
+    <View testID={props.testID} class="gap-2">
+      <View class={`overflow-hidden ${surface.card}`}>
+        <Collapsible
+          open={open()}
+          reveal
+          class="gap-0"
+          content={
+            <View class="gap-0 border-t border-separator">
+              {props.children}
+            </View>
+          }
+        >
+          <Button
+            testID={props.toggleTestID}
+            accessibilityLabel={props.title}
+            accessibilityState={{ expanded: open() }}
+            onPress={() => {
+              selectionHaptic();
+              open.update((value) => !value);
+            }}
+            class="min-h-12 w-full flex-row items-center gap-3 px-4 py-2.5 active:bg-fill-tertiary"
+          >
+            <View class="flex-1 gap-0.5">
+              <Text class={`${type.subhead} font-medium text-card-foreground`}>
+                {props.title}
+              </Text>
+              {props.subtitle ? (
+                <Text class={`${type.footnote} text-secondary-label`}>
+                  {props.subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <AppIcon
+              name={open() ? "chevronDown" : "chevronRight"}
+              size={14}
+              color={token("tertiary-label")}
+            />
+          </Button>
+        </Collapsible>
+      </View>
+      {props.footer ? (
+        <Text class={`px-1 ${type.footnote} text-secondary-label`}>
+          {props.footer}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** Mutually exclusive options using the framework RadioGroup/Radio behavior. */
 export function ChoiceGroup<T extends string | number | boolean | null>(props: {
   items: { value: T; label: string; testID?: string; key?: string }[];
@@ -115,7 +413,7 @@ export function ChoiceGroup<T extends string | number | boolean | null>(props: {
     <RadioGroup
       axis="horizontal"
       accessibilityLabel={props.accessibilityLabel}
-      class={`flex-row flex-wrap gap-2 ${props.class ?? ""}`}
+      class={`${control.segmented} flex-wrap ${props.class ?? ""}`}
     >
       <Each
         of={props.items}
@@ -129,13 +427,16 @@ export function ChoiceGroup<T extends string | number | boolean | null>(props: {
               checked={active()}
               disabled={props.disabled}
               accessibilityLabel={item().label}
-              onChange={() => props.onChange(item().value)}
-              class={`group min-h-8 flex-row items-center justify-center rounded-control px-2.5 py-1.5 active:opacity-75 disabled:opacity-45 ${
-                active() ? "bg-card shadow-sm" : "bg-transparent"
+              onChange={() => {
+                selectionHaptic();
+                props.onChange(item().value);
+              }}
+              class={`group ${control.segmentedItem} disabled:opacity-45 ${
+                active() ? control.segmentedItemActive : ""
               }`}
             >
               <Text
-                class={`text-caption1 font-medium ${
+                class={`${type.footnote} font-medium ${
                   active() ? "text-foreground" : "text-secondary-label"
                 }`}
               >
@@ -154,6 +455,7 @@ export function SwitchControl(props: {
   testID?: string;
   checked: boolean;
   label: string;
+  hideLabel?: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
   class?: string;
@@ -164,17 +466,78 @@ export function SwitchControl(props: {
       checked={props.checked}
       disabled={props.disabled}
       accessibilityLabel={props.label}
-      onChange={(event: { checked: boolean }) => props.onChange(event.checked)}
-      class={`min-h-9 flex-row items-center gap-2.5 active:opacity-80 ${props.class ?? ""}`}
+      onChange={(event: { checked: boolean }) => {
+        selectionHaptic();
+        props.onChange(event.checked);
+      }}
+      class={`min-h-11 flex-row items-center gap-2.5 active:opacity-80 ${props.class ?? ""}`}
       trackClass={`h-7 w-12 justify-center rounded-full px-0.5 ${
         props.checked ? "bg-success" : "bg-fill"
       }`}
       thumbClass="h-6 w-6 rounded-full bg-card shadow-sm"
     >
-      <Text class={`${type.subhead} text-foreground`}>
+      {props.hideLabel ? null : (
+        <Text class={`${type.subhead} text-foreground`}>
+          {props.label}
+        </Text>
+      )}
+    </Switch>
+  );
+}
+
+/** Grouped settings row: leading label/subtitle, trailing switch. */
+export function SwitchRow(props: {
+  testID?: string;
+  checked: boolean;
+  label: string;
+  description?: string;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+  class?: string;
+}) {
+  return (
+    <View
+      class={`min-h-11 w-full flex-row items-center justify-between gap-3 ${props.class ?? ""}`}
+    >
+      <View class="flex-1 gap-0.5">
+        <Text class={`${type.subhead} text-card-foreground`}>
+          {props.label}
+        </Text>
+        {props.description ? (
+          <Text class={`${type.footnote} text-secondary-label`}>
+            {props.description}
+          </Text>
+        ) : null}
+      </View>
+      <SwitchControl
+        testID={props.testID}
+        checked={props.checked}
+        label={props.label}
+        hideLabel
+        disabled={props.disabled}
+        onChange={props.onChange}
+      />
+    </View>
+  );
+}
+
+/** Leading label with a trailing control, for short settings rows. */
+export function InlineControl(props: {
+  label: string;
+  testID?: string;
+  class?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      class={`min-h-11 w-full flex-row items-center gap-3 ${props.class ?? ""}`}
+    >
+      <Text class={`w-28 shrink-0 ${type.subhead} text-card-foreground`}>
         {props.label}
       </Text>
-    </Switch>
+      <View class="flex-1">{props.children}</View>
+    </View>
   );
 }
 
@@ -217,7 +580,7 @@ export function PickerSheet(props: {
       detents={["large"]}
       defaultDetent="large"
       grabber
-      animation="slide"
+      animation={dialogAnimation()}
       accessibilityLabel={props.accessibilityLabel ?? props.title}
       class="bg-card"
       style={{ width: "100%", flex: 1 }}
@@ -501,8 +864,41 @@ export function Field(props: {
   minHeight?: number;
   hideLabel?: boolean;
   readOnly?: boolean;
+  /** Short single-line settings row: label on the left, input on the right. */
+  inline?: boolean;
   onChange: (value: string) => void;
 }) {
+  const input = (
+    <Input
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      value={props.value}
+      placeholder={props.placeholder}
+      masked={props.masked ?? false}
+      multiline={props.multiline ?? false}
+      readonly={props.readOnly ?? false}
+      autoCapitalize="none"
+      autoCorrect={false}
+      ios={{ keyboardAppearance: colorScheme() }}
+      onChange={(event: { value: string }) => props.onChange(event.value)}
+      class={`${control.field} ${
+        props.readOnly ? control.fieldReadOnly : ""
+      }`}
+      style={props.multiline ? { minHeight: props.minHeight ?? 96 } : undefined}
+    />
+  );
+  if (props.inline) {
+    return (
+      <View class="min-h-11 w-full flex-row items-center gap-3">
+        {props.hideLabel ? null : (
+          <Text class={`w-28 shrink-0 ${type.subhead} text-card-foreground`}>
+            {props.label}
+          </Text>
+        )}
+        <View class="flex-1">{input}</View>
+      </View>
+    );
+  }
   return (
     <View class="gap-1.5">
       {props.hideLabel ? null : (
@@ -510,23 +906,7 @@ export function Field(props: {
           {props.label}
         </Text>
       )}
-      <Input
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        value={props.value}
-        placeholder={props.placeholder}
-        masked={props.masked ?? false}
-        multiline={props.multiline ?? false}
-        readonly={props.readOnly ?? false}
-        autoCapitalize="none"
-        autoCorrect={false}
-        ios={{ keyboardAppearance: colorScheme() }}
-        onChange={(event: { value: string }) => props.onChange(event.value)}
-        class={`${control.field} ${
-          props.readOnly ? control.fieldReadOnly : ""
-        }`}
-        style={props.multiline ? { minHeight: props.minHeight ?? 96 } : undefined}
-      />
+      {input}
     </View>
   );
 }
@@ -538,21 +918,9 @@ export function SectionCard(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View class={`${surface.cardPadded} gap-3.5 ${props.class ?? ""}`}>
-      {props.title || props.action ? (
-        <View class="flex-row items-center justify-between gap-3">
-          <View class="flex-1">
-            {props.title ? (
-              <Text class={`${type.title4} text-card-foreground`}>
-                {props.title}
-              </Text>
-            ) : null}
-          </View>
-          {props.action ?? null}
-        </View>
-      ) : null}
-      {props.children}
-    </View>
+    <SettingsGroup title={props.title} action={props.action} class={props.class}>
+      <View class="gap-3.5 p-4">{props.children}</View>
+    </SettingsGroup>
   );
 }
 
@@ -577,6 +945,7 @@ export function CollapsibleCard(props: {
     >
       <Collapsible
         open={open()}
+        reveal
         class="gap-0"
         content={<View class="gap-3 border-t border-separator px-4 pb-4 pt-3">{props.children}</View>}
       >
@@ -615,10 +984,21 @@ export function CollapsibleCard(props: {
   );
 }
 
+export interface PageScaffoldCell {
+  key: string;
+  content: JSX.Element;
+}
+
 export function PageScaffold(props: {
   testID?: string;
   maxWidth?: number;
   footer?: JSX.Element;
+  /**
+   * Optional grouped cells: each entry becomes its own virtualized native List
+   * row while keeping the same centered page gutter. Use this for long
+   * settings/editor pages so each section is a native list cell.
+   */
+  cells?: () => PageScaffoldCell[];
   children?: JSX.Element;
 }) {
   const maxWidth = props.maxWidth ?? 920;
@@ -627,25 +1007,56 @@ export function PageScaffold(props: {
     usesPageSafeArea()
       ? pageInsets()
       : { top: 0, right: 0, bottom: 0, left: 0 };
+  const sidePadding = () => (isCompact() ? 16 : 24);
+  const cellStyle = (index: number, last: boolean, extraBottom?: number) => ({
+    alignSelf: "center" as const,
+    width: "100%" as const,
+    maxWidth,
+    paddingLeft: sidePadding() + insets().left,
+    paddingRight: sidePadding() + insets().right,
+    paddingTop: index === 0 ? (isCompact() ? 12 : 20) : 0,
+    paddingBottom:
+      (last ? (props.footer ? 24 : 40) : extraBottom ?? (isCompact() ? 16 : 20)) +
+      (last ? insets().bottom : 0),
+  });
+  const cells = () =>
+    props.cells?.() ??
+    (props.children !== undefined
+      ? [{ key: "body", content: props.children }]
+      : []);
+  const hasCells = !!props.cells;
   return (
     <View class="flex-1 flex-col bg-background">
-      <Scroll class="flex-1" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-        <View
-          testID={props.testID}
-          class="gap-4 regular:gap-5"
-          style={{
-            alignSelf: "center",
-            width: "100%",
-            maxWidth,
-            paddingLeft: (isCompact() ? 16 : 24) + insets().left,
-            paddingRight: (isCompact() ? 16 : 24) + insets().right,
-            paddingTop: isCompact() ? 12 : 20,
-            paddingBottom: (props.footer ? 24 : 40) + insets().bottom,
-          }}
-        >
-          {props.children}
-        </View>
-      </Scroll>
+      <List
+        class="flex-1"
+        each={hasCells ? (cells() as unknown as number[]) : [0]}
+        keyExtractor={(cell, index) =>
+          hasCells ? (cell as unknown as PageScaffoldCell).key : String(index)
+        }
+        estimatedItemSize={hasCells ? 180 : 720}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentClass="pb-0"
+      >
+        {(cell, index) =>
+          hasCells ? (
+            <View
+              testID={index() === 0 ? props.testID : undefined}
+              style={cellStyle(index(), index() === cells().length - 1)}
+            >
+              {(cell as unknown as PageScaffoldCell).content}
+            </View>
+          ) : (
+            <View
+              testID={props.testID}
+              class="gap-4 regular:gap-5"
+              style={cellStyle(0, true)}
+            >
+              {props.children}
+            </View>
+          )
+        }
+      </List>
       {props.footer ? (
         <View class={surface.chrome}>
           <View
@@ -654,8 +1065,8 @@ export function PageScaffold(props: {
               alignSelf: "center",
               width: "100%",
               maxWidth,
-              paddingLeft: (isCompact() ? 16 : 24) + insets().left,
-              paddingRight: (isCompact() ? 16 : 24) + insets().right,
+              paddingLeft: sidePadding() + insets().left,
+              paddingRight: sidePadding() + insets().right,
               paddingTop: 10,
               paddingBottom: 12 + insets().bottom,
             }}
@@ -706,7 +1117,7 @@ export function EmptyState(props: {
     <View
       class={`items-center justify-center gap-3 px-8 py-12 ${props.class ?? ""}`}
     >
-      <View class="h-14 w-14 items-center justify-center rounded-card border border-separator bg-card">
+      <View class={`h-14 w-14 items-center justify-center ${surface.cardOutlined}`}>
         <AppIcon name={props.icon ?? "sparkles"} size={24} color={token("secondary-label")} />
       </View>
       <Text class={`${type.title3} text-center text-foreground`}>
@@ -869,6 +1280,7 @@ export interface ItemContextAction {
 export function ItemContextMenu(props: {
   testID?: string;
   trigger: JSX.Element;
+  preview?: JSX.Element;
   actions: ItemContextAction[];
   onSelect: (id: string) => void;
 }) {
@@ -876,6 +1288,7 @@ export function ItemContextMenu(props: {
     <ContextMenu
       testID={props.testID}
       trigger={props.trigger}
+      preview={props.preview}
       popupClass={`min-w-48 ${surface.popover}`}
       items={props.actions}
       onSelect={(event) => props.onSelect(event.id)}
@@ -909,34 +1322,38 @@ export function ItemContextMenu(props: {
 export function ToastHost() {
   const insets = safeArea;
   return (
-    <View
+    <Overlay
       style={{
-        position: "absolute",
         left: 0,
         right: 0,
         top: (isCompact() ? insets().top : 16) + 8,
-        bottom: 0,
-        zIndex: 9999,
-        flexDirection: "column",
         alignItems: "center",
-        pointerEvents: "none",
+        pointerEvents: "box-none",
       }}
     >
-      <View
-        class="gap-2 items-center"
-        style={{ width: isCompact() ? "90%" : 400, pointerEvents: "none" }}
+      <ToastStack
+        placement="topCenter"
+        motion={
+          reduceMotion()
+            ? { duration: 0, exitDuration: 0 }
+            : undefined
+        }
+        class="items-center"
+        style={{
+          width: isCompact() ? "90%" : 400,
+          pointerEvents: "box-none",
+        }}
       >
         <Each of={toasts()} key={(item) => item.id}>
           {(item) => (
-            <View
+            <Toast
               testID={item().testID}
               role="alert"
               accessibilityLabel={item().message}
-              class={`w-full flex-row items-center gap-2.5 rounded-card border border-separator px-4 py-3 shadow-overlay ${
-                item().tone === "error"
-                  ? "bg-card"
-                  : "bg-card"
-              }`}
+              transitionStatus="present"
+              swipeDirection="right"
+              onDismissRequest={() => dismissToast(item().id)}
+              class={`w-full flex-row items-center gap-2.5 ${surface.cardOutlined} px-4 py-3 shadow-overlay`}
             >
               <View
                 class={`h-6 w-6 items-center justify-center rounded-full ${
@@ -958,11 +1375,11 @@ export function ToastHost() {
               >
                 {item().message}
               </Text>
-            </View>
+            </Toast>
           )}
         </Each>
-      </View>
-    </View>
+      </ToastStack>
+    </Overlay>
   );
 }
 

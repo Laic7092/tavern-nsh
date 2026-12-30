@@ -3,12 +3,12 @@ import { Button, createNavStack, Input } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { closeOverlay } from "../store";
 import { deleteQuickReplySet, loadQuickReplySets, nextQuickReplyItemId, quickRepliesError, quickRepliesLoading, quickRepliesNotice, quickRepliesSaving, quickReplySets, saveQuickReplySet, selectedQuickReplySet, useQuickReply, type QuickReplyItem, type QuickReplySet } from "../quickReplies";
-import { ActionButton, confirmDelete, IconTile, ItemContextMenu, PageScaffold, SectionHeader, SwitchControl } from "../components/ui";
+import { ActionButton, confirmDelete, IconTile, ItemContextMenu, PageScaffold, SectionHeader, SwitchControl, GroupCard } from "../components/ui";
 import { AppIcon } from "../icons";
 import { control, surface, type } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
-import { type HeaderAction } from "../headerActions";
+import { type HeaderAction, type HeaderActionProvider } from "../headerActions";
 import { PageFrame } from "../components/PageFrame";
 
 function quickReplySnapshot(name: string, items: QuickReplyItem[]): string {
@@ -22,7 +22,10 @@ function quickReplySnapshot(name: string, items: QuickReplyItem[]): string {
   });
 }
 
-export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
+export function QuickRepliesPage(props: {
+  embedded?: boolean;
+  registerHeader?: (provider: HeaderActionProvider) => void;
+} = {}) {
   const draftName = signal("");
   const draftItems = signal<QuickReplyItem[]>([]);
   const savedSnapshot = signal("");
@@ -221,17 +224,23 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
     ];
   }
 
+  const currentRoute = () => {
+    const routes = stack.routes();
+    return routes[routes.length - 1] ?? { kind: "list" as const };
+  };
+  props.registerHeader?.({
+    actions: () =>
+      isCompact() && currentRoute().kind !== "list"
+        ? []
+        : quickReplyListActions(),
+  });
+
   const listView = (
     <>
       {isCompact() ? null : (
         <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
-          <View class="flex-1 gap-0.5">
-            <Text class={type.title3}>快捷回复</Text>
-            <Text class={`${type.footnote} text-secondary-label`}>
-              {quickReplySets().length} 个快捷回复集
-            </Text>
-          </View>
-          {newButton()}
+          <Text class={`flex-1 ${type.title3}`}>快捷回复</Text>
+          {props.embedded ? null : newButton()}
         </View>
       )}
       <List
@@ -249,7 +258,6 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
             <View class="items-center gap-2 py-10">
               <IconTile icon="bolt" tone="orange" large />
               <Text class={`${type.title3} text-foreground`}>还没有快捷回复集</Text>
-              <Text class={`${type.footnote} text-secondary-label`}>新建一组，在聊天输入 / 即可使用</Text>
             </View>
           )
         }
@@ -272,10 +280,12 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
               if (id === "delete") void removeSet(current);
             }}
             trigger={
-          <View
+          <Button
             testID={`quick-reply-set-${set().name}`}
+            accessibilityLabel={`打开快捷回复集 ${set().name}`}
+            selected={selectedQuickReplySet() === set().name}
             onPress={() => void selectSet(set())}
-            class={`min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
+            class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
               selectedQuickReplySet() === set().name ? "bg-selection" : "bg-background"
             }`}
           >
@@ -292,7 +302,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
               </Text>
             </View>
             <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
-          </View>
+          </Button>
             }
           />
         )}
@@ -325,16 +335,22 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
           </View>
 
           {draftItems().length === 0 ? (
-            <View class="items-center rounded-card border border-separator bg-card py-10">
+            <GroupCard class="items-center py-10">
               <Text class="text-subhead text-secondary-label">还没有快捷回复</Text>
-            </View>
+            </GroupCard>
           ) : null}
 
-          <Each of={draftItems()} key="index">
+          <List
+            viewport="parent"
+            each={draftItems()}
+            keyExtractor={(_, index) => String(index)}
+            estimatedItemSize={220}
+            contentClass="gap-3 pb-0"
+          >
             {(item, index) => (
-              <View
+              <GroupCard
                 testID={`quick-reply-item-${index()}`}
-                class="gap-3 rounded-card border border-separator bg-card p-4"
+                class="gap-3"
               >
                 <View class="flex-row items-center gap-2">
                   <View class="flex-1 gap-1.5">
@@ -403,9 +419,9 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
                     onPress={() => removeItem(index())}
                   />
                 </View>
-              </View>
+              </GroupCard>
             )}
-          </Each>
+          </List>
 
           <View class="flex-row items-center gap-2 border-t border-separator pt-4">
             <View class="flex-1" />
@@ -444,7 +460,7 @@ export function QuickRepliesPage(props: { embedded?: boolean } = {}) {
         )}
         compactPage={(_route, content, isList) => (
           props.embedded && isList ? (
-            <View testID="quick-replies-list-page">{content}</View>
+            <View testID="quick-replies-list-page" class="flex-1 flex-col bg-background">{content}</View>
           ) : (
           <PageFrame
             testID={

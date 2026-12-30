@@ -1,8 +1,8 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, List, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { bookCharacter, bookDraft, bookError, bookLoading, bookNotice, bookWorld, nextBookEntryId, type CharacterBookDraft, type CharacterBookEntry } from "../characterBook";
 import { isBuiltinAssistantCharacter } from "../roxy";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, GroupCard, SwitchRow, FormRow, PageScaffold } from "../components/ui";
 import { toastSignal } from "../toast";
 
 const BOOK_ENTRY_DEFAULTS = JSON.parse(
@@ -58,14 +58,14 @@ function EntryEditor(props: {
         onChange={props.onComment}
       />
       <Field
-        label="关键词（逗号分隔）"
+        label="关键词"
         testID="book-edit-keys"
         value={props.keys}
         placeholder="逗号分隔"
         onChange={props.onKeys}
       />
       <Field
-        label="次要关键词（逗号分隔）"
+        label="次要关键词"
         testID="book-edit-secondary-keys"
         value={props.secondaryKeys}
         placeholder="次要关键词"
@@ -86,6 +86,7 @@ function EntryEditor(props: {
         <FormRow gap="md">
           <View class="flex-1">
             <Field
+              inline
               label="顺序"
               testID="book-edit-order"
               value={props.order}
@@ -94,6 +95,7 @@ function EntryEditor(props: {
           </View>
           <View class="flex-1">
             <Field
+              inline
               label="深度"
               testID="book-edit-depth"
               value={props.depth}
@@ -102,6 +104,7 @@ function EntryEditor(props: {
           </View>
           <View class="flex-1">
             <Field
+              inline
               label="概率 %"
               testID="book-edit-probability"
               value={props.probability}
@@ -122,30 +125,27 @@ function EntryEditor(props: {
               onChange={(value) => props.onPosition(value as number)}
             />
           </View>
-          <View class="flex-1 gap-1.5">
-            <Text class="text-footnote font-medium text-secondary-label">常驻</Text>
-            <SwitchControl
+          <View class="flex-1">
+            <SwitchRow
               testID="book-edit-constant"
               checked={props.constant}
-              label={props.constant ? "是" : "否"}
+              label="常驻"
               onChange={() => props.onToggleConstant()}
             />
           </View>
-          <View class="flex-1 gap-1.5">
-            <Text class="text-footnote font-medium text-secondary-label">选择性</Text>
-            <SwitchControl
+          <View class="flex-1">
+            <SwitchRow
               testID="book-edit-selective"
               checked={props.selective}
-              label={props.selective ? "是" : "否"}
+              label="选择性"
               onChange={() => props.onToggleSelective()}
             />
           </View>
-          <View class="flex-1 gap-1.5">
-            <Text class="text-footnote font-medium text-secondary-label">启用</Text>
-            <SwitchControl
+          <View class="flex-1">
+            <SwitchRow
               testID="book-edit-enabled"
               checked={props.enabled}
-              label={props.enabled ? "启用" : "禁用"}
+              label="启用"
               onChange={() => props.onToggleEnabled()}
             />
           </View>
@@ -360,7 +360,7 @@ export function CharacterBookEditor() {
             </Text>
           ) : bookDraft() ? (
             <View class="gap-4">
-              <View class="gap-4 rounded-card border border-separator bg-card p-4">
+              <GroupCard class="gap-4">
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 gap-1" style={{ minWidth: 180 }}>
                     <Text class="text-body font-semibold text-card-foreground">
@@ -374,6 +374,7 @@ export function CharacterBookEditor() {
                   </View>
                 </View>
                 <Field
+                  inline
                   label="世界书名称"
                   testID="book-name"
                   readOnly={readOnly()}
@@ -393,6 +394,7 @@ export function CharacterBookEditor() {
                 <FormRow gap="md">
                   <View class="flex-1">
                     <Field
+                      inline
                       label="扫描深度"
                       testID="book-scan-depth"
                       readOnly={readOnly()}
@@ -411,6 +413,7 @@ export function CharacterBookEditor() {
                   </View>
                   <View class="flex-1">
                     <Field
+                      inline
                       label="Token 预算"
                       testID="book-token-budget"
                       readOnly={readOnly()}
@@ -427,22 +430,19 @@ export function CharacterBookEditor() {
                       }
                     />
                   </View>
-                  <View class="flex-1 gap-1.5">
-                    <Text class="text-footnote font-medium text-secondary-label">
-                      递归扫描
-                    </Text>
-                    <SwitchControl
+                  <View class="flex-1">
+                    <SwitchRow
                       testID="book-recursive-scanning"
                       disabled={readOnly()}
                       checked={bookDraft()?.recursiveScanning ?? false}
-                      label={bookDraft()?.recursiveScanning ? "是" : "否"}
+                      label="递归扫描"
                       onChange={(checked) =>
                         updateDraft({ recursiveScanning: checked })
                       }
                     />
                   </View>
                 </FormRow>
-              </View>
+              </GroupCard>
 
               <View class="gap-3">
                 <View class="flex-row flex-wrap items-center justify-between gap-3">
@@ -476,11 +476,17 @@ export function CharacterBookEditor() {
                   </View>
                 ) : null}
 
-                <Each of={filteredEntries()} key={(entry) => entry.id}>
+                <List
+                  viewport="parent"
+                  each={filteredEntries()}
+                  keyExtractor={(entry) => entry.id}
+                  estimatedItemSize={180}
+                  contentClass="gap-3 pb-0"
+                >
                   {(entry) => (
-                    <View
+                    <GroupCard
                       testID={`book-entry-${entry().id}`}
-                      class="gap-3 rounded-card border border-separator bg-card p-4"
+                      class="gap-3"
                     >
                       <View class="gap-1">
                         <Text class="text-subhead font-semibold text-card-foreground">
@@ -531,9 +537,9 @@ export function CharacterBookEditor() {
                           />
                         </View>
                       ) : null}
-                    </View>
+                    </GroupCard>
                   )}
-                </Each>
+                </List>
               </View>
             </View>
           ) : (

@@ -1,5 +1,5 @@
 import { Text, token, View } from "nsh";
-import { Input } from "nsh/base";
+import { Button, Dialog, Input } from "nsh/base";
 import { ActionButton } from "../../components/ui";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
 import { AssistantModeSwitch } from "../../components/AssistantModeSwitch";
@@ -13,7 +13,7 @@ import {
   sending,
   config,
 } from "../../store";
-import { isCompact, usesSystemHeader } from "../../adaptation";
+import { dialogAnimation, isCompact, usesSystemHeader } from "../../adaptation";
 import { t } from "../../i18n";
 import { chatDisplayName } from "../chatText";
 import { useChat } from "./context";
@@ -74,9 +74,8 @@ export function ChatHeader() {
       ) : (
         <View class={`gap-2 px-5 py-3 ${surface.chrome}`}>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <View
+            <Button
               testID="chat-character-detail"
-              role="button"
               accessibilityLabel={`查看角色 ${selected()!.name} 详情`}
               onPress={() => openCharacterDetail(selected())}
               class="min-h-11 flex-1 flex-row items-center gap-3 rounded-control px-1 py-1 active:opacity-75"
@@ -110,17 +109,17 @@ export function ChatHeader() {
                     size={12}
                     color={token("secondary-label")}
                   />
-                  <Text
-                    class={`${type.footnote} text-secondary-label`}
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {currentChat()
-                      ? chatDisplayName(currentChat()!.file_name)
-                      : "选择或创建聊天"}
-                  </Text>
+                  {currentChat() ? (
+                    <Text
+                      class={`${type.footnote} text-secondary-label`}
+                      style={{ numberOfLines: 1 }}
+                    >
+                      {chatDisplayName(currentChat()!.file_name)}
+                    </Text>
+                  ) : null}
                 </View>
               </View>
-            </View>
+            </Button>
             <View class="flex-row flex-wrap items-center gap-2">
               <AssistantModeSwitch />
               {!modelReady() ? (
@@ -156,44 +155,67 @@ export function ChatHeader() {
         </View>
       )}
 
-      {chat.ui.renamingChat() && currentChat() ? (
-        <View
-          testID="chat-manager-dialog"
-          class={`px-4 py-2.5 ${surface.chrome}`}
-        >
-          <View testID="chat-manager-panel" class="gap-2">
-            <View class="flex-row items-center gap-2">
-              <View class="flex-1">
-                <Input
-                  testID="rename-chat-input"
-                  accessibilityLabel="聊天名称"
-                  value={chat.ui.renameDraft()}
-                  placeholder="聊天名称"
-                  autoFocus={!isCompact()}
-                  selectTextOnFocus
-                  onChange={(event: { value: string }) =>
-                    chat.ui.renameDraft.set(event.value)
-                  }
-                  class={control.fieldCompact}
+
+    </>
+  );
+}
+
+/** Rename dialog lives at the ChatPage root so it also works on the compact list route. */
+export function ChatRenameDialog() {
+  const chat = useChat();
+  return (
+          <Dialog
+            testID="chat-manager-dialog"
+            open={chat.ui.renamingChat() && !!currentChat()}
+            presentation={isCompact() ? "pageSheet" : undefined}
+            animation={dialogAnimation()}
+            accessibilityLabel="重命名聊天"
+            class={
+              isCompact()
+                ? "bg-background"
+                : "rounded-sheet border border-separator bg-background shadow-sheet"
+            }
+            style={
+              isCompact()
+                ? { width: "100%", flex: 1 }
+                : { width: 420, maxWidth: "100%", alignSelf: "center" }
+            }
+            backdropClass="bg-scrim"
+            onCancel={() => chat.ui.renamingChat.set(false)}
+            onOpenChange={(event) => {
+              if (!event.open) chat.ui.renamingChat.set(false);
+            }}
+          >
+            <View testID="chat-manager-panel" class="gap-3 p-4">
+              <Text class={`${type.headline} text-foreground`}>重命名聊天</Text>
+              <Input
+                testID="rename-chat-input"
+                accessibilityLabel="聊天名称"
+                value={chat.ui.renameDraft()}
+                placeholder="聊天名称"
+                autoFocus={!isCompact()}
+                selectTextOnFocus
+                onChange={(event: { value: string }) =>
+                  chat.ui.renameDraft.set(event.value)
+                }
+                class={control.field}
+              />
+              <View class="flex-row justify-end gap-2">
+                <ActionButton
+                  testID="cancel-rename-chat"
+                  label="取消"
+                  tone="outline"
+                  onPress={() => chat.ui.renamingChat.set(false)}
+                />
+                <ActionButton
+                  testID="save-rename-chat"
+                  label="保存"
+                  tone="primary"
+                  disabled={sending()}
+                  onPress={() => void chat.actions.saveRename()}
                 />
               </View>
-              <ActionButton
-                testID="save-rename-chat"
-                label="保存"
-                tone="primary"
-                disabled={sending()}
-                onPress={() => void chat.actions.saveRename()}
-              />
-              <ActionButton
-                testID="cancel-rename-chat"
-                label="取消"
-                tone="outline"
-                onPress={() => chat.ui.renamingChat.set(false)}
-              />
             </View>
-          </View>
-        </View>
-      ) : null}
-    </>
+          </Dialog>
   );
 }

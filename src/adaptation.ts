@@ -1,4 +1,4 @@
-import { computed, host, keyboardFrame, platform, windowSize } from "nsh";
+import { computed, host, keyboardFrame, platform, reduceMotion, windowSize } from "nsh";
 import type { NavStackState } from "nsh/base";
 
 /**
@@ -126,4 +126,9 @@ export function showListDetailRoute<R extends { kind: string }>(
   const top = routes[routes.length - 1];
   if (top && top.kind === route.kind) stack.replace(route);
   else stack.push(route);
+}
+
+/** Dialog transition respecting the system Reduce Motion setting. */
+export function dialogAnimation(): "slide" | "none" {
+  return reduceMotion() ? "none" : "slide";
 }

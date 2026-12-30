@@ -12,7 +12,7 @@ import { speakerModeLabel } from "../groupPresentation";
 import { CharacterSpritesCard } from "../components/CharacterSpritesCard";
 import { bookEditorOpen, characterBookSaveAction, closeCharacterBook, openCharacterBook } from "../characterBook";
 import { CharacterBookEditor } from "./CharacterBookEditor";
-import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, ItemContextMenu, MoreMenu, SectionCard, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, AppSelect, Badge, CollapsibleCard, confirmDelete as confirmDestructiveDelete, EmptyState, Field, ItemContextMenu, MoreMenu, SectionCard, FormRow, PageScaffold, GroupCard } from "../components/ui";
 import { PageFrame } from "../components/PageFrame";
 import { isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
@@ -61,7 +61,7 @@ type ListEntry = CharacterEntry | GroupEntry;
 
 function CharacterSection(props: { title: string; content: string }) {
   return (
-    <View class="gap-2 rounded-card border border-separator bg-card p-4">
+    <GroupCard class="gap-2">
       <Text class={`${type.caption1} font-semibold text-secondary-label`}>
         {props.title}
       </Text>
@@ -70,7 +70,7 @@ function CharacterSection(props: { title: string; content: string }) {
       ) : (
         <Text class="text-subhead text-secondary-label">暂未填写</Text>
       )}
-    </View>
+    </GroupCard>
   );
 }
 
@@ -90,7 +90,10 @@ function Detail(props: {
 }) {
   return (
     <PageScaffold testID="character-detail" maxWidth={860}>
-        <View class="gap-4 rounded-card border border-separator bg-card p-4">
+        <GroupCard
+          class="gap-4"
+          sharedElement={`character-card-${props.character.avatar}`}
+        >
           <View class="flex-row flex-wrap items-start justify-between gap-4">
             <View
               class="flex-1 flex-row items-center gap-4"
@@ -304,7 +307,7 @@ function Detail(props: {
               />
             </View>
           </View>
-        </View>
+        </GroupCard>
 
         <CharacterSpritesCard character={props.character} />
 
@@ -337,7 +340,7 @@ function Detail(props: {
             />
           ) : null}
           {props.character.alternate_greetings.length > 0 ? (
-            <View class="gap-3 rounded-card border border-separator bg-card p-4">
+            <GroupCard class="gap-3">
               <View class="flex-row items-center justify-between gap-2">
                 <Text class="text-subhead font-semibold text-card-foreground">
                   备选开场白
@@ -375,11 +378,11 @@ function Detail(props: {
                   </View>
                 )}
               </Each>
-            </View>
+            </GroupCard>
           ) : null}
           {props.character.group_only_greetings &&
           props.character.group_only_greetings.length > 0 ? (
-            <View class="gap-3 rounded-card border border-separator bg-card p-4">
+            <GroupCard class="gap-3">
               <Text class="text-subhead font-semibold text-card-foreground">
                 群聊专用开场白
               </Text>
@@ -406,7 +409,7 @@ function Detail(props: {
                   </View>
                 )}
               </Each>
-            </View>
+            </GroupCard>
           ) : null}
           {hasText(props.character.mes_example) ? (
             <CharacterSection
@@ -1074,6 +1077,32 @@ export function CharactersPage() {
                       {character() ? (
                         <ItemContextMenu
                           testID={`character-context-menu-${character()!.name}`}
+                          preview={
+                            <GroupCard class="w-72 gap-2.5">
+                              <View class="flex-row items-center gap-3">
+                                <CharacterAvatar character={character()!} size={48} />
+                                <View class="flex-1 gap-0.5">
+                                  <Text class="text-headline font-semibold text-card-foreground">
+                                    {character()!.name}
+                                  </Text>
+                                  <Text class="text-caption1 text-secondary-label">
+                                    {character()!.creator || character()!.avatar}
+                                  </Text>
+                                </View>
+                              </View>
+                              {hasText(character()!.description) ? (
+                                <Text
+                                  class="text-footnote text-secondary-label"
+                                  style={{ numberOfLines: 3 }}
+                                >
+                                  {characterMacroText(
+                                    character()!.description,
+                                    character()!.name,
+                                  )}
+                                </Text>
+                              ) : null}
+                            </GroupCard>
+                          }
                           actions={[
                             { id: "start", label: "开始聊天", testID: `character-context-start-${character()!.name}` },
                             {
@@ -1114,76 +1143,111 @@ export function CharactersPage() {
                           }}
                           trigger={
                           <View
-                          testID={`character-list-row-${character()!.name}`}
-                          role="button"
-                          accessibilityLabel={`查看角色 ${character()!.name}`}
-                          accessibilityState={{
-                            selected:
-                              !isCompact() &&
-                              !editing() &&
-                              characterDetail()?.avatar ===
-                                character()!.avatar,
-                          }}
-                          onPress={() => {
-                            closeCharacterBook();
-                            editing.set(false);
-                            clearEditError();
-                            showRoute({ kind: "detail" });
-                            void showCharacterDetail(character()!);
-                          }}
-                          class={`min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
-                            !isCompact() &&
-                            !editing() &&
-                            characterDetail()?.avatar === character()!.avatar
-                              ? "bg-selection"
-                              : ""
-                          }`}
-                        >
-                          <CharacterAvatar character={character()!} size={40} />
-                          <View class="flex-1 gap-0.5">
-                            <Text
-                              class={`${type.subhead} font-semibold text-card-foreground`}
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {character()!.name}
-                            </Text>
-                            <Text
-                              class="text-footnote text-secondary-label"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {character()!.creator || character()!.avatar}
-                            </Text>
-                            {hasText(character()!.description) ? (
-                              <Text
-                                class="text-footnote text-secondary-label"
-                                style={{ numberOfLines: 1 }}
-                              >
-                                {characterMacroText(
-                                  character()!.description,
-                                  character()!.name,
-                                )}
-                              </Text>
-                            ) : null}
-                          </View>
-                          <Button
-                            testID={`character-favorite-${character()!.name}`}
-                            accessibilityLabel={
-                              character()!.fav ? "取消收藏" : "收藏角色"
-                            }
-                            onPress={() =>
-                              void toggleCharacterFavorite(character()!)
-                            }
-                            class="h-10 w-10 items-center justify-center rounded-full active:opacity-70"
+                            sharedElement={`character-card-${character()!.avatar}`}
+                            class="min-h-12 flex-row items-center gap-3 px-4 py-2.5"
                           >
-                            <AppIcon
-                              name="star"
-                              size={18}
-                              color={token(
-                                character()!.fav ? "primary" : "tertiary-label",
-                              )}
+                            <ItemContextMenu
+                              testID={`character-context-menu-${character()!.name}`}
+                              actions={[
+                                { id: "start", label: "开始聊天", testID: `character-context-start-${character()!.name}` },
+                                {
+                                  id: "favorite",
+                                  label: character()!.fav ? "取消收藏" : "收藏角色",
+                                  testID: `character-context-favorite-${character()!.name}`,
+                                },
+                                { id: "duplicate", label: "复制角色", testID: `character-context-duplicate-${character()!.name}` },
+                                { id: "copy", label: "复制 JSON", testID: `character-context-copy-${character()!.name}` },
+                                { id: "png", label: "导出 PNG", testID: `character-context-png-${character()!.name}` },
+                                ...(!isRoxyCharacter(character()!)
+                                  ? [
+                                      {
+                                        id: "delete",
+                                        label: "删除角色…",
+                                        testID: `character-context-delete-${character()!.name}`,
+                                        destructive: true,
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                              onSelect={(id) => {
+                                const current = character();
+                                if (!current) return;
+                                if (id === "start") void startChatWith(current);
+                                if (id === "favorite") void toggleCharacterFavorite(current);
+                                if (id === "duplicate") void duplicateCharacter(current);
+                                if (id === "copy") copyCharacter(current);
+                                if (id === "png") exportCharacterPng(current);
+                                if (id === "delete") {
+                                  void confirmDestructiveDelete({
+                                    title: "删除角色",
+                                    description: `删除「${current.name}」及其聊天记录后无法恢复。`,
+                                  }).then((ok) => {
+                                    if (ok) void deleteCharacter(current);
+                                  });
+                                }
+                              }}
+                              trigger={
+                                <Button
+                                  testID={`character-list-row-${character()!.name}`}
+                                  accessibilityLabel={`查看角色 ${character()!.name}`}
+                                  selected={
+                                    !isCompact() &&
+                                    !editing() &&
+                                    characterDetail()?.avatar ===
+                                      character()!.avatar
+                                  }
+                                  onPress={() => {
+                                    closeCharacterBook();
+                                    editing.set(false);
+                                    clearEditError();
+                                    showRoute({ kind: "detail" });
+                                    void showCharacterDetail(character()!);
+                                  }}
+                                  class={`min-h-12 flex-1 flex-row items-center gap-3 active:opacity-75 ${
+                                    !isCompact() &&
+                                    !editing() &&
+                                    characterDetail()?.avatar === character()!.avatar
+                                      ? "bg-selection"
+                                      : ""
+                                  }`}
+                                >
+                                  <CharacterAvatar character={character()!} size={40} />
+                                  <View class="flex-1 gap-0.5">
+                                    <Text
+                                      class={`${type.subhead} font-semibold text-card-foreground`}
+                                      style={{ numberOfLines: 1 }}
+                                    >
+                                      {character()!.name}
+                                    </Text>
+                                    <Text
+                                      class="text-footnote text-secondary-label"
+                                      style={{ numberOfLines: 1 }}
+                                    >
+                                      {character()!.creator || character()!.avatar}
+                                    </Text>
+                                  </View>
+                                </Button>
+                              }
                             />
-                          </Button>
-                        </View>
+                            <Button
+                              testID={`character-favorite-${character()!.name}`}
+                              accessibilityLabel={
+                                character()!.fav ? "取消收藏" : "收藏角色"
+                              }
+                              onPress={() =>
+                                void toggleCharacterFavorite(character()!)
+                              }
+                              class="h-10 w-10 items-center justify-center rounded-full active:opacity-70"
+                            >
+                              <AppIcon
+                                name="star"
+                                size={18}
+                                color={token(
+                                  character()!.fav ? "primary" : "tertiary-label",
+                                )}
+                              />
+                            </Button>
+                          </View>
                           }
                         />
                       ) : group() ? (
@@ -1213,8 +1277,7 @@ export function CharactersPage() {
                           testID={`group-row-${group()!.id}`}
                           class="min-h-12 flex-row items-center gap-3 px-4 py-2.5"
                         >
-                          <View
-                            role="button"
+                          <Button
                             accessibilityLabel={`编辑群聊 ${group()!.name}`}
                             class="flex-1 flex-row items-center gap-3"
                             onPress={() => openGroup(group()!)}
@@ -1252,7 +1315,7 @@ export function CharactersPage() {
                                   .join("、")}
                               </Text>
                             </View>
-                          </View>
+                          </Button>
                           <ActionButton
                             testID={`group-start-${group()!.id}`}
                             label="开始群聊"
@@ -1378,6 +1441,7 @@ export function CharactersPage() {
                       <FormRow gap="lg">
                         <View class="flex-1">
                           <Field
+                            inline
                             label="名称"
                             testID="character-edit-name"
                             value={name()}
@@ -1387,6 +1451,7 @@ export function CharactersPage() {
                         </View>
                         <View class="flex-1">
                           <Field
+                            inline
                             label="标签"
                             testID="character-edit-tags"
                             value={tags()}
@@ -1396,10 +1461,10 @@ export function CharactersPage() {
                         </View>
                       </FormRow>
                       <Field
-                        label="昵称（可选，V3 宏 {{char}} 优先使用）"
+                        label="昵称"
                         testID="character-edit-nickname"
                         value={nickname()}
-                        placeholder="留空则使用名称"
+                        placeholder="可选"
                         onChange={(value) => nickname.set(value)}
                       />
                       <Field
@@ -1507,7 +1572,7 @@ export function CharactersPage() {
                       <View testID="character-group-greetings-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class="text-footnote font-medium text-secondary-label">
-                            群聊专用开场白（V3）
+                            群聊专用开场白
                           </Text>
                           <ActionButton
                             testID="character-add-group-greeting"
@@ -1585,7 +1650,7 @@ export function CharactersPage() {
                         onChange={(value) => creatorNotes.set(value)}
                       />
                       <Field
-                        label="来源 source（每行一条，V3）"
+                        label="来源"
                         testID="character-edit-source"
                         value={source()}
                         multiline
@@ -1595,7 +1660,7 @@ export function CharactersPage() {
                       <View testID="character-multilingual-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class="text-footnote font-medium text-secondary-label">
-                            多语言作者备注（V3）
+                            多语言作者备注
                           </Text>
                           <ActionButton
                             testID="character-add-multilingual"
@@ -1613,6 +1678,7 @@ export function CharactersPage() {
                           {(item, index) => (
                             <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
                               <Field
+                                inline
                                 label="语言代码"
                                 testID={`character-multilingual-language-${index()}`}
                                 value={item().language}
@@ -1661,7 +1727,7 @@ export function CharactersPage() {
                       <View testID="character-assets-editor" class="gap-2">
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class="text-footnote font-medium text-secondary-label">
-                            角色卡资产 assets（V3）
+                            角色卡资产
                           </Text>
                           <ActionButton
                             testID="character-add-asset"
@@ -1679,7 +1745,8 @@ export function CharactersPage() {
                           {(asset, index) => (
                             <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
                               <Field
-                                label="类型 type"
+                                inline
+                                label="类型"
                                 testID={`character-asset-type-${index()}`}
                                 value={asset().type}
                                 placeholder="icon / background / emotion"
@@ -1692,7 +1759,8 @@ export function CharactersPage() {
                                 }
                               />
                               <Field
-                                label="名称 name"
+                                inline
+                                label="名称"
                                 testID={`character-asset-name-${index()}`}
                                 value={asset().name}
                                 onChange={(value) =>
@@ -1704,7 +1772,8 @@ export function CharactersPage() {
                                 }
                               />
                               <Field
-                                label="扩展名 ext"
+                                inline
+                                label="扩展名"
                                 testID={`character-asset-ext-${index()}`}
                                 value={asset().ext}
                                 placeholder="png"
@@ -1717,6 +1786,7 @@ export function CharactersPage() {
                                 }
                               />
                               <Field
+                                inline
                                 label="URI"
                                 testID={`character-asset-uri-${index()}`}
                                 value={asset().uri}
@@ -1833,6 +1903,11 @@ export function CharactersPage() {
           <PageFrame
             testID={`characters-detail-${route.kind}`}
             title={routeTitle(route)}
+            zoomTransition={
+              route.kind === "detail" && characterDetail()
+                ? `character-card-${characterDetail()!.avatar}`
+                : undefined
+            }
             onBack={
               route.kind === "book"
                 ? () => {
@@ -1885,6 +1960,11 @@ export function CharactersPage() {
           <PageFrame
             testID={`characters-page-${route.kind}`}
             title={routeTitle(route)}
+            zoomTransition={
+              route.kind === "detail" && characterDetail()
+                ? `character-card-${characterDetail()!.avatar}`
+                : undefined
+            }
             hidesBottomBarWhenPushed={!isList}
             rootBack={isList || isRoot}
             popOnBack={!(route.kind === "edit" && !editingIsNew())}

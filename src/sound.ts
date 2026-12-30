@@ -1,5 +1,6 @@
 import { Sound } from "nsh";
 import { preferences } from "./preferences";
+import { notifyHaptic } from "./haptics";
 
 function wavTone(frequency: number, durationMs: number, volume = 0.18): Uint8Array {
   const sampleRate = 22050;
@@ -47,6 +48,7 @@ async function loadTone(kind: string, frequency: number, durationMs: number) {
 }
 
 export async function playFeedbackSound(kind: "notice" | "done") {
+  notifyHaptic(kind === "done" ? "success" : "warning");
   if (!preferences().sound_effects) return;
   try {
     const sound =

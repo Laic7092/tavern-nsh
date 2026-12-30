@@ -219,3 +219,68 @@ import { type, surface, control, chrome, layout, chat, responsive } from "../sty
 - ❌ 用 `dark:` 手动切颜色（应使用 token 双外观值）。
 - ❌ 在紧凑端使用小于 44pt 的触控目标（视觉可小，hit target 必须够）。
 - ❌ 用 `▾ › … ⋯` 等字符当图标、用 `‹ ›` 字符当轮播按钮（改用 `AppIcon`）。
+
+
+## 9. 原生组件优先（2026-12 修订，强制）
+
+之前的落地方式把 HIG 写成了 Tailwind recipe，页面用 `View/Text/Scroll` 手写了大量 iOS 控件；颜色对了，但缺少系统组件的行为、动效、无障碍与原生控件观感。后续新增或修改界面必须遵守：
+
+- **列表用 `List`**：可滚动的行列表、侧栏，不用 `Scroll + View` 堆行；行内容可以是自定义布局，但滚动/复用/分隔线走 `nsh` 的 `List`。
+- **页面 title 用 `NavPage`**：首页/一级页用 `headerLargeTitle`，不要把 `text-large-title` 写进滚动内容里；返回手势、系统 header、阴影控制走 `NavPage`。
+- **Tab 用 `Tabs` / `Tab`**：分段切换用 `ToggleGroup` 或 `Tabs`，不要用 `ActionButton` 拼一排再用 `display: none` 切页。
+- **弹层用 `Dialog` / `Sheet` / `AlertDialog`**：编辑表单、确认框、图片/Token/连接配置等弹层一律用原生 modal/sheet；禁止在页面流里用 `View` + `display: none` 或绝对定位 `bg-scrim` 模拟模态框。
+- **选择器用 `AppSelect`**：页面不得直接 import `nsh/base` 的 `Select` 并手写 trigger，否则 iOS 上无法走原生 Menu / PickerSheet。
+- **反馈用 `ToastStack` / `Toast`**：全局提示不使用绝对定位自绘 `ToastHost`；触感反馈使用 `Haptics`（移动端），并尊重 `reduceMotion`。
+- **按钮用 `Button`**：任何可点击行/图标必须用 `Button`（或 `Toggle`/`Tab`/`MenuButton`），不要在 `View` 上挂 `onPress`；嵌套按钮必须拆成并列控件。
+- **图标**：原生 header / menu / TabBar 用 SF Symbol（`symbol` 字段）；正文内由于框架暂未暴露通用 Symbol View，才允许 `AppIcon` 的 SVG fallback，且必须保留语义标签。
+- **AppIcon / recipe 只负责“长什么样”**，不能替代原生组件的行为。HIG 规范的视觉 token 与原生组件是两层，不能互相替代。
+
+反模式（代码审查直接打回）：
+
+- ❌ `<Scroll>` 里用 `<Each>` 堆列表行 / 手写大标题
+- ❌ `<View onPress>` 代替 `Button`
+- ❌ `display: "none"` 切换页面/tab/编辑器
+- ❌ `ActionButton` 拼 tab、手写 `Radio` 药丸当 segmented control（应使用 `Tabs`/`ToggleGroup`/`RadioGroup` 的 segmented recipe）
+- ❌ 页面里直接 `<Select>` 自造 trigger
+- ❌ 自绘 `ToastHost` / 自绘遮罩模态框
+
+## 10. 表单 label 混合规范（2026-12）
+
+iOS设置页与编辑表单是两种语法，禁止把所有表单统一成“label 在顶部”或统一成“label 在左侧”：
+
+- **设置项 / 短值项用左侧 label**：
+  - 开关用 `SwitchRow`（左侧标题/说明，右侧系统 `Switch`），不要在一行里塞多个 label 在左侧的裸开关。
+  - 短 label 的单行数值/文本字段用 `Field inline`（左侧 label，右侧输入框）。
+  - 短 label 的选择项可用 `InlineControl` 包 `AppSelect`。
+- **编辑 / 长文本字段保持顶部 label**：
+  - 多行文本、系统提示词、描述、正则、API Key、Base URL、长 label 或可能触发校验说明的字段，继续使用 `Field` 默认顶部 label。
+- **原则**：左侧 label 只用于短标题 + 短值的 Settings 行；长文本与复杂编辑器保持全宽输入，避免窄屏截断与挤压。不要为了“统一”把多行字段改成左右布局。
+
+### 设置面板分组（强制）
+
+面板里的设置区不要再用「`SectionCard` 大卡片 + 一排裸 `Field`」堆叠，应按 iOS Settings / SwiftUI Form 的分组语法：
+
+- 分组容器用 `SettingsGroup`（卡片外标题 + `overflow-hidden rounded-card bg-card`）。
+- 字段行用 `SettingsFieldRow`（左 label / 右输入框 + 内缩发丝线）。
+- 开关行用 `SettingsSwitchRow`（左标题/说明 / 右系统 Switch + 发丝线）。
+- 分段选择与复杂控件用 `SettingsOptionRow`（行内标题 + 控件）。
+- 可展开的高级设置在设置面板里用 `SettingsDisclosure`（整行可点、chevron 展开、内容仍是分组行），不要用 `CollapsibleCard` 包一堆裸字段。
+- 每组的最后一行传 `divider={false}`，避免底部多余发丝线；请求头/JSON 等长编辑器在分组内保留顶部 label 的 `Field` 并加 `px-4 py-3`。
+
+## 11. 文案克制（2026-12）
+
+iOS 原生界面的高级感来自留白、分组与控件，不靠解释文案。除必要的状态、错误、危险操作确认与动态数据外，禁止堆叠说明文字：
+
+- 侧栏/列表项默认只保留一个标题；不要每行都加副标题描述。
+- 页面/列表头不要重复数量与说明（如“N 本 · 关键词触发注入”），标题本身足够。
+- 设置分组不要加 hint/footer 教学句；选项标签要自解释。
+- 空状态只保留一句标题 + 必要操作按钮，不写第二行用法说明。
+- 字段标签不要带括号解释（如“深度 depth”“支持 <FIELDNAME>”）；占位符已是示例时不再重复描述。
+- 仅保留：动态状态（备份时间、Token 用量、错误/成功提示）、破坏性操作警告（可压缩到一句短句）、确实不可推断的限制。
+
+### 聊天输入区与键盘避让
+
+- 输入区保持**悬浮玻璃条**：消息列表铺满内容区，输入区绝对定位在底部浮在消息之上。
+- 输入区内部结构固定为两行：第一行是占满宽度的多行输入框，第二行左侧放常用操作（`MoreMenu`），右侧放发送/停止按钮；不要左右固定高度控件夹住输入框。
+- 但不要手写 `bottom: keyboardHeight` / `insets().bottom + 固定值` 公式：键盘避让在聊天列用 `env(keyboard-inset-height)`，输入区用 `env(safe-area-inset-*)` 和 `position: absolute; bottom: 0`。
+- 消息列表底部留白通过测量输入区高度（`onLayout`）动态预留，不硬编码 104/116；`回到底部` 按钮也跟随测量高度浮在输入区上方。

@@ -1,5 +1,5 @@
-import { computed, signal, Text, token, View } from "nsh";
-import { Input, TextView } from "nsh/base";
+import { computed, Scroll, signal, Text, token, View } from "nsh";
+import { Dialog, Input, TextView } from "nsh/base";
 import { ActionButton, MoreMenu } from "../../components/ui";
 import { AppIcon } from "../../icons";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
@@ -23,7 +23,7 @@ import { t } from "../../i18n";
 import { parseReasoningBlocks } from "../chatText";
 import { messageAvatarSize, preferences } from "../../preferences";
 import { characterSprites, spriteForMessage, stripEmotionMarkers } from "../../sprites";
-import { isCompact, isTerminalIdiom } from "../../adaptation";
+import { dialogAnimation, isCompact, isTerminalIdiom } from "../../adaptation";
 import {
   swipeList,
   swipePosition,
@@ -182,7 +182,7 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
                   testID={`tool-result-toggle-${row().index}`}
                   label={expanded() ? "收起" : "展开"}
                   tone="ghost"
-                  class="min-h-7 px-2"
+                  class="min-h-8 px-2"
                   onPress={() => expanded.set(!expanded())}
                 />
               </View>
@@ -588,7 +588,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               testID={`message-copy-${index()}`}
               label="复制"
               tone="ghost"
-              class="min-h-7 px-2"
+              class="min-h-8 px-2"
               onPress={() => runAction("copy")}
             />
             {!message().is_user && isLast() && !sending() ? (
@@ -596,7 +596,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 testID={`message-regenerate-${index()}`}
                 label="重新生成"
                 tone="ghost"
-                class="min-h-7 px-2"
+                class="min-h-8 px-2"
                 onPress={() => runAction("regenerate")}
               />
             ) : null}
@@ -604,20 +604,37 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               testID={`message-more-${index()}`}
               tone="ghost"
               accessibilityLabel="消息操作"
-              class="min-h-7 px-2"
+              class="min-h-8 px-2"
               items={actionItems()}
               onSelect={runAction}
             />
           </View>
         ) : null}
-        {tokenDialogOpen() ? (
-          <View
-            testID="token-probabilities-dialog"
-            class={`gap-2.5 rounded-control bg-fill-tertiary p-3`}
-            style={{ width: 380, maxWidth: "100%" }}
-          >
+        <Dialog
+          testID="token-probabilities-dialog"
+          open={tokenDialogOpen()}
+          presentation={isCompact() ? "pageSheet" : undefined}
+          animation={dialogAnimation()}
+          accessibilityLabel="Token 概率与局部候选"
+          class={
+            isCompact()
+              ? "bg-background"
+              : "rounded-sheet border border-separator bg-background shadow-sheet"
+          }
+          style={
+            isCompact()
+              ? { width: "100%", flex: 1 }
+              : { width: 440, maxWidth: "100%", alignSelf: "center" }
+          }
+          backdropClass="bg-scrim"
+          onCancel={() => session.ui.tokenDialogIndex.set(-1)}
+          onOpenChange={(event) => {
+            if (!event.open) session.ui.tokenDialogIndex.set(-1);
+          }}
+        >
+          <View class="gap-3 p-4">
             <View class="flex-row items-center justify-between gap-2">
-              <Text class={`${type.subhead} font-semibold text-card-foreground`}>
+              <Text class={`${type.headline} text-foreground`}>
                 Token 概率与局部候选
               </Text>
               <ActionButton
@@ -631,57 +648,62 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
             <Text class={`${type.footnote} text-secondary-label`}>
               点击候选 Token 替换该位置并保存消息。
             </Text>
-            <Each
-              of={message().extra?.token_probabilities ?? []}
-              key="index"
-            >
-              {(entry, tokenIndex) => {
-                const alternatives = computed(() =>
-                  (entry().top ?? []).filter(
-                    (item) => item.token !== entry().token,
-                  ),
-                );
-                return (
-                  <View
-                    testID={`token-row-${tokenIndex()}`}
-                    class="gap-1.5 rounded-control bg-card p-2.5"
-                  >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class={`${type.footnote} font-medium text-card-foreground`}>
-                        {JSON.stringify(entry().token)}
-                      </Text>
-                      <Text class={`${type.footnote} text-secondary-label`}>
-                        {(entry().probability * 100).toFixed(1)}%
-                      </Text>
-                    </View>
-                    {alternatives().length > 0 ? (
-                      <View class="flex-row flex-wrap gap-1">
-                        <Each of={alternatives()} key="index">
-                          {(alternative) => (
-                            <ActionButton
-                              testID={`token-alt-${tokenIndex()}-${alternative().token}`}
-                              label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
-                              tone="outline"
-                              disabled={sending()}
-                              onPress={() =>
-                                applyTokenAlternative(
-                                  index(),
-                                  tokenIndex(),
-                                  alternative().token,
-                                  (value: number) => session.ui.tokenDialogIndex.set(value),
-                                )
-                              }
-                            />
-                          )}
-                        </Each>
+            <Scroll style={{ maxHeight: 420 }}>
+              <View class="gap-2.5">
+                <Each
+                  of={message().extra?.token_probabilities ?? []}
+                  key="index"
+                >
+                  {(entry, tokenIndex) => {
+                    const alternatives = computed(() =>
+                      (entry().top ?? []).filter(
+                        (item) => item.token !== entry().token,
+                      ),
+                    );
+                    return (
+                      <View
+                        testID={`token-row-${tokenIndex()}`}
+                        class="gap-1.5 rounded-control bg-fill-tertiary p-2.5"
+                      >
+                        <View class="flex-row items-center justify-between gap-2">
+                          <Text class={`${type.footnote} font-medium text-card-foreground`}>
+                            {JSON.stringify(entry().token)}
+                          </Text>
+                          <Text class={`${type.footnote} text-secondary-label`}>
+                            {(entry().probability * 100).toFixed(1)}%
+                          </Text>
+                        </View>
+                        {alternatives().length > 0 ? (
+                          <View class="flex-row flex-wrap gap-1">
+                            <Each of={alternatives()} key="index">
+                              {(alternative) => (
+                                <ActionButton
+                                  testID={`token-alt-${tokenIndex()}-${alternative().token}`}
+                                  label={`${JSON.stringify(alternative().token)} ${(alternative().probability * 100).toFixed(1)}%`}
+                                  tone="outline"
+                                  disabled={sending()}
+                                  onPress={() =>
+                                    applyTokenAlternative(
+                                      index(),
+                                      tokenIndex(),
+                                      alternative().token,
+                                      (value: number) =>
+                                        session.ui.tokenDialogIndex.set(value),
+                                    )
+                                  }
+                                />
+                              )}
+                            </Each>
+                          </View>
+                        ) : null}
                       </View>
-                    ) : null}
-                  </View>
-                );
-              }}
-            </Each>
+                    );
+                  }}
+                </Each>
+              </View>
+            </Scroll>
           </View>
-        ) : null}
+        </Dialog>
       </View>
     );
 }

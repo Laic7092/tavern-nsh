@@ -1,5 +1,6 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
-import { TextView } from "nsh/base";
+import { dialogAnimation } from "../adaptation";
+import { computed, List, signal, Text, View } from "nsh";
+import { Dialog, TextView } from "nsh/base";
 import { roleLabel, chatDisplayName, promptPreviewText } from "./chatText";
 import {
   chatBindings,
@@ -31,7 +32,8 @@ import {
   worldBooks,
 } from "../store";
 import type { PromptPreviewDetail } from "../types";
-import { ActionButton, AppSelect, Field, confirmDelete } from "../components/ui";
+import { ActionButton, AppSelect, Field, GroupCard, confirmDelete } from "../components/ui";
+import { isCompact } from "../adaptation";
 import { layout, surface, type } from "../styles";
 import { toastSignal } from "../toast";
 import { speakerModeLabel } from "../groupPresentation";
@@ -199,9 +201,6 @@ export function ConversationContext(props: {
               {selected()?.name ?? "未选择角色"}
               {currentChat() ? ` · ${chatDisplayName(currentChat()!.file_name)}` : ""}
             </Text>
-            <Text class={`${type.caption2} text-tertiary-label`}>
-              只显示本次对话的绑定与摘要
-            </Text>
           </View>
           <ActionButton
             testID="close-context"
@@ -215,12 +214,19 @@ export function ConversationContext(props: {
           />
         </View>
       )}
-      <Scroll class="flex-1">
-        <View class="gap-4 p-4">
+      <List
+        class="flex-1"
+        each={[0]}
+        keyExtractor={(index) => String(index)}
+        estimatedItemSize={900}
+        contentClass="p-4"
+      >
+        {() => (
+        <View class="gap-4">
           {selected() ? (
-            <View
+            <GroupCard
               testID="context-character-panel"
-              class="flex-row items-center gap-3 rounded-card border border-separator bg-card p-3.5"
+              class="flex-row items-center gap-3"
             >
               <View class="flex-1 gap-0.5">
                 <Text class={`${type.subhead} font-semibold text-card-foreground`}>
@@ -250,10 +256,10 @@ export function ConversationContext(props: {
                   onPress={() => openCharacterDetail(selected())}
                 />
               </View>
-            </View>
+            </GroupCard>
           ) : null}
 
-          <View class="gap-2.5 rounded-card border border-separator bg-card p-3.5">
+          <GroupCard>
             <View class="flex-row items-center justify-between gap-2">
               <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 提示词
@@ -273,7 +279,6 @@ export function ConversationContext(props: {
               />
             </View>
             <Text class={`${type.footnote} text-secondary-label`}>
-              当前启用预设：
               {config().prompt_preset?.name ?? "内置默认分层"}
             </Text>
             {promptOpen() ? (
@@ -316,13 +321,10 @@ export function ConversationContext(props: {
                 ) : null}
               </View>
             ) : null}
-          </View>
+          </GroupCard>
 
           {activeGroup() ? (
-            <View
-              testID="group-speaker-panel"
-              class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
-            >
+            <GroupCard testID="group-speaker-panel">
               <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 群聊发言者
               </Text>
@@ -360,13 +362,10 @@ export function ConversationContext(props: {
                   )}
                 </Each>
               </View>
-            </View>
+            </GroupCard>
           ) : null}
 
-          <View
-            testID="chat-summary-panel"
-            class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
-          >
+          <GroupCard testID="chat-summary-panel">
             <View class="flex-row items-center justify-between gap-2">
               <Text class={`${type.subhead} font-semibold text-card-foreground`}>
                 聊天摘要
@@ -409,67 +408,87 @@ export function ConversationContext(props: {
               >
                 {currentChat()?.summary?.trim()
                   ? currentChat()!.summary
-                  : "还没有摘要，可手动编辑或使用当前模型生成。"}
+                  : "还没有摘要"}
               </Text>
             )}
-            {confirmClearSummary() ? (
-              <View class="gap-2 rounded-control bg-destructive-soft p-2.5">
-                <Text class={`${type.footnote} text-secondary-label`}>
-                  确定清除当前聊天的摘要吗？
-                </Text>
-                <View class="flex-row flex-wrap justify-end gap-2">
-                  <ActionButton
-                    testID="confirm-clear-summary"
-                    label="确认清除"
-                    tone="destructive"
-                    disabled={sending()}
-                    onPress={() => void removeSummary()}
-                  />
-                  <ActionButton
-                    testID="cancel-clear-summary"
-                    label="取消"
-                    tone="outline"
-                    onPress={() => confirmClearSummary.set(false)}
-                  />
-                </View>
-              </View>
-            ) : (
-              <View class="flex-row flex-wrap items-center gap-1.5">
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <ActionButton
+                testID="summary-generate"
+                label={summaryBusy() ? "生成中…" : "生成摘要"}
+                tone="outline"
+                disabled={summaryBusy() || sending()}
+                onPress={() => void generateSummary()}
+              />
+              <ActionButton
+                testID="summary-edit"
+                label="编辑摘要"
+                tone="outline"
+                disabled={sending()}
+                onPress={() => {
+                  confirmClearSummary.set(false);
+                  summaryDraft.set(currentChat()?.summary ?? "");
+                  editingSummary.set(true);
+                }}
+              />
+              {currentChat()?.summary?.trim() ? (
                 <ActionButton
-                  testID="summary-generate"
-                  label={summaryBusy() ? "生成中…" : "生成摘要"}
-                  tone="outline"
-                  disabled={summaryBusy() || sending()}
-                  onPress={() => void generateSummary()}
+                  testID="summary-clear"
+                  label="清除"
+                  tone="ghost"
+                  disabled={sending()}
+                  onPress={() => confirmClearSummary.set(true)}
                 />
+              ) : null}
+            </View>
+          </GroupCard>
+
+          <Dialog
+            testID="clear-summary-dialog"
+            open={confirmClearSummary()}
+            presentation={isCompact() ? "pageSheet" : undefined}
+            animation={dialogAnimation()}
+            accessibilityLabel="清除聊天摘要"
+            class={
+              isCompact()
+                ? "bg-background"
+                : "rounded-sheet border border-separator bg-background shadow-sheet"
+            }
+            style={
+              isCompact()
+                ? { width: "100%", flex: 1 }
+                : { width: 420, maxWidth: "100%", alignSelf: "center" }
+            }
+            backdropClass="bg-scrim"
+            onCancel={() => confirmClearSummary.set(false)}
+            onOpenChange={(event) => {
+              if (!event.open) confirmClearSummary.set(false);
+            }}
+          >
+            <View class="gap-3 p-4">
+              <Text class={`${type.headline} text-foreground`}>清除聊天摘要</Text>
+              <Text class={`${type.footnote} text-secondary-label`}>
+                确定清除当前聊天的摘要吗？
+              </Text>
+              <View class="flex-row justify-end gap-2">
                 <ActionButton
-                  testID="summary-edit"
-                  label="编辑摘要"
+                  testID="cancel-clear-summary"
+                  label="取消"
                   tone="outline"
                   disabled={sending()}
-                  onPress={() => {
-                    confirmClearSummary.set(false);
-                    summaryDraft.set(currentChat()?.summary ?? "");
-                    editingSummary.set(true);
-                  }}
+                  onPress={() => confirmClearSummary.set(false)}
                 />
-                {currentChat()?.summary?.trim() ? (
-                  <ActionButton
-                    testID="summary-clear"
-                    label="清除"
-                    tone="ghost"
-                    disabled={sending()}
-                    onPress={() => confirmClearSummary.set(true)}
-                  />
-                ) : null}
+                <ActionButton
+                  testID="confirm-clear-summary"
+                  label="确认清除"
+                  tone="destructive"
+                  disabled={sending()}
+                  onPress={() => void removeSummary()}
+                />
               </View>
-            )}
-          </View>
+            </View>
+          </Dialog>
 
-          <View
-            testID="chat-bindings-panel"
-            class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
-          >
+          <GroupCard testID="chat-bindings-panel">
             <Text class={`${type.subhead} font-semibold text-card-foreground`}>
               本次对话绑定
             </Text>
@@ -542,7 +561,7 @@ export function ConversationContext(props: {
             {worldBooks().length === 0 ? (
               <View class="flex-row items-center gap-2">
                 <Text class={`flex-1 ${type.footnote} text-secondary-label`}>
-                  还没有世界书，可从「世界书」入口导入。
+                  还没有世界书
                 </Text>
                 <ActionButton
                   testID="chat-open-worldinfo"
@@ -640,7 +659,7 @@ export function ConversationContext(props: {
               label="聊天附加提示词"
               testID="chat-prompt-override"
               value={promptOverrideDraft()}
-              placeholder="仅对本聊天生效的附加系统指令"
+              placeholder="附加系统指令"
               multiline
               minHeight={72}
               onChange={(value) => promptOverrideDraft.set(value)}
@@ -661,9 +680,9 @@ export function ConversationContext(props: {
                 }
               />
             </View>
-          </View>
+          </GroupCard>
 
-          <View class="gap-2.5 rounded-card border border-separator bg-card p-3.5">
+          <GroupCard>
             <Text class={`${type.subhead} font-semibold text-card-foreground`}>
               生成
             </Text>
@@ -696,12 +715,9 @@ export function ConversationContext(props: {
                 </Text>
               </View>
             </View>
-          </View>
+          </GroupCard>
 
-          <View
-            testID="context-usage-panel"
-            class="gap-2.5 rounded-card border border-separator bg-card p-3.5"
-          >
+          <GroupCard testID="context-usage-panel">
             <Text class={`${type.subhead} font-semibold text-card-foreground`}>
               上下文用量
             </Text>
@@ -716,10 +732,11 @@ export function ConversationContext(props: {
                 {`超出预算，将截断 ${contextStats()!.trimmed_messages} 条较早历史`}
               </Text>
             ) : null}
-          </View>
+          </GroupCard>
 
         </View>
-      </Scroll>
+        )}
+      </List>
     </View>
   );
 }

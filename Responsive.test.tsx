@@ -20,7 +20,8 @@ test("mobile layout switches panes and keeps navigation usable", async () => {
   expect(app.shows("id:chat-more")).toBe(false);
   const actions = app.layout("id:chat-input-actions");
   expect(actions).not.toBeNull();
-  expect(actions!.x).toBeLessThan(input!.x);
+  // Input is the full-width first row; common actions sit on its own row below.
+  expect(actions!.y).toBeGreaterThan(input!.y);
   expect(app.shows("id:attach-button")).toBe(false);
   expect(app.shows("id:composer-quick-toggle")).toBe(false);
   await app.press("id:chat-input-actions");

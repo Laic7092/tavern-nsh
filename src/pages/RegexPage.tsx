@@ -1,14 +1,14 @@
 import { List, signal, Text, token, View } from "nsh";
-import { createNavStack } from "nsh/base";
+import { Button, createNavStack } from "nsh/base";
 import { ListDetailLayout } from "../components/ListDetail";
 import { closeOverlay } from "../store";
 import { deleteRegexScript, loadRegexScripts, nextRegexScriptId, previewRegexScript, regexError, regexNotice, regexScripts, regexScriptsLoading, saveRegexScript, type RegexScript, type RegexTarget } from "../regexScripts";
-import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, IconTile, ItemContextMenu, SwitchControl, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, IconTile, ItemContextMenu, SwitchRow, FormRow, PageScaffold, GroupCard } from "../components/ui";
 import { AppIcon } from "../icons";
 import { surface, type } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
-import { type HeaderAction } from "../headerActions";
+import { type HeaderAction, type HeaderActionProvider } from "../headerActions";
 import { PageFrame } from "../components/PageFrame";
 
 function targetLabel(target: RegexTarget): string {
@@ -21,7 +21,10 @@ function targetValue(script: RegexScript): string {
   return targetLabel(script.target);
 }
 
-export function RegexPage(props: { embedded?: boolean } = {}) {
+export function RegexPage(props: {
+  embedded?: boolean;
+  registerHeader?: (provider: HeaderActionProvider) => void;
+} = {}) {
   const selectedId = signal("");
   const draftName = signal("");
   const draftFind = signal("");
@@ -176,17 +179,23 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
     };
   }
 
+  const currentRoute = () => {
+    const routes = stack.routes();
+    return routes[routes.length - 1] ?? { kind: "list" as const };
+  };
+  props.registerHeader?.({
+    actions: () =>
+      isCompact() && currentRoute().kind !== "list"
+        ? []
+        : regexListActions(),
+  });
+
   const listView = (
     <>
       {isCompact() ? null : (
         <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
-          <View class="flex-1 gap-0.5">
-            <Text class={type.title3}>正则脚本</Text>
-            <Text class={`${type.footnote} text-secondary-label`}>
-              {regexScripts().length} 个脚本
-            </Text>
-          </View>
-          {newButton()}
+          <Text class={`flex-1 ${type.title3}`}>正则脚本</Text>
+          {props.embedded ? null : newButton()}
         </View>
       )}
       <List
@@ -250,10 +259,12 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
               }
             }}
             trigger={
-          <View
+          <Button
             testID={`regex-script-${script().id}`}
+            accessibilityLabel={`编辑正则脚本 ${script().name}`}
+            selected={selectedId() === script().id}
             onPress={() => selectScript(script())}
-            class={`min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
+            class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
               selectedId() === script().id ? "bg-selection" : "bg-background"
             }`}
           >
@@ -284,7 +295,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
               </Text>
             </View>
             <AppIcon name="chevronRight" size={14} color={token("tertiary-label")} />
-          </View>
+          </Button>
             }
           />
         )}
@@ -309,8 +320,9 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
           </View>
         </View>
 
-              <View class="gap-4 rounded-card border border-separator bg-card p-4">
+              <GroupCard class="gap-4">
                 <Field
+                  inline
                   label="名称"
                   testID="regex-name"
                   value={draftName()}
@@ -340,6 +352,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                 <FormRow gap="lg">
                   <View class="flex-1">
                     <Field
+                      inline
                       label="标志（flags）"
                       testID="regex-flags"
                       value={draftFlags()}
@@ -364,15 +377,15 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                     />
                   </View>
                 </FormRow>
-                <SwitchControl
+                <SwitchRow
                   testID="regex-enabled"
                   checked={draftEnabled()}
                   label={draftEnabled() ? "已启用脚本" : "已停用脚本"}
                   onChange={(checked) => draftEnabled.set(checked)}
                 />
-              </View>
+              </GroupCard>
 
-              <View class="gap-4 rounded-card border border-separator bg-card p-4">
+              <GroupCard class="gap-4">
                 <Text class={type.title3}>
                   测试预览
                 </Text>
@@ -409,7 +422,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
                     </Text>
                   </View>
                 ) : null}
-              </View>
+              </GroupCard>
     </PageScaffold>
   );
 
@@ -438,7 +451,7 @@ export function RegexPage(props: { embedded?: boolean } = {}) {
         )}
         compactPage={(_route, content, isList) => (
           props.embedded && isList ? (
-            <View testID="regex-list-page">{content}</View>
+            <View testID="regex-list-page" class="flex-1 flex-col bg-background">{content}</View>
           ) : (
           <PageFrame
             testID={isList ? "regex-list-page" : "regex-editor-page"}

@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import type { HeaderItem, JSX } from "nsh";
+import { Button } from "nsh/base";
 import { ActionButton, MoreMenu } from "./components/ui";
 import { CharacterAvatar } from "./components/CharacterAvatar";
 import { ICONS, type IconName } from "./icons";
@@ -28,6 +29,12 @@ export interface HeaderAction {
   onSelect?: (id: string) => void;
   /** Render the action as this character's avatar instead of an icon. */
   avatar?: CharacterItem;
+}
+
+/** Per-page header actions registered with a shared tabbed/section frame. */
+export interface HeaderActionProvider {
+  actions?: () => HeaderAction[];
+  primaryAction?: () => HeaderAction | undefined;
 }
 
 /** Shared fallback toolbar for the native headerRight (headless, web and Android). */
@@ -63,9 +70,8 @@ export function HeaderToolbar(props: {
           }
           if (item.avatar) {
             return (
-              <View
+              <Button
                 testID={item.testID}
-                role="button"
                 accessibilityLabel={item.label}
                 disabled={item.disabled}
                 onPress={item.onPress}
@@ -78,7 +84,7 @@ export function HeaderToolbar(props: {
                   size={28}
                   class="rounded-full"
                 />
-              </View>
+              </Button>
             );
           }
           return (
