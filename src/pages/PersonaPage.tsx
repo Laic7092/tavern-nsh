@@ -17,6 +17,7 @@ import { AppIcon } from "../icons";
 import { layout, surface, type } from "../styles";
 import { toastSignal } from "../toast";
 import type { HeaderAction } from "../headerActions";
+import { isCompact } from "../adaptation";
 
 function initialLibrary(): PersonaLibrary {
   const cfg = config();
@@ -202,7 +203,7 @@ export function PersonaPage() {
       const next = await savePersona({
         name,
         description: "",
-        color: "#6366f1",
+        color: "#0088FF",
       });
       library.set(next);
       const created =
@@ -293,7 +294,7 @@ export function PersonaPage() {
       primaryAction={personaNewAction}
     >
     <PageScaffold testID="persona-panel" maxWidth={860}>
-      <View class="gap-2.5">
+      <View class="gap-(--space-2)">
         <SectionHeader title="人设库" />
         <SettingsGroup>
         <List
@@ -340,8 +341,8 @@ export function PersonaPage() {
                 trigger={
               <View
                 testID={`persona-row-${persona().id}`}
-                class={`min-h-12 flex-row flex-wrap items-center gap-2.5 px-4 py-2.5 active:opacity-75 ${
-                  selected() ? "bg-selection" : "bg-card"
+                class={`min-h-12 flex-row flex-wrap items-center gap-(--space-2) px-4 py-(--space-2) active:opacity-75 ${
+                  selected() && !isCompact() ? "bg-selection" : "bg-card"
                 }`}
               >
                 <IconTile
@@ -357,7 +358,7 @@ export function PersonaPage() {
                   onPress={() => void switchTo(persona().id)}
                 />
                 {active() ? (
-                  <View class="rounded-full bg-primary-soft px-2.5 py-0.5">
+                  <View class="rounded-full bg-primary-soft px-(--space-2) py-0.5">
                     <Text class={`${type.caption1} font-semibold text-primary`}>
                       默认
                     </Text>

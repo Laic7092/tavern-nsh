@@ -6,6 +6,9 @@
  * palette colors, radii or font sizes. See HIG.md.
  */
 
+/** iOS-style continuous (squircle) corners for rounded surfaces and controls. */
+export const continuous = { borderCurve: "continuous" as const };
+
 /** Typographic hierarchy from HIG Typography (iOS Large defaults). */
 export const type = {
   display: "text-display font-bold",
@@ -31,18 +34,18 @@ export const layout = {
   page: "flex-1 flex-col bg-background",
   scroll: "flex-1",
   canvas:
-    "gap-4 px-4 py-4 regular:gap-5 regular:px-8 regular:py-6 wide:px-10",
+    "gap-(--space-4) px-(--space-4) py-(--space-4) regular:gap-(--space-5) regular:px-(--space-8) regular:py-(--space-6) wide:px-(--space-10)",
   canvasTight:
-    "gap-3 px-4 py-3 regular:gap-4 regular:px-6 regular:py-5",
-  header: "gap-1 pb-1",
-  headerRow: "flex-row items-center justify-between gap-3",
-  headerText: "flex-1 gap-1",
+    "gap-(--space-3) px-(--space-4) py-(--space-3) regular:gap-(--space-4) regular:px-(--space-6) regular:py-(--space-5)",
+  header: "gap-(--space-1) pb-(--space-1)",
+  headerRow: "flex-row items-center justify-between gap-(--space-3)",
+  headerText: "flex-1 gap-(--space-1)",
   headerSubtitle: "text-footnote text-secondary-label",
-  group: "gap-2",
-  groupLoose: "gap-5",
-  row: "flex-row items-center gap-3",
-  rowBetween: "flex-row items-center justify-between gap-3",
-  wrap: "flex-row flex-wrap items-center gap-2",
+  group: "gap-(--space-2)",
+  groupLoose: "gap-(--space-5)",
+  row: "flex-row items-center gap-(--space-3)",
+  rowBetween: "flex-row items-center justify-between gap-(--space-3)",
+  wrap: "flex-row flex-wrap items-center gap-(--space-2)",
   grow: "flex-1",
   center: "items-center justify-center",
 } as const;
@@ -51,55 +54,64 @@ export const layout = {
 export const surface = {
   page: "flex-1 flex-col bg-background",
   card: "rounded-card bg-card",
-  cardPadded: "rounded-card bg-card p-4",
-  cardOutlined: "rounded-card border border-separator bg-card",
+  cardPadded: "rounded-card bg-card p-(--space-4)",
+  cardOutlined: "rounded-card border-[0.5px] border-separator bg-card",
   cardInteractive:
-    "rounded-card bg-card p-4 active:opacity-80 regular:hover:bg-card",
+    "rounded-card bg-card p-(--space-4) active:opacity-80 regular:hover:bg-card",
   cardSelected: "rounded-card bg-card ring-2 ring-primary",
-  inset: "rounded-control bg-fill-tertiary p-3",
-  insetOutlined: "rounded-control border border-separator bg-card p-3",
+  inset: "rounded-control bg-fill-tertiary p-(--space-3)",
+  insetOutlined: "rounded-control border-[0.5px] border-separator bg-card p-(--space-3)",
   sectionHeader:
-    "px-4 pt-4 pb-1.5 text-footnote font-semibold text-secondary-label",
-  row: "min-h-11 flex-row items-center gap-3 px-4",
-  rowCompact: "min-h-10 flex-row items-center gap-2.5 px-3",
+    "px-(--space-4) pt-(--space-4) pb-(--space-1) text-footnote font-semibold text-secondary-label",
+  row: "min-h-11 flex-row items-center gap-(--space-3) px-(--space-4)",
+  rowCompact:
+    "min-h-11 flex-row items-center gap-(--space-2) px-(--space-3)",
   rowButton:
-    "min-h-11 w-full flex-row items-center gap-3 rounded-control px-3 py-2.5 active:opacity-70",
+    "min-h-11 w-full flex-row items-center gap-(--space-3) rounded-control px-(--space-3) py-(--space-2) active:opacity-70",
   rowSelected: "bg-selection",
-  separator: "h-px bg-separator",
-  insetSeparator: "mx-4 h-px bg-separator",
-  chrome: "border-b border-separator bg-background/95",
-  sidebar: "flex-col bg-sidebar border-r border-separator",
+  separator: "h-(--hairline) bg-separator",
+  insetSeparator: "mx-(--space-4) h-(--hairline) bg-separator",
+  insetSeparatorWithIcon: "ml-[60px] h-(--hairline) bg-separator",
+  chrome: "border-b-[0.5px] border-separator bg-background/95",
+  sidebar: "flex-col bg-sidebar border-r-[0.5px] border-separator",
   overlayPanel:
-    "flex-1 flex-col overflow-hidden rounded-sheet border border-separator bg-background shadow-sheet",
-  scrim: "flex-1 flex-col items-center justify-center bg-scrim p-5 regular:p-8",
-  popover: "rounded-card border border-separator bg-popover p-1.5 shadow-overlay",
+    "flex-1 flex-col overflow-hidden rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet",
+  scrim:
+    "flex-1 flex-col items-center justify-center bg-scrim p-(--space-5) regular:p-(--space-8)",
+  popover:
+    "rounded-card border-[0.5px] border-separator bg-popover p-(--space-2) shadow-overlay",
 } as const;
 
 /** Interaction: fields, chips, icon tiles and 44pt hit targets. */
 export const control = {
-  touchTarget: "min-h-11 min-w-11",
+  touchTarget: "min-h-(--touch-target) min-w-(--touch-target)",
   pressable: "active:opacity-60",
   selection: "bg-selection",
   link: "text-primary",
   field:
-    "w-full rounded-control bg-fill-tertiary px-3 py-2.5 text-body text-foreground",
+    "w-full min-h-11 rounded-control bg-transparent px-(--space-3) py-(--space-2) text-body text-foreground",
+  fieldArea:
+    "w-full min-h-11 rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2) text-body text-foreground",
   fieldCompact:
-    "w-full rounded-control bg-fill-tertiary px-3 py-2 text-subhead text-foreground",
+    "w-full min-h-11 rounded-control bg-transparent px-(--space-3) py-(--space-2) text-subhead text-foreground",
+  search:
+    "min-h-11 flex-row items-center gap-(--space-2) rounded-control bg-fill-tertiary px-(--space-3)",
   fieldReadOnly: "text-muted-foreground",
-  chip: "flex-row items-center gap-1.5 rounded-full bg-fill-tertiary px-3 py-1.5 active:opacity-70",
+  chip: "min-h-11 flex-row items-center gap-(--space-1) rounded-full bg-fill-tertiary px-(--space-3) py-(--space-1) active:opacity-70",
   chipActive: "bg-primary",
   chipLabel: "text-footnote font-medium text-secondary-label",
   chipLabelActive: "text-footnote font-medium text-primary-foreground",
   iconTile:
-    "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-fill-tertiary",
+    "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-fill-tertiary",
   iconTileLarge:
     "h-11 w-11 shrink-0 items-center justify-center rounded-control bg-fill-tertiary",
   segmented:
-    "flex-row items-center gap-1 rounded-control bg-fill-tertiary p-1",
+    "flex-row items-center gap-(--space-1) rounded-control bg-fill-tertiary p-(--space-1)",
   segmentedItem:
-    "min-h-8 flex-1 flex-row items-center justify-center rounded-[9px] px-3 py-1.5 active:opacity-75",
+    "min-h-8 flex-1 flex-row items-center justify-center rounded-segment px-(--space-3) py-(--space-1) active:opacity-75",
   segmentedItemActive: "bg-card shadow-card",
-  hitSlopButton: "h-9 w-9 items-center justify-center rounded-full active:opacity-60",
+  hitSlopButton:
+    "h-11 w-11 items-center justify-center rounded-full active:opacity-60",
 } as const;
 
 /**
@@ -107,15 +119,15 @@ export const control = {
  * so Tailwind can see them.
  */
 export const tile = {
-  blue: "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary-soft",
+  blue: "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-primary-soft",
   green:
-    "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-success-soft",
+    "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-success-soft",
   orange:
-    "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-warning-soft",
-  red: "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-destructive-soft",
+    "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-warning-soft",
+  red: "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-destructive-soft",
   purple:
-    "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-fill-tertiary",
-  gray: "h-8 w-8 shrink-0 items-center justify-center rounded-control bg-fill-tertiary",
+    "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-fill-tertiary",
+  gray: "h-8 w-8 shrink-0 items-center justify-center rounded-tile bg-fill-tertiary",
 } as const;
 
 export type TileTone = keyof typeof tile;
@@ -131,44 +143,49 @@ export const tileColor = {
 
 /** Navigation chrome: bars and toolbar actions. */
 export const chrome = {
-  bar: "border-b border-separator bg-bar-background",
-  toolbarButton: "h-9 w-9 items-center justify-center rounded-full active:opacity-60",
+  bar: "border-b-[0.5px] border-separator bg-bar-background",
+  toolbarButton:
+    "h-11 w-11 items-center justify-center rounded-full active:opacity-60",
   toolbarButtonPrimary:
-    "h-9 w-9 items-center justify-center rounded-full bg-primary active:opacity-75",
+    "h-11 w-11 items-center justify-center rounded-full bg-primary active:opacity-75",
   toolbarButtonSoft:
-    "h-9 w-9 items-center justify-center rounded-full bg-fill-tertiary active:opacity-60",
-  sidebarTitle: "px-4 pt-3 pb-1 text-title3 font-semibold text-sidebar-foreground",
-  sidebarGroup: "px-3 pt-4 pb-1.5 text-caption1 font-semibold text-secondary-label",
+    "h-11 w-11 items-center justify-center rounded-full bg-fill-tertiary active:opacity-60",
+  sidebarTitle:
+    "px-(--space-4) pt-(--space-3) pb-(--space-1) text-title3 font-semibold text-sidebar-foreground",
+  sidebarGroup:
+    "px-(--space-3) pt-(--space-4) pb-(--space-1) text-caption1 font-semibold text-secondary-label",
   sidebarRow:
-    "min-h-10 w-full flex-row items-center gap-2.5 rounded-control px-2.5 py-2 active:opacity-75",
+    "min-h-11 w-full flex-row items-center gap-(--space-2) rounded-control px-(--space-2) py-(--space-2) active:opacity-75",
   sidebarRowSelected: "bg-selection",
 } as const;
 
 /** Chat bubbles, message metadata and the floating composer. */
 export const chat = {
-  row: "w-full flex-col gap-1.5 px-4 py-1.5",
+  row: "w-full flex-col gap-(--space-1) px-(--space-4) py-(--space-1)",
   bubbleUser:
-    "gap-2 rounded-[20px] rounded-br-[6px] bg-primary px-4 py-3",
+    "gap-(--space-2) rounded-bubble rounded-br-bubble-tail bg-primary px-(--space-4) py-(--space-3)",
   bubbleAssistant:
-    "gap-2 rounded-[20px] rounded-bl-[6px] border border-separator bg-card px-4 py-3",
-  bubbleMeta: "flex-row flex-wrap items-center gap-2",
+    "gap-(--space-2) rounded-bubble rounded-bl-bubble-tail border-[0.5px] border-separator bg-card px-(--space-4) py-(--space-3)",
+  bubbleMeta: "flex-row flex-wrap items-center gap-(--space-2)",
   metaUser: "text-caption1 font-medium text-primary-foreground",
   metaAssistant: "text-caption1 font-medium text-secondary-label",
-  actionBar: "flex-row flex-wrap items-center gap-0.5",
-  reasoning: "gap-1.5 rounded-control bg-fill-tertiary px-3 py-2.5",
-  transcript:
-    "text-footnote leading-relaxed text-muted-foreground",
-  composerDock: "gap-2",
+  actionBar: "flex-row flex-wrap items-center gap-(--space-1)",
+  reasoning:
+    "gap-(--space-1) rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2)",
+  transcript: "text-footnote leading-relaxed text-muted-foreground",
+  composerDock: "gap-(--space-2)",
   composer:
-    "gap-2 rounded-[24px] border border-glass-border bg-glass-background px-3 py-2 shadow-composer",
+    "gap-(--space-2) rounded-composer border border-glass-border bg-glass-background p-(--space-2) shadow-composer",
   composerInput:
-    "w-full rounded-[18px] bg-fill-tertiary px-3.5 py-2.5 text-body text-foreground",
+    "w-full min-h-11 rounded-composer-inner bg-transparent px-(--space-3) py-(--space-2) text-body text-foreground",
   composerAction:
-    "h-10 w-10 items-center justify-center rounded-full active:opacity-70",
-  composerSend: "h-10 w-10 items-center justify-center rounded-full bg-primary active:opacity-75",
+    "h-11 w-11 items-center justify-center rounded-full active:opacity-70",
+  composerSend:
+    "h-11 w-11 items-center justify-center rounded-full bg-primary active:opacity-75",
   composerStop:
-    "h-10 w-10 items-center justify-center rounded-full bg-destructive active:opacity-75",
-  composerTray: "gap-2 rounded-[18px] bg-card p-3",
+    "h-11 w-11 items-center justify-center rounded-full bg-destructive active:opacity-75",
+  composerTray:
+    "gap-(--space-2) rounded-composer-inner bg-card p-(--space-3)",
 } as const;
 
 /** Status tone soft surfaces for badges, banners and toast messages. */

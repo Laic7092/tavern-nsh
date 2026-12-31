@@ -1,16 +1,15 @@
-import { effect, Image, signal, Text, token, View } from "nsh";
-import { Button } from "nsh/base";
+import { effect, Image, signal, Text, View } from "nsh";
 import { pickImport } from "../filePicker";
 import { fileFilter } from "../fileFormats";
 import { characterSprites, ensureCharacterSprites, importCharacterSprite, removeCharacterSprite, spriteCharacterId, spritesBusy, spritesError, spritesNotice } from "../sprites";
 import { t } from "../i18n";
 import type { CharacterItem } from "../types";
 import { ActionButton, Field, SectionCard, FormRow } from "./ui";
-import { AppIcon } from "../icons";
 
 import { toastSignal } from "../toast";
 import { formatAttachmentSize } from "../attachments";
 import { isBuiltinAssistantCharacter } from "../roxy";
+import { continuous } from "../styles";
 
 export function CharacterSpritesCard(props: { character: CharacterItem }) {
   const emotion = signal("");
@@ -140,40 +139,16 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
                       testID={`sprite-preview-${row().emotion}`}
                       src={row().data_url ?? undefined}
                       class="overflow-hidden rounded-control"
-                      style={{ width: 96, height: 96 }}
+                      style={{ ...continuous, width: 96, height: 96 }}
                     />
                   ) : (
                     <View
                       class="items-center justify-center rounded-control bg-fill-tertiary"
-                      style={{ width: 96, height: 96 }}
+                      style={{ ...continuous, width: 96, height: 96 }}
                     >
                       <Text class="text-footnote text-secondary-label">?</Text>
                     </View>
                   )}
-                  {!readOnly() ? (
-                    <Button
-                      testID={`sprite-remove-${row().emotion}`}
-                      accessibilityLabel={`移除 ${row().emotion}`}
-                      disabled={spritesBusy()}
-                      hitSlop={8}
-                      onPress={() => {
-                        if (characterSprites().character !== spriteCharacterId(props.character)) {
-                          return;
-                        }
-                        void removeCharacterSprite(props.character, row().emotion);
-                      }}
-                      class="items-center justify-center rounded-full bg-card/90 active:opacity-70 disabled:opacity-45"
-                      style={{
-                        position: "absolute",
-                        top: 4,
-                        right: 4,
-                        width: 24,
-                        height: 24,
-                      }}
-                    >
-                      <AppIcon name="close" size={11} color={token("secondary-label")} />
-                    </Button>
-                  ) : null}
                 </View>
                 <Text
                   class="text-caption1 font-medium text-card-foreground"
@@ -187,6 +162,23 @@ export function CharacterSpritesCard(props: { character: CharacterItem }) {
                 >
                   {row().name} · {formatAttachmentSize(row().size)}
                 </Text>
+                {!readOnly() ? (
+                  <ActionButton
+                    testID={`sprite-remove-${row().emotion}`}
+                    label="移除"
+                    accessibilityLabel={`移除 ${row().emotion}`}
+                    tone="ghost"
+                    size="sm"
+                    disabled={spritesBusy()}
+                    class="self-center"
+                    onPress={() => {
+                      if (characterSprites().character !== spriteCharacterId(props.character)) {
+                        return;
+                      }
+                      void removeCharacterSprite(props.character, row().emotion);
+                    }}
+                  />
+                ) : null}
               </View>
             )}
           </Each>

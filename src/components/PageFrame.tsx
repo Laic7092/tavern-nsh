@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { HeaderItem, JSX } from "nsh";
 import { NavPage } from "nsh/base";
 import { HeaderToolbar, headerItems, type HeaderAction } from "../headerActions";
-import { usesNativeIOSHeader } from "../adaptation";
+import { nativeHeaderStyle, usesNativeIOSHeader } from "../adaptation";
 import { ActionButton } from "./ui";
 import { surface, type } from "../styles";
 import { t } from "../i18n";
@@ -19,7 +19,7 @@ function DesktopNavHeader(props: {
   return (
     <View
       testID={props.testID}
-      class={`min-h-14 flex-row items-center gap-3 px-5 py-2.5 ${surface.chrome}`}
+      class={`min-h-14 flex-row items-center gap-3 px-5 py-(--space-2) ${surface.chrome}`}
     >
       {props.onBack ? (
         <ActionButton
@@ -52,8 +52,6 @@ export function PageFrame(props: {
   testID?: string;
   title?: string;
   hidesBottomBarWhenPushed?: boolean;
-  /** iOS large title: the page title collapses into the system header while scrolling. */
-  headerLargeTitle?: boolean;
   /** iOS zoom transition matched to a `sharedElement` / `sharedBounds` key. */
   zoomTransition?: string;
   popOnBack?: boolean;
@@ -116,7 +114,7 @@ export function PageFrame(props: {
           : <HeaderToolbar actions={allActions} />
       }
       hidesBottomBarWhenPushed={props.hidesBottomBarWhenPushed}
-      headerLargeTitle={props.headerLargeTitle}
+      headerStyle={nativeHeaderStyle()}
       headerShadowVisible={false}
       popOnBack={props.popOnBack}
       onBackPress={props.onBackPress}

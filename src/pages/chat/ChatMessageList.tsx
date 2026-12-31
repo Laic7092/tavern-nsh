@@ -22,7 +22,7 @@ import {
   groupActiveSpeakerName,
 } from "./chatGroup";
 import { useChat } from "./context";
-import { chat, type } from "../../styles";
+import { chat, type, continuous } from "../../styles";
 
 export function ChatMessageList(props: {
   composerHeight?: () => number;
@@ -91,7 +91,7 @@ export function ChatMessageList(props: {
       {chatSession.scroll.showScrollToBottom() &&
       (currentChat()?.messages.length ?? 0) > 0 ? (
         <View
-          class="absolute right-3"
+          class="absolute right-4"
           style={{ bottom: reservedBottom() + 12 }}
         >
           <ActionButton
@@ -99,7 +99,8 @@ export function ChatMessageList(props: {
             label="回到底部"
             icon="arrowDown"
             tone="outline"
-            class="rounded-full"
+            hideLabel
+            class="h-11 w-11 rounded-full px-0 shadow-overlay"
             onPress={() => chatSession.scroll.scrollToBottom()}
           />
         </View>
@@ -117,6 +118,7 @@ function ChatStreamingBubble() {
     <View
       class={chat.bubbleAssistant}
       style={{
+        ...continuous,
         maxWidth: isCompact() ? "92%" : "82%",
         alignSelf: "flex-start",
       }}
@@ -175,7 +177,7 @@ function ChatWelcome() {
         {selected()?.name}
       </Text>
       {selected()?.first_mes?.trim() ? (
-        <View class="gap-2 self-stretch rounded-control bg-fill-tertiary px-4 py-3.5">
+        <View class="gap-(--space-2) self-stretch rounded-control bg-fill-tertiary px-(--space-4) py-(--space-3)" style={continuous}>
           <Text class={`${type.caption1} font-semibold text-secondary-label`}>
             开场白
           </Text>

@@ -10,7 +10,7 @@ import {
 import { ListDetailLayout } from "../components/ListDetail";
 import { ActionButton, EmptyState } from "../components/ui";
 import { PageFrame } from "../components/PageFrame";
-import { isCompact, usesSystemHeader } from "../adaptation";
+import { isCompact, nativeHeaderStyle, usesSystemHeader } from "../adaptation";
 import { t } from "../i18n";
 import { ConversationContext } from "./ConversationContext";
 import { ChatSidebar } from "./chat/ChatSidebar";
@@ -43,7 +43,7 @@ function ChatPageContent() {
           {!isCompact() && ui.sidebarCollapsed() ? (
             <View
               testID="chat-sidebar-rail"
-              class="items-center gap-1.5 border-r border-separator bg-sidebar px-2 py-3"
+              class="items-center gap-1.5 border-r-[0.5px] border-separator bg-sidebar px-2 py-3"
             >
               <ActionButton
                 testID="toggle-sidebar"
@@ -132,6 +132,7 @@ function ChatPageContent() {
                 testID="chat-sidebar-page"
                 title={t("shell.chat")}
                 headerVisible={usesSystemHeader()}
+                headerStyle={nativeHeaderStyle()}
               >
                 {content}
               </NavPage>
@@ -148,6 +149,7 @@ function ChatPageContent() {
                   route === "checkpoints" ? undefined : header.chatHeaderRight()
                 }
                 headerVisible={usesSystemHeader()}
+                headerStyle={nativeHeaderStyle()}
               >
                 {content}
               </NavPage>
@@ -157,7 +159,6 @@ function ChatPageContent() {
                 <PageFrame
                   testID="chat-list-page"
                   title={t("shell.chat")}
-                  headerLargeTitle
                   actions={header.chatListActions}
                 >
                   {content}

@@ -80,7 +80,7 @@ test("appearance preferences persist, apply and switch locale to English", async
   expect(app.texts()).toContain("Manage & settings");
   expect(app.texts()).toContain("Send");
   const sendStyle = app.viewStyle("id:send-button");
-  expect(sendStyle?.backgroundColor).toBe("#0369a1ff");
+  expect(sendStyle?.backgroundColor).toBe("#0088ffff");
 
   app.onPick(() => [
     {

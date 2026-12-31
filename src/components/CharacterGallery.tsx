@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { characters as charactersSignal, selected, startChatWith } from "../store";
 import type { CharacterItem } from "../types";
+import { continuous } from "../styles";
 
 /**
  * 角色卡画廊：原生横向 List，每项仅一张封面头像。
@@ -47,6 +48,7 @@ export function CharacterGallery(props: {
               ? "border-primary bg-primary-soft"
               : "border-transparent bg-fill-tertiary opacity-75"
           }`}
+          style={continuous}
         >
           <CharacterAvatar
             character={character()}

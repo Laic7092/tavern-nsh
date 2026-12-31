@@ -5,7 +5,7 @@ import { closeOverlay } from "../store";
 import { deleteRegexScript, loadRegexScripts, nextRegexScriptId, previewRegexScript, regexError, regexNotice, regexScripts, regexScriptsLoading, saveRegexScript, type RegexScript, type RegexTarget } from "../regexScripts";
 import { ActionButton, Badge, ChoiceGroup, confirmDelete, EmptyState, Field, IconTile, ItemContextMenu, SwitchRow, FormRow, PageScaffold, GroupCard } from "../components/ui";
 import { AppIcon } from "../icons";
-import { surface, type } from "../styles";
+import { surface, type, continuous } from "../styles";
 import { initialListDetailRoutes, isCompact, showListDetailRoute } from "../adaptation";
 import { toastSignal } from "../toast";
 import { type HeaderAction, type HeaderActionProvider } from "../headerActions";
@@ -193,7 +193,7 @@ export function RegexPage(props: {
   const listView = (
     <>
       {isCompact() ? null : (
-        <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
+        <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-separator bg-background px-4 py-3">
           <Text class={`flex-1 ${type.title3}`}>正则脚本</Text>
           {props.embedded ? null : newButton()}
         </View>
@@ -262,10 +262,10 @@ export function RegexPage(props: {
           <Button
             testID={`regex-script-${script().id}`}
             accessibilityLabel={`编辑正则脚本 ${script().name}`}
-            selected={selectedId() === script().id}
+            selected={!isCompact() && selectedId() === script().id}
             onPress={() => selectScript(script())}
-            class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
-              selectedId() === script().id ? "bg-selection" : "bg-background"
+            class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-(--space-2) active:opacity-75 ${
+              !isCompact() && selectedId() === script().id ? "bg-selection" : "bg-background"
             }`}
           >
             <IconTile icon="wand" tone={script().enabled ? "purple" : "gray"} />
@@ -412,7 +412,8 @@ export function RegexPage(props: {
                 {previewOutput() ? (
                   <View
                     testID="regex-preview-output"
-                    class="gap-1.5 rounded-control bg-fill-tertiary p-3.5"
+                    class="gap-1.5 rounded-control bg-fill-tertiary p-(--space-4)"
+                    style={continuous}
                   >
                     <Text class="text-footnote font-semibold text-secondary-label">
                       替换结果

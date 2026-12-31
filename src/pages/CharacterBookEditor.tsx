@@ -2,8 +2,9 @@ import { computed, List, signal, Text, View } from "nsh";
 import { Tavern } from "tavern-nsh-native";
 import { bookCharacter, bookDraft, bookError, bookLoading, bookNotice, bookWorld, nextBookEntryId, type CharacterBookDraft, type CharacterBookEntry } from "../characterBook";
 import { isBuiltinAssistantCharacter } from "../roxy";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, GroupCard, SwitchRow, FormRow, PageScaffold } from "../components/ui";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, EmptyState, Field, FormActions, GroupCard, SwitchRow, FormRow, PageScaffold } from "../components/ui";
 import { toastSignal } from "../toast";
+import { continuous } from "../styles";
 
 const BOOK_ENTRY_DEFAULTS = JSON.parse(
   Tavern.normalizeCharacterBookEntryDraft("{}"),
@@ -45,7 +46,8 @@ function EntryEditor(props: {
   return (
     <View
       testID="book-entry-editor"
-      class="gap-4 rounded-card border border-primary/30 bg-primary-soft p-4"
+      class="gap-4 rounded-card border-[0.5px] border-primary-border bg-primary-soft p-4"
+      style={continuous}
     >
       <Text class="text-body font-semibold text-card-foreground">
         {props.isNew ? "新增世界书条目" : "编辑世界书条目"}
@@ -151,19 +153,22 @@ function EntryEditor(props: {
           </View>
         </FormRow>
       </CollapsibleCard>
-      <View class="flex-row justify-end gap-2 border-t border-separator pt-4">
-        <ActionButton
-          testID="cancel-book-entry"
-          label="取消"
-          onPress={props.onCancel}
-        />
+      <FormActions class="border-t-[0.5px] border-separator pt-4">
         <ActionButton
           testID="save-book-entry"
           label="保存条目"
           tone="primary"
+          fullWidth
           onPress={props.onSave}
         />
-      </View>
+        <ActionButton
+          testID="cancel-book-entry"
+          label="取消"
+          tone="outline"
+          fullWidth
+          onPress={props.onCancel}
+        />
+      </FormActions>
     </View>
   );
 }
@@ -337,7 +342,7 @@ export function CharacterBookEditor() {
             {readOnly() ? (
               <Text
                 testID="book-readonly-note"
-                class="rounded-full bg-secondary px-2.5 py-1 text-footnote text-secondary-foreground"
+                class="rounded-full bg-secondary px-(--space-2) py-1 text-footnote text-secondary-foreground"
               >
                 内置世界书 · 只读
               </Text>
@@ -367,7 +372,7 @@ export function CharacterBookEditor() {
                       世界书信息
                     </Text>
                   </View>
-                  <View class="rounded-full bg-secondary px-2.5 py-1">
+                  <View class="rounded-full bg-secondary px-(--space-2) py-1">
                     <Text class="text-footnote text-secondary-foreground">
                       {bookDraft()!.entries.length} 条
                     </Text>
@@ -452,6 +457,7 @@ export function CharacterBookEditor() {
                   <View class="flex-1" style={{ minWidth: 160 }}>
                     <Field
                       label="搜索条目"
+                      filled
                       testID="book-entry-search"
                       value={query()}
                       placeholder="搜索备注、关键词或内容…"
@@ -504,7 +510,7 @@ export function CharacterBookEditor() {
                         <View class="flex-row flex-wrap gap-1.5">
                           <Each of={entry().keys} key="index">
                             {(key) => (
-                              <View class="rounded-control bg-fill-tertiary px-2 py-0.5">
+                              <View class="rounded-control bg-fill-tertiary px-2 py-0.5" style={continuous}>
                                 <Text class="text-footnote text-secondary-label">
                                   {key()}
                                 </Text>
@@ -517,7 +523,7 @@ export function CharacterBookEditor() {
                         {entry().content || "（空内容）"}
                       </Text>
                       {!readOnly() ? (
-                        <View class="flex-row flex-wrap items-center gap-2 border-t border-separator pt-3">
+                        <View class="flex-row flex-wrap items-center gap-2 border-t-[0.5px] border-separator pt-3">
                           <ActionButton
                             testID={`edit-book-entry-${entry().id}`}
                             label="编辑"

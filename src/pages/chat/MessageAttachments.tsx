@@ -3,6 +3,7 @@ import { ActionButton } from "../../components/ui";
 import { currentChat, removeMessageAttachment, selected, sending } from "../../store";
 import type { ChatMessage } from "../../types";
 import { formatAttachmentSize, isImageAttachment } from "../../attachments";
+import { continuous } from "../../styles";
 
 export function MessageAttachmentTray(props: {
   message: () => ChatMessage;
@@ -20,13 +21,14 @@ export function MessageAttachmentTray(props: {
             <View
               testID={`message-attachment-${index()}-${itemIndex()}`}
               class="gap-1.5 rounded-control bg-fill p-1.5"
+              style={continuous}
             >
               {isImageAttachment(attachment()) && attachment().data_url ? (
                 <Image
                   testID={`message-attachment-image-${index()}-${itemIndex()}`}
                   src={attachment().data_url!}
                   class="overflow-hidden rounded-control"
-                  style={{ width: 128, height: 128 }}
+                  style={{ ...continuous, width: 128, height: 128 }}
                 />
               ) : null}
               <View class="flex-row items-center gap-1.5">
@@ -47,7 +49,7 @@ export function MessageAttachmentTray(props: {
                     hideLabel
                     tone="ghost"
                     accessibilityLabel="移除附件"
-                    hitSlop={6}
+                    hitSlop={8}
                     class="h-7 w-7 rounded-full px-0"
                     onPress={() => {
                       const character = selected();

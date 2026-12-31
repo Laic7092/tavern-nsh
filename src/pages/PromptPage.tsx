@@ -5,11 +5,12 @@ import { activePromptPresetId, config, deletePromptPreset, loadPromptPresets, im
 import { pickImport } from "../filePicker";
 import { fileFilter, fileStem } from "../fileFormats";
 import type { PromptLayer, PromptPreset, PromptPresetRecord, PromptPreviewDetail, RegexScript } from "../types";
-import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, IconTile, ItemContextMenu, MoreMenu, PageScaffold, SectionCard, SectionHeader, SettingsGroup, SwitchControl, SwitchRow, FormRow } from "../components/ui";
-import { surface, type } from "../styles";
+import { ActionButton, Badge, ChoiceGroup, CollapsibleCard, confirmDelete, Field, FormActions, IconTile, ItemContextMenu, MoreMenu, PageScaffold, SectionCard, SectionHeader, SettingsGroup, SwitchControl, SwitchRow, FormRow } from "../components/ui";
+import { surface, type, continuous } from "../styles";
 import { LibrarySectionFrame } from "../components/LibrarySectionFrame";
 
 import { type HeaderAction } from "../headerActions";
+import { isCompact } from "../adaptation";
 import { toastSignal } from "../toast";
 
 const LAYER_LABELS: Record<string, string> = {
@@ -547,7 +548,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
   const content = (
     <PageScaffold testID="prompt-panel" maxWidth={920}>
 
-      <View class="gap-2.5">
+      <View class="gap-(--space-2)">
         <SectionHeader
           title="预设库"
           action={
@@ -593,8 +594,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
 
           <View
             testID="prompt-preset-default-row"
-            class={`min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
-              !activePromptPresetId() ? "bg-selection" : ""
+            class={`min-h-12 flex-row items-center gap-3 px-4 py-(--space-2) active:opacity-75 ${
+              !isCompact() && !activePromptPresetId() ? "bg-selection" : ""
             }`}
           >
             <Text class="flex-1 text-subhead font-medium text-card-foreground">
@@ -678,8 +679,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                 trigger={
               <View
                 testID={`prompt-preset-row-${preset().name}`}
-                class={`min-h-12 gap-2 px-4 py-2.5 active:opacity-75 ${
-                  selectedPresetId() === preset().id ? "bg-selection" : ""
+                class={`min-h-12 gap-2 px-4 py-(--space-2) active:opacity-75 ${
+                  !isCompact() && selectedPresetId() === preset().id ? "bg-selection" : ""
                 }`}
               >
                 <View class="flex-row items-center gap-2">
@@ -687,7 +688,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   <Button
                     testID={`prompt-preset-select-${preset().name}`}
                     accessibilityLabel={`编辑预设 ${preset().name}`}
-                    selected={selectedPresetId() === preset().id}
+                    selected={!isCompact() && selectedPresetId() === preset().id}
                     onPress={() => selectPreset(preset())}
                     class="flex-1 flex-col items-start gap-0.5 active:opacity-80"
                   >
@@ -764,7 +765,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             {(layer, index) => (
               <View
                 testID={`prompt-layer-${index()}`}
-                class="gap-2.5 rounded-control bg-fill-tertiary px-3 py-2.5"
+                class="gap-(--space-2) rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2)"
+                style={continuous}
               >
                 <View class="flex-row items-center justify-between gap-2">
                   <View class="flex-1 gap-0.5" style={{ minWidth: 160 }}>
@@ -801,7 +803,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
                   </View>
                 </View>
                 {expandedIndex() === index() ? (
-                  <View class="gap-3 border-t border-separator pt-3">
+                  <View class="gap-3 border-t-[0.5px] border-separator pt-3">
                     <View class="flex-row flex-wrap items-center gap-1.5">
                       <ChoiceGroup
                         accessibilityLabel="提示词角色"
@@ -950,7 +952,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           minHeight={72}
           onChange={(value) => postHistory.set(value)}
         />
-        <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-separator pt-3">
+        <View class="flex-row flex-wrap items-center justify-between gap-2 border-t-[0.5px] border-separator pt-3">
           <View class="flex-row flex-wrap items-center gap-2">
             <ActionButton
               testID="reload-prompt-preset"
@@ -991,7 +993,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
           <View testID="prompt-preview-panel" class="gap-3">
             <View
               testID="prompt-preview-summary"
-              class="gap-2 rounded-control bg-fill-tertiary p-3.5"
+              class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-4)"
+              style={continuous}
             >
               <View class="flex-row flex-wrap items-center gap-2">
                 <Badge tone="primary">
@@ -1017,7 +1020,8 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
               {(message, index) => (
                 <View
                   testID={`prompt-preview-message-${index()}`}
-                  class="gap-2 rounded-control bg-fill-tertiary p-3.5"
+                  class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-4)"
+                  style={continuous}
                 >
                   <View class="flex-row flex-wrap items-center gap-2">
                     <View
@@ -1063,7 +1067,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
         openSignal={modulesOpen}
       >
         <View testID="prompt-modules-panel" class="gap-4">
-          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+          <View class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
             <SwitchRow
               testID="prompt-author-note-enabled"
               checked={authorNoteEnabled()}
@@ -1101,7 +1105,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </View>
           </View>
 
-          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+          <View class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
             <SwitchRow
               testID="prompt-context-template-enabled"
               checked={contextTemplateEnabled()}
@@ -1132,7 +1136,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </FormRow>
           </View>
 
-          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+          <View class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
             <SwitchRow
               testID="prompt-instruct-enabled"
               checked={instructEnabled()}
@@ -1236,7 +1240,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
 
-          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+          <View class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
             <Text class={`${type.footnote} font-medium text-secondary-label`}>
               辅助指令
             </Text>
@@ -1270,7 +1274,7 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             />
           </View>
 
-          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+          <View class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
             <Field
               label="自定义停止词"
               testID="prompt-stop-strings"
@@ -1295,15 +1299,16 @@ export function PromptPage(props: { embedded?: boolean } = {}) {
             </View>
           </View>
 
-          <View class="flex-row justify-end border-t border-separator pt-3">
+          <FormActions class="border-t-[0.5px] border-separator pt-3">
             <ActionButton
               testID="save-prompt-modules"
               label={modulesSaving() ? "保存中…" : "保存模块设置"}
               tone="primary"
+              fullWidth
               disabled={modulesSaving()}
               onPress={() => void saveModules(true)}
             />
-          </View>
+          </FormActions>
         </View>
       </CollapsibleCard>
     </PageScaffold>

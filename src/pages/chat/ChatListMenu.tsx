@@ -3,7 +3,7 @@ import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { currentChat, hasActiveChatRun, selected } from "../../store";
 import type { CharacterItem, ChatItem } from "../../types";
 import { useChat } from "./context";
-import { surface } from "../../styles";
+import { surface, continuous } from "../../styles";
 
 export function chatContextMenu(
     character: CharacterItem,
@@ -24,6 +24,7 @@ export function chatContextMenu(
         preview={
           <View
             class={`w-72 gap-2 ${surface.card} p-4 shadow-overlay`}
+            style={continuous}
           >
             <Text class="text-headline font-semibold text-card-foreground">
               {character.name}
@@ -40,6 +41,7 @@ export function chatContextMenu(
           </View>
         }
         popupClass={`min-w-48 ${surface.popover}`}
+        popupStyle={continuous}
         items={[
           { id: "open", label: "打开聊天", disabled: isCurrent },
           { id: "rename", label: "重命名…", disabled: running },
@@ -60,6 +62,7 @@ export function chatContextMenu(
           disabled={isCurrent}
           onSelect={() => session.actions.pickChat(character, chat)}
           class={menuItemClass}
+          style={continuous}
         >
           <Text class="text-subhead text-popover-foreground">打开聊天</Text>
         </MenuItem>
@@ -68,6 +71,7 @@ export function chatContextMenu(
           disabled={running}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "rename")}
           class={menuItemClass}
+          style={continuous}
         >
           <Text class="text-subhead text-popover-foreground">重命名…</Text>
         </MenuItem>
@@ -76,6 +80,7 @@ export function chatContextMenu(
           disabled={running}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "duplicate")}
           class={menuItemClass}
+          style={continuous}
         >
           <Text class="text-subhead text-popover-foreground">复制为新聊天</Text>
         </MenuItem>
@@ -83,6 +88,7 @@ export function chatContextMenu(
           testID={`chat-menu-export-json-${chat.file_name}`}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "export-json")}
           class={menuItemClass}
+          style={continuous}
         >
           <Text class="text-subhead text-popover-foreground">导出 JSONL</Text>
         </MenuItem>
@@ -90,16 +96,18 @@ export function chatContextMenu(
           testID={`chat-menu-export-txt-${chat.file_name}`}
           onSelect={() => session.actions.runChatMenuAction(character, chat, "export-txt")}
           class={menuItemClass}
+          style={continuous}
         >
           <Text class="text-subhead text-popover-foreground">导出 TXT</Text>
         </MenuItem>
-        <MenuSeparator class="my-1 h-px bg-separator" />
+        <MenuSeparator class="my-1 h-(--hairline) bg-separator" />
         <MenuItem
           testID={`chat-menu-delete-${chat.file_name}`}
           disabled={running}
           destructive
           onSelect={() => session.actions.runChatMenuAction(character, chat, "delete")}
           class={`${menuItemClass} data-destructive:text-destructive data-destructive:hover:bg-destructive-soft`}
+          style={continuous}
         >
           <Text class="text-subhead text-destructive">删除聊天…</Text>
         </MenuItem>

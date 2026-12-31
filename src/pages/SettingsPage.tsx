@@ -5,12 +5,12 @@ import { Tavern } from "tavern-nsh-native";
 import { activateConnectionProfile, config, deleteConnectionProfile, listProviderModels, loadProviderCatalog, messageOf, notice, renameConnectionProfile, saveConnectionProfile, page, saveModelSettings, settingsError, testProviderConnection } from "../store";
 import { t } from "../i18n";
 import type { ConnectionProfile, CustomHeaderEntry, ProviderCatalogEntry, ProviderProbeRequest, ProviderSettingsCatalog, ModelSettingsPatch } from "../types";
-import { ActionButton, AppSelect, confirmDelete, Field, ChoiceGroup, MoreMenu, PageScaffold, SettingsDisclosure, SettingsFieldRow, SettingsGroup, SettingsOptionRow, SettingsRow, SettingsSwitchRow } from "../components/ui";
+import { ActionButton, AppSelect, confirmDelete, Field, FormActions, ChoiceGroup, MoreMenu, PageScaffold, SettingsDisclosure, SettingsFieldRow, SettingsGroup, SettingsOptionRow, SettingsRow, SettingsSwitchRow } from "../components/ui";
 import type { HeaderAction } from "../headerActions";
 import { isCompact } from "../adaptation";
 import { SettingsFrame } from "./settingsFrame";
 import { dismissToastByTestID, toastSignal } from "../toast";
-import { type } from "../styles";
+import { type, continuous } from "../styles";
 
 const PROVIDER_SETTINGS = JSON.parse(
   Tavern.providerSettingsCatalog(),
@@ -712,14 +712,14 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
             >
               <SettingsOptionRow title={t("settings.model.customHeaders")}>
                 <View testID="settings-custom-headers" class="gap-2">
-                  <View class="flex-row justify-end">
-                    <ActionButton
-                      testID="settings-header-add"
-                      label={t("settings.model.add")}
-                      tone="outline"
-                      onPress={addHeader}
-                    />
-                  </View>
+                  <ActionButton
+                    testID="settings-header-add"
+                    label={t("settings.model.add")}
+                    icon="add"
+                    tone="outline"
+                    fullWidth
+                    onPress={addHeader}
+                  />
                   <List
                     viewport="parent"
                     each={customHeaders()}
@@ -743,9 +743,10 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                           onChange={(event: { value: string }) =>
                             updateHeader(index(), { name: event.value })
                           }
-                          class={`rounded-control bg-fill-tertiary px-3 py-2 text-subhead text-foreground ${
+                          class={`min-h-11 rounded-control bg-transparent px-3 py-2 text-subhead text-foreground ${
                             isCompact() ? "w-full" : "flex-1"
                           }`}
+                          style={continuous}
                         />
                         <Input
                           testID={`settings-header-value-${index()}`}
@@ -757,9 +758,10 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                           onChange={(event: { value: string }) =>
                             updateHeader(index(), { value: event.value })
                           }
-                          class={`rounded-control bg-fill-tertiary px-3 py-2 text-subhead text-foreground ${
+                          class={`min-h-11 rounded-control bg-transparent px-3 py-2 text-subhead text-foreground ${
                             isCompact() ? "w-full" : "flex-1"
                           }`}
+                          style={continuous}
                         />
                         <ActionButton
                           testID={`settings-header-remove-${index()}`}
@@ -798,12 +800,12 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
               class={
                 isCompact()
                   ? "bg-background"
-                  : "rounded-sheet border border-separator bg-background shadow-sheet"
+                  : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
               }
               style={
                 isCompact()
                   ? { width: "100%", flex: 1 }
-                  : { width: 420, maxWidth: "100%", alignSelf: "center" }
+                  : { ...continuous, width: 420, maxWidth: "100%", alignSelf: "center" }
               }
               backdropClass="bg-scrim"
               onCancel={() => {
@@ -826,14 +828,7 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                   placeholder="本地 Ollama"
                   onChange={(value) => profileNameDraft.set(value)}
                 />
-                <View class="flex-row justify-end gap-2">
-                  <ActionButton
-                    testID="settings-profile-cancel"
-                    label={t("settings.model.cancel")}
-                    tone="outline"
-                    disabled={profileBusy()}
-                    onPress={() => profileDialog.set("")}
-                  />
+                <FormActions>
                   <ActionButton
                     testID="settings-profile-save-confirm"
                     label={
@@ -842,10 +837,19 @@ export function ModelSettingsPage(props: { view?: "all" | "api" | "config" } = {
                         : t("settings.model.save")
                     }
                     tone="primary"
+                    fullWidth
                     disabled={profileBusy()}
                     onPress={() => void submitProfileDialog()}
                   />
-                </View>
+                  <ActionButton
+                    testID="settings-profile-cancel"
+                    label={t("settings.model.cancel")}
+                    tone="outline"
+                    fullWidth
+                    disabled={profileBusy()}
+                    onPress={() => profileDialog.set("")}
+                  />
+                </FormActions>
               </View>
             </Dialog>
           </>

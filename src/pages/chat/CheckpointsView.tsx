@@ -3,12 +3,13 @@ import { Input } from "nsh/base";
 import {
   ActionButton,
   EmptyState,
+  FormActions,
   GroupCard,
   SettingsGroup,
 } from "../../components/ui";
 import { sending } from "../../store";
 import { useChat } from "./context";
-import { control, type } from "../../styles";
+import { control, type, continuous } from "../../styles";
 
 export function CheckpointsView() {
   const chat = useChat();
@@ -40,8 +41,9 @@ export function CheckpointsView() {
               chat.checkpoints.checkpointName.set(event.value)
             }
             class={control.field}
+            style={continuous}
           />
-          <View class="flex-row justify-end">
+          <FormActions>
             <ActionButton
               testID="save-checkpoint"
               label={
@@ -49,10 +51,11 @@ export function CheckpointsView() {
               }
               tone="primary"
               size="md"
+              fullWidth
               disabled={chat.checkpoints.checkpointSaving() || sending()}
               onPress={() => void chat.checkpoints.saveCheckpointFromDialog()}
             />
-          </View>
+          </FormActions>
         </View>
       </SettingsGroup>
       <Text class="px-1 text-footnote font-semibold text-secondary-label">
@@ -86,7 +89,7 @@ export function CheckpointsView() {
           <View style={rowWidth}>
             <GroupCard testID={`checkpoint-row-${index()}`}>
               <View class="flex-row items-start gap-3">
-                <View class="h-9 w-9 items-center justify-center rounded-control bg-primary-soft">
+                <View class="h-9 w-9 items-center justify-center rounded-control bg-primary-soft" style={continuous}>
                   <Text class={`${type.caption1} font-semibold text-primary`}>
                     {index() + 1}
                   </Text>
@@ -101,17 +104,48 @@ export function CheckpointsView() {
                     }`}
                   </Text>
                 </View>
+                {chat.checkpoints.confirmRestoreCheckpoint() !== item().id ? (
+                  <View class="flex-row items-center gap-1">
+                    <ActionButton
+                      testID={`restore-checkpoint-${index()}`}
+                      label="恢复"
+                      icon="reload"
+                      hideLabel
+                      tone="ghost"
+                      class="h-11 w-11 rounded-full px-0"
+                      disabled={sending()}
+                      onPress={() =>
+                        chat.checkpoints.confirmRestoreCheckpoint.set(item().id)
+                      }
+                    />
+                    <ActionButton
+                      testID={`delete-checkpoint-${index()}`}
+                      label="删除"
+                      icon="delete"
+                      hideLabel
+                      tone="ghost"
+                      class="h-11 w-11 rounded-full px-0"
+                      disabled={sending()}
+                      onPress={() =>
+                        void chat.checkpoints.deleteCheckpointFromDialog(
+                          item().id,
+                        )
+                      }
+                    />
+                  </View>
+                ) : null}
               </View>
               {chat.checkpoints.confirmRestoreCheckpoint() === item().id ? (
-                <View class="gap-2.5 rounded-control bg-destructive-soft p-3">
+                <View class="gap-(--space-2) rounded-control bg-destructive-soft p-3" style={continuous}>
                   <Text class={`${type.footnote} text-card-foreground`}>
                     恢复前会自动备份当前对话。
                   </Text>
-                  <View class="flex-row flex-wrap justify-end gap-2">
+                  <FormActions>
                     <ActionButton
                       testID={`confirm-restore-checkpoint-${index()}`}
                       label="确认恢复"
                       tone="destructive"
+                      fullWidth
                       disabled={sending()}
                       onPress={() =>
                         void chat.checkpoints.restoreCheckpointFromDialog(
@@ -123,36 +157,14 @@ export function CheckpointsView() {
                       testID={`cancel-restore-checkpoint-${index()}`}
                       label="取消"
                       tone="outline"
+                      fullWidth
                       onPress={() =>
                         chat.checkpoints.confirmRestoreCheckpoint.set("")
                       }
                     />
-                  </View>
+                  </FormActions>
                 </View>
-              ) : (
-                <View class="flex-row flex-wrap justify-end gap-2">
-                  <ActionButton
-                    testID={`restore-checkpoint-${index()}`}
-                    label="恢复"
-                    tone="outline"
-                    disabled={sending()}
-                    onPress={() =>
-                      chat.checkpoints.confirmRestoreCheckpoint.set(item().id)
-                    }
-                  />
-                  <ActionButton
-                    testID={`delete-checkpoint-${index()}`}
-                    label="删除"
-                    tone="ghost"
-                    disabled={sending()}
-                    onPress={() =>
-                      void chat.checkpoints.deleteCheckpointFromDialog(
-                        item().id,
-                      )
-                    }
-                  />
-                </View>
-              )}
+              ) : null}
             </GroupCard>
           </View>
         )}

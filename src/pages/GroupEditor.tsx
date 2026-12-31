@@ -17,6 +17,7 @@ import {
   SectionCard,
   SwitchRow,
 } from "../components/ui";
+import { continuous } from "../styles";
 
 function characterById(id: string): CharacterItem | undefined {
   return characters().find((character) => characterId(character) === id);
@@ -220,7 +221,7 @@ export function GroupEditor(props: {
             />
           </View>
 
-          <View class="gap-2 rounded-control bg-fill-tertiary p-3">
+          <View class="gap-(--space-2) rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
             <Text class="text-footnote font-medium text-secondary-label">
               提示词拼接
             </Text>
@@ -304,7 +305,8 @@ export function GroupEditor(props: {
                 {(id, index) => (
                   <View
                     testID={`group-member-${id()}`}
-                    class="flex-row flex-wrap items-center gap-2 rounded-control bg-fill-tertiary px-3 py-2"
+                    class="flex-row flex-wrap items-center gap-(--space-2) rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2)"
+                    style={continuous}
                   >
                     <Text class="flex-1 text-subhead text-card-foreground">
                       {index() + 1}.{" "}
@@ -376,7 +378,7 @@ export function GroupEditor(props: {
                 contentClass="gap-2 pb-0"
               >
                 {(character) => (
-                  <View class="flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3 py-2">
+                  <View class="flex-row items-center gap-(--space-2) rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2)" style={continuous}>
                     <Text class="flex-1 text-subhead text-card-foreground">
                       {character().name}
                     </Text>

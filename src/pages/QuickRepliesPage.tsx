@@ -238,7 +238,7 @@ export function QuickRepliesPage(props: {
   const listView = (
     <>
       {isCompact() ? null : (
-        <View class="flex-row items-center justify-between gap-3 border-b border-separator bg-background px-4 py-3">
+        <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-separator bg-background px-4 py-3">
           <Text class={`flex-1 ${type.title3}`}>快捷回复</Text>
           {props.embedded ? null : newButton()}
         </View>
@@ -283,10 +283,10 @@ export function QuickRepliesPage(props: {
           <Button
             testID={`quick-reply-set-${set().name}`}
             accessibilityLabel={`打开快捷回复集 ${set().name}`}
-            selected={selectedQuickReplySet() === set().name}
+            selected={!isCompact() && selectedQuickReplySet() === set().name}
             onPress={() => void selectSet(set())}
-            class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-2.5 active:opacity-75 ${
-              selectedQuickReplySet() === set().name ? "bg-selection" : "bg-background"
+            class={`min-h-14 w-full flex-row items-center gap-3 px-4 py-(--space-2) active:opacity-75 ${
+              !isCompact() && selectedQuickReplySet() === set().name ? "bg-selection" : "bg-background"
             }`}
           >
             <IconTile icon="bolt" tone="orange" />
@@ -388,7 +388,7 @@ export function QuickRepliesPage(props: {
                     onChange={(event: { value: string }) =>
                       updateItem(index(), { message: event.value })
                     }
-                    class={control.field}
+                    class={control.fieldArea}
                     style={{ minHeight: 76 }}
                   />
                 </View>
@@ -423,7 +423,7 @@ export function QuickRepliesPage(props: {
             )}
           </List>
 
-          <View class="flex-row items-center gap-2 border-t border-separator pt-4">
+          <View class="flex-row items-center gap-2 border-t-[0.5px] border-separator pt-4">
             <View class="flex-1" />
             {selectedQuickReplySet() ? (
               <ActionButton

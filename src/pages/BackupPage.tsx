@@ -121,11 +121,12 @@ function BackupContent() {
             </View>
           )}
         </List>
-        <View class="flex-row justify-end px-4 py-3">
+        <View class="px-4 py-3">
           <ActionButton
             testID="reset-data"
             label={resetBusy() ? "重置中…" : `重置所选数据${chosen().length > 0 ? `（${chosen().length}）` : ""}`}
             tone="destructive"
+            fullWidth
             disabled={resetBusy() || chosen().length === 0}
             onPress={() => {
               const categories = chosen();
@@ -156,9 +157,9 @@ export function BackupPage(props: {
   if (props.embedded) {
     props.registerHeader?.({ actions: backupHeaderActions });
     return (
-      <View testID="backup-panel" class="gap-3">
+      <PageScaffold testID="backup-panel" maxWidth={780}>
         <BackupContent />
-      </View>
+      </PageScaffold>
     );
   }
   return (

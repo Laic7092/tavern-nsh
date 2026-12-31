@@ -5,6 +5,7 @@ import { createNavStack, NavPage, NavStack, SplitView } from "nsh/base";
 import {
   isCompact,
   listSidebarLayout,
+  nativeHeaderStyle,
   usesSplitView,
   usesSystemHeader,
 } from "../adaptation";
@@ -68,8 +69,8 @@ export function ListDetailLayout<R>(props: {
       mode === "compact"
         ? "flex-1 flex-col bg-background"
         : mode === "split"
-          ? "flex-1 flex-col border-r border-separator bg-sidebar"
-          : "flex-col border-r border-separator bg-sidebar";
+          ? "flex-1 flex-col border-r-[0.5px] border-separator bg-sidebar"
+          : "flex-col border-r-[0.5px] border-separator bg-sidebar";
     return (
       <View
         class={listClass}
@@ -93,6 +94,7 @@ export function ListDetailLayout<R>(props: {
           testID={`${props.testID}-sidebar-page`}
           title={props.sidebarTitle}
           headerVisible={usesSystemHeader()}
+          headerStyle={nativeHeaderStyle()}
         >
           {content}
         </NavPage>

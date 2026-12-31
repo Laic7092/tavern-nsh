@@ -1,4 +1,4 @@
-import { computed, host, keyboardFrame, platform, reduceMotion, windowSize } from "nsh";
+import { computed, host, keyboardFrame, platform, reduceMotion, token, windowSize } from "nsh";
 import type { NavStackState } from "nsh/base";
 
 /**
@@ -61,7 +61,7 @@ export const chatInputKeyProps = platform.desktop
 export const pageSpacing = computed(() =>
   isCompact()
     ? {
-        gapClass: "gap-3",
+        gapClass: "gap-(--space-3)",
         x: 16,
         top: 12,
         bottom: 80,
@@ -73,8 +73,8 @@ export const pageSpacing = computed(() =>
         sectionBottom: 8,
       }
     : {
-        gapClass: "gap-4",
-        x: 28,
+        gapClass: "gap-(--space-4)",
+        x: 32,
         top: 20,
         bottom: 80,
         bottomWithFooter: 24,
@@ -131,4 +131,17 @@ export function showListDetailRoute<R extends { kind: string }>(
 /** Dialog transition respecting the system Reduce Motion setting. */
 export function dialogAnimation(): "slide" | "none" {
   return reduceMotion() ? "none" : "slide";
+}
+
+/**
+ * Native navigation/status-bar area colors. Every page header uses the same
+ * semantic tokens as the page surface so the status bar region never falls
+ * back to UIKit's system material and changes color between routes.
+ */
+export function nativeHeaderStyle() {
+  return {
+    backgroundColor: token("background"),
+    color: token("foreground"),
+    tintColor: token("primary"),
+  };
 }

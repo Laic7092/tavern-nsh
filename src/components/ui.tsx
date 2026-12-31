@@ -5,7 +5,7 @@ import { AppIcon, type IconName } from "../icons";
 import { AlertDialog, Button, Collapsible, ContextMenu, Dialog, Input, Menu, MenuButton, MenuItem, Radio, RadioGroup, Select, Switch, Toast, ToastStack } from "nsh/base";
 import type { SelectEntry } from "nsh/base";
 import { dialogAnimation, isCompact, usesLiquidGlass, usesNativeMenu, usesNativeSheet, usesPageSafeArea } from "../adaptation";
-import { chrome, control, layout, surface, tile, tileColor, type, type TileTone } from "../styles";
+import { chrome, continuous, control, layout, surface, tile, tileColor, type, type TileTone } from "../styles";
 import { selectionHaptic } from "../haptics";
 export type { TileTone } from "../styles";
 
@@ -86,8 +86,11 @@ export function IconTile(props: {
       } ${props.class ?? ""}`}
       style={
         props.large
-          ? { backgroundColor: token(tone === "blue" ? "primary-soft" : "fill-tertiary") }
-          : undefined
+          ? {
+              ...continuous,
+              backgroundColor: token(tone === "blue" ? "primary-soft" : "fill-tertiary"),
+            }
+          : continuous
       }
     >
       <AppIcon
@@ -116,7 +119,8 @@ export function GroupCard(props: {
       testID={props.testID}
       sharedElement={props.sharedElement}
       sharedBounds={props.sharedBounds}
-      class={`${surface.card} gap-3 p-3.5 ${props.class ?? ""}`}
+      class={`${surface.card} gap-(--space-3) p-(--space-4) ${props.class ?? ""}`}
+      style={continuous}
     >
       {props.children}
     </View>
@@ -150,7 +154,7 @@ export function SettingsGroup(props: {
           {props.action ?? null}
         </View>
       ) : null}
-      <View class={`overflow-hidden ${surface.card}`}>{props.children}</View>
+      <View class={`overflow-hidden ${surface.card}`} style={continuous}>{props.children}</View>
       {props.footer ? (
         <Text class={`px-1 ${type.footnote} text-secondary-label`}>
           {props.footer}
@@ -176,7 +180,7 @@ export function SettingsRow(props: {
 }) {
   const content = (
     <View
-      class={`min-h-12 flex-row items-center gap-3 px-4 py-2.5 ${props.class ?? ""}`}
+      class={`min-h-11 flex-row items-center gap-3 px-4 py-1.5 ${props.class ?? ""}`}
     >
       {props.icon ? <IconTile icon={props.icon} tone={props.tone} /> : null}
       <View class="flex-1 gap-0.5">
@@ -218,7 +222,13 @@ export function SettingsRow(props: {
         <View testID={props.testID}>{content}</View>
       )}
       {props.divider === false ? null : (
-        <View class="mx-4 h-px bg-separator" />
+        <View
+          class={
+            props.icon
+              ? surface.insetSeparatorWithIcon
+              : surface.insetSeparator
+          }
+        />
       )}
     </View>
   );
@@ -238,7 +248,7 @@ export function SettingsFieldRow(props: {
 }) {
   return (
     <View class="gap-0">
-      <View class="min-h-12 flex-row items-center gap-3 px-4 py-2">
+      <View class="min-h-11 flex-row items-center gap-3 px-4 py-(--space-1)">
         <Text class={`w-28 shrink-0 ${type.subhead} text-card-foreground`}>
           {props.label}
         </Text>
@@ -258,6 +268,7 @@ export function SettingsFieldRow(props: {
             class={`${control.field} ${
               props.readOnly ? control.fieldReadOnly : ""
             }`}
+            style={continuous}
           />
         </View>
       </View>
@@ -280,7 +291,7 @@ export function SettingsSwitchRow(props: {
 }) {
   return (
     <View class="gap-0">
-      <View class="min-h-12 flex-row items-center gap-3 px-4 py-2">
+      <View class="min-h-11 flex-row items-center gap-3 px-4 py-(--space-1)">
         <View class="flex-1 gap-0.5">
           <Text class={`${type.subhead} text-card-foreground`}>
             {props.label}
@@ -317,7 +328,7 @@ export function SettingsOptionRow(props: {
 }) {
   return (
     <View testID={props.testID} class="gap-0">
-      <View class="gap-2 px-4 py-3">
+      <View class="gap-(--space-2) px-(--space-4) py-(--space-3)">
         <View class="gap-0.5">
           <Text class={`${type.subhead} text-card-foreground`}>
             {props.title}
@@ -352,13 +363,13 @@ export function SettingsDisclosure(props: {
   const open = props.openSignal ?? localOpen;
   return (
     <View testID={props.testID} class="gap-2">
-      <View class={`overflow-hidden ${surface.card}`}>
+      <View class={`overflow-hidden ${surface.card}`} style={continuous}>
         <Collapsible
           open={open()}
           reveal
           class="gap-0"
           content={
-            <View class="gap-0 border-t border-separator">
+            <View class="gap-0 border-t-[0.5px] border-separator">
               {props.children}
             </View>
           }
@@ -371,7 +382,7 @@ export function SettingsDisclosure(props: {
               selectionHaptic();
               open.update((value) => !value);
             }}
-            class="min-h-12 w-full flex-row items-center gap-3 px-4 py-2.5 active:bg-fill-tertiary"
+            class="min-h-11 w-full flex-row items-center gap-3 px-(--space-4) py-(--space-2) active:bg-fill-tertiary"
           >
             <View class="flex-1 gap-0.5">
               <Text class={`${type.subhead} font-medium text-card-foreground`}>
@@ -414,6 +425,7 @@ export function ChoiceGroup<T extends string | number | boolean | null>(props: {
       axis="horizontal"
       accessibilityLabel={props.accessibilityLabel}
       class={`${control.segmented} flex-wrap ${props.class ?? ""}`}
+      style={continuous}
     >
       <Each
         of={props.items}
@@ -431,6 +443,8 @@ export function ChoiceGroup<T extends string | number | boolean | null>(props: {
                 selectionHaptic();
                 props.onChange(item().value);
               }}
+              hitSlop={6}
+              style={continuous}
               class={`group ${control.segmentedItem} disabled:opacity-45 ${
                 active() ? control.segmentedItemActive : ""
               }`}
@@ -470,7 +484,7 @@ export function SwitchControl(props: {
         selectionHaptic();
         props.onChange(event.checked);
       }}
-      class={`min-h-11 flex-row items-center gap-2.5 active:opacity-80 ${props.class ?? ""}`}
+      class={`min-h-11 flex-row items-center gap-(--space-2) active:opacity-80 ${props.class ?? ""}`}
       trackClass={`h-7 w-12 justify-center rounded-full px-0.5 ${
         props.checked ? "bg-success" : "bg-fill"
       }`}
@@ -598,12 +612,12 @@ export function PickerSheet(props: {
           paddingBottom: Math.max(insets().bottom, 8),
         }}
       >
-        <View class="gap-2.5 px-4 pb-2 pt-1">
+        <View class="gap-(--space-2) px-4 pb-2 pt-1">
           <Text role="header" class={type.title3}>
             {props.title}
           </Text>
           {props.searchable ? (
-            <View class="h-10 flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3">
+            <View class={control.search} style={continuous}>
               <AppIcon name="search" size={16} color={token("secondary-label")} />
               <Input
                 testID={props.searchTestID}
@@ -657,7 +671,7 @@ export function PickerSheet(props: {
                 disabled={entry().disabled}
                 onPress={() => props.onSelect(entry().value)}
                 class={`w-full flex-row items-center bg-card active:bg-fill-tertiary disabled:opacity-45 ${
-                  props.renderItem ? "" : "min-h-12 px-4 py-2.5"
+                  props.renderItem ? "" : "min-h-12 px-4 py-(--space-2)"
                 }`}
               >
                 {props.renderItem ? (
@@ -736,7 +750,7 @@ export function AppSelect(props: {
   const close = () => {
     open.set(false);
   };
-  const triggerBox = `min-h-10 w-full flex-row items-center justify-between gap-2 rounded-control bg-fill-tertiary px-3 active:opacity-70 disabled:opacity-45 ${props.triggerClass ?? ""}`;
+  const triggerBox = `min-h-11 w-full flex-row items-center justify-between gap-(--space-2) rounded-control bg-transparent px-(--space-3) active:opacity-70 disabled:opacity-45 ${props.triggerClass ?? ""}`;
   if (usesNativeMenu() && props.items.length <= SELECT_NATIVE_MENU_MAX) {
     return (
       <View testID={props.testID}>
@@ -756,6 +770,7 @@ export function AppSelect(props: {
             if (item && !item.disabled) props.onChange({ value: item.value });
           }}
           class={triggerBox}
+          style={continuous}
         >
           {props.triggerContent ? (
             <View class="flex-1">{props.triggerContent}</View>
@@ -767,21 +782,32 @@ export function AppSelect(props: {
               {displayLabel()}
             </Text>
           )}
-          <AppIcon name="chevronDown" size={14} color={token("tertiary-label")} />
+          <AppIcon name="chevronUpDown" size={14} color={token("tertiary-label")} />
         </MenuButton>
       </View>
     );
   }
   if (!usesNativeSheet()) {
     const fallbackTrigger = props.trigger ?? (
-      <ActionButton
+      <Button
         testID={props.triggerTestID}
-        label={displayLabel()}
-        tone={props.triggerTone ?? "outline"}
-        size={props.triggerSize}
         disabled={props.disabled}
         accessibilityLabel={props.accessibilityLabel}
-      />
+        class={triggerBox}
+        style={continuous}
+      >
+        {props.triggerContent ? (
+          <View class="flex-1">{props.triggerContent}</View>
+        ) : (
+          <Text
+            class={`flex-1 ${type.subhead} font-medium text-foreground`}
+            style={{ numberOfLines: 1 }}
+          >
+            {displayLabel()}
+          </Text>
+        )}
+        <AppIcon name="chevronUpDown" size={14} color={token("tertiary-label")} />
+      </Button>
     );
     return (
       <Select
@@ -803,6 +829,7 @@ export function AppSelect(props: {
         empty={props.empty}
         renderItem={props.renderItem}
         popupClass={`min-w-56 ${surface.popover}`}
+        popupStyle={continuous}
         searchClass={`mx-1 mt-1 rounded-control bg-fill-tertiary px-3 py-2 ${type.subhead} text-foreground`}
         itemClass="group min-h-9 rounded-control px-3 py-2 text-subhead text-popover-foreground focus:bg-fill-tertiary selected:bg-selection"
         trigger={fallbackTrigger}
@@ -819,6 +846,7 @@ export function AppSelect(props: {
         accessibilityState={{ expanded: open() }}
         onPress={() => open.set(true)}
         class={triggerBox}
+        style={continuous}
       >
         {props.triggerContent ? (
           <View class="flex-1">{props.triggerContent}</View>
@@ -830,7 +858,7 @@ export function AppSelect(props: {
             {displayLabel()}
           </Text>
         )}
-        <AppIcon name="chevronDown" size={14} color={token("tertiary-label")} />
+        <AppIcon name="chevronUpDown" size={14} color={token("tertiary-label")} />
       </Button>
       <PickerSheet
         open={open()}
@@ -864,6 +892,8 @@ export function Field(props: {
   minHeight?: number;
   hideLabel?: boolean;
   readOnly?: boolean;
+  /** Give a single-line input the search/field surface background. */
+  filled?: boolean;
   /** Short single-line settings row: label on the left, input on the right. */
   inline?: boolean;
   onChange: (value: string) => void;
@@ -881,10 +911,13 @@ export function Field(props: {
       autoCorrect={false}
       ios={{ keyboardAppearance: colorScheme() }}
       onChange={(event: { value: string }) => props.onChange(event.value)}
-      class={`${control.field} ${
+      class={`${props.multiline || props.filled ? control.fieldArea : control.field} ${
         props.readOnly ? control.fieldReadOnly : ""
       }`}
-      style={props.multiline ? { minHeight: props.minHeight ?? 96 } : undefined}
+      style={[
+        continuous,
+        props.multiline ? { minHeight: props.minHeight ?? 96 } : undefined,
+      ]}
     />
   );
   if (props.inline) {
@@ -919,7 +952,7 @@ export function SectionCard(props: {
 }) {
   return (
     <SettingsGroup title={props.title} action={props.action} class={props.class}>
-      <View class="gap-3.5 p-4">{props.children}</View>
+      <View class="gap-(--space-3) p-(--space-4)">{props.children}</View>
     </SettingsGroup>
   );
 }
@@ -947,9 +980,9 @@ export function CollapsibleCard(props: {
         open={open()}
         reveal
         class="gap-0"
-        content={<View class="gap-3 border-t border-separator px-4 pb-4 pt-3">{props.children}</View>}
+        content={<View class="gap-3 border-t-[0.5px] border-separator px-4 pb-4 pt-3">{props.children}</View>}
       >
-        <View class="min-h-12 flex-row flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <View class="min-h-12 flex-row flex-wrap items-center justify-between gap-3 px-4 py-(--space-2)">
           <View class="flex-1" style={{ minWidth: 140 }}>
             <View class="flex-row flex-wrap items-center gap-2">
               <Text class={`${type.headline} text-card-foreground`}>
@@ -1083,7 +1116,7 @@ const BADGE_TONES: Record<string, string> = {
   muted: "bg-fill-tertiary text-secondary-label",
   primary: "bg-primary-soft text-primary",
   secondary: "bg-secondary text-secondary-foreground",
-  outline: "border border-separator bg-transparent text-secondary-label",
+  outline: "border-[0.5px] border-separator bg-transparent text-secondary-label",
   destructive: "bg-destructive-soft text-destructive",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
@@ -1117,7 +1150,7 @@ export function EmptyState(props: {
     <View
       class={`items-center justify-center gap-3 px-8 py-12 ${props.class ?? ""}`}
     >
-      <View class={`h-14 w-14 items-center justify-center ${surface.cardOutlined}`}>
+      <View class={`h-14 w-14 items-center justify-center ${surface.cardOutlined}`} style={continuous}>
         <AppIcon name={props.icon ?? "sparkles"} size={24} color={token("secondary-label")} />
       </View>
       <Text class={`${type.title3} text-center text-foreground`}>
@@ -1192,7 +1225,14 @@ export function MoreMenu(props: {
   const icon = props.icon ?? (label ? undefined : "more");
   const tone = BUTTON_TONES[props.tone ?? "outline"];
   const size = props.size ?? "sm";
-  const sizing = size === "lg" ? "h-11 px-5" : size === "md" ? "h-10 px-4" : "h-8 px-3";
+  const sizing =
+    size === "lg"
+      ? "h-11 px-5"
+      : size === "md"
+        ? "h-11 px-4"
+        : usesNativeMenu()
+          ? "min-h-11 min-w-11 px-3"
+          : "h-8 px-3";
   const textSize = `${type.subhead} font-medium`;
   if (usesNativeMenu()) {
     return (
@@ -1208,9 +1248,10 @@ export function MoreMenu(props: {
           icon: item.symbol,
         }))}
         onSelect={(event) => props.onSelect(event.id)}
-        class={`items-center justify-center rounded-full active:opacity-70 disabled:opacity-45 ${sizing} ${
+        class={`items-center justify-center rounded-full active:opacity-70 disabled:opacity-45 ${
           props.tone === "ghost" ? "bg-transparent" : tone.box
-        } ${props.class ?? ""}`}
+        } ${props.class ?? ""} ${sizing}`}
+        style={continuous}
       >
         {icon ? (
           <AppIcon name={icon} size={size === "sm" ? 16 : 18} color={token(tone.icon)} />
@@ -1225,6 +1266,7 @@ export function MoreMenu(props: {
       placement="bottom"
       align="end"
       popupClass={`min-w-48 ${surface.popover}`}
+      popupStyle={continuous}
       trigger={
         <ActionButton
           testID={props.testID}
@@ -1246,6 +1288,7 @@ export function MoreMenu(props: {
             disabled={item().disabled}
             destructive={item().destructive}
             onSelect={() => props.onSelect(item().id)}
+            style={continuous}
             class={`${MENU_ITEM_CLASS} ${
               item().destructive
                 ? "data-destructive:text-destructive data-destructive:hover:bg-destructive-soft"
@@ -1290,6 +1333,7 @@ export function ItemContextMenu(props: {
       trigger={props.trigger}
       preview={props.preview}
       popupClass={`min-w-48 ${surface.popover}`}
+      popupStyle={continuous}
       items={props.actions}
       onSelect={(event) => props.onSelect(event.id)}
     >
@@ -1300,6 +1344,7 @@ export function ItemContextMenu(props: {
             disabled={action().disabled}
             destructive={action().destructive}
             onSelect={() => props.onSelect(action().id)}
+            style={continuous}
             class={`${MENU_ITEM_CLASS} ${
               action().destructive ? "text-destructive" : ""
             }`}
@@ -1353,7 +1398,8 @@ export function ToastHost() {
               transitionStatus="present"
               swipeDirection="right"
               onDismissRequest={() => dismissToast(item().id)}
-              class={`w-full flex-row items-center gap-2.5 ${surface.cardOutlined} px-4 py-3 shadow-overlay`}
+              class={`w-full flex-row items-center gap-(--space-2) ${surface.cardOutlined} px-4 py-3 shadow-overlay`}
+              style={continuous}
             >
               <View
                 class={`h-6 w-6 items-center justify-center rounded-full ${
@@ -1387,6 +1433,8 @@ export function ActionButton(props: {
   label: string;
   icon?: IconName;
   hideLabel?: boolean;
+  /** Stretch to the full width of the parent (iOS form action style). */
+  fullWidth?: boolean;
   testID?: string;
   tone?: ButtonTone;
   size?: ButtonSize;
@@ -1416,7 +1464,10 @@ export function ActionButton(props: {
       testID={props.testID}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      hitSlop={props.hitSlop ?? (size() === "sm" ? 6 : undefined)}
+      hitSlop={
+        props.hitSlop ??
+        (size() === "sm" ? 6 : size() === "md" ? 2 : undefined)
+      }
       accessibilityState={
         hasState()
           ? {
@@ -1426,8 +1477,13 @@ export function ActionButton(props: {
           : undefined
       }
       onPress={props.onPress}
-      style={usesLiquidGlass() ? actionGlassStyle(props.tone ?? "muted") : undefined}
+      style={[
+        continuous,
+        usesLiquidGlass() ? actionGlassStyle(props.tone ?? "muted") : undefined,
+      ]}
       class={`flex-row items-center justify-center gap-1.5 rounded-control active:opacity-75 disabled:opacity-45 ${sizing()} ${
+        props.fullWidth ? "w-full" : ""
+      } ${
         usesLiquidGlass() ? "" : tone().box
       } ${props.class ?? ""}`}
     >
@@ -1443,4 +1499,16 @@ export function ActionButton(props: {
       )}
     </Button>
   );
+}
+
+/**
+ * iOS form-aligned action stack: full-width buttons stacked vertically,
+ * primary first. Replaces hand-drawn `justify-end` button rows in forms and
+ * dialogs.
+ */
+export function FormActions(props: {
+  children: JSX.Element;
+  class?: string;
+}) {
+  return <View class={`gap-2 ${props.class ?? ""}`}>{props.children}</View>;
 }

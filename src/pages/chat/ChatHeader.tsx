@@ -1,6 +1,6 @@
 import { Text, token, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
-import { ActionButton } from "../../components/ui";
+import { ActionButton, FormActions } from "../../components/ui";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
 import { AssistantModeSwitch } from "../../components/AssistantModeSwitch";
 import { AppIcon } from "../../icons";
@@ -17,7 +17,7 @@ import { dialogAnimation, isCompact, usesSystemHeader } from "../../adaptation";
 import { t } from "../../i18n";
 import { chatDisplayName } from "../chatText";
 import { useChat } from "./context";
-import { chrome, control, surface, type } from "../../styles";
+import { chrome, control, surface, type, continuous } from "../../styles";
 
 function Breadcrumbs(props: { compactRow?: boolean }) {
   const chat = useChat();
@@ -49,6 +49,7 @@ function Breadcrumbs(props: { compactRow?: boolean }) {
                   : "ghost"
               }
               class="min-h-7 px-2 py-0.5"
+              hitSlop={8}
               onPress={() => chat.actions.pickChat(selected()!, node())}
             />
           </View>
@@ -79,7 +80,7 @@ export function ChatHeader() {
               accessibilityLabel={`查看角色 ${selected()!.name} 详情`}
               onPress={() => openCharacterDetail(selected())}
               class="min-h-11 flex-1 flex-row items-center gap-3 rounded-control px-1 py-1 active:opacity-75"
-              style={{ minWidth: 200 }}
+              style={{ ...continuous, minWidth: 200 }}
             >
               <CharacterAvatar
                 character={selected()!}
@@ -173,12 +174,12 @@ export function ChatRenameDialog() {
             class={
               isCompact()
                 ? "bg-background"
-                : "rounded-sheet border border-separator bg-background shadow-sheet"
+                : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
             }
             style={
               isCompact()
                 ? { width: "100%", flex: 1 }
-                : { width: 420, maxWidth: "100%", alignSelf: "center" }
+                : { ...continuous, width: 420, maxWidth: "100%", alignSelf: "center" }
             }
             backdropClass="bg-scrim"
             onCancel={() => chat.ui.renamingChat.set(false)}
@@ -199,22 +200,25 @@ export function ChatRenameDialog() {
                   chat.ui.renameDraft.set(event.value)
                 }
                 class={control.field}
+                style={continuous}
               />
-              <View class="flex-row justify-end gap-2">
-                <ActionButton
-                  testID="cancel-rename-chat"
-                  label="取消"
-                  tone="outline"
-                  onPress={() => chat.ui.renamingChat.set(false)}
-                />
+              <FormActions>
                 <ActionButton
                   testID="save-rename-chat"
                   label="保存"
                   tone="primary"
+                  fullWidth
                   disabled={sending()}
                   onPress={() => void chat.actions.saveRename()}
                 />
-              </View>
+                <ActionButton
+                  testID="cancel-rename-chat"
+                  label="取消"
+                  tone="outline"
+                  fullWidth
+                  onPress={() => chat.ui.renamingChat.set(false)}
+                />
+              </FormActions>
             </View>
           </Dialog>
   );

@@ -32,9 +32,9 @@ import {
   worldBooks,
 } from "../store";
 import type { PromptPreviewDetail } from "../types";
-import { ActionButton, AppSelect, Field, GroupCard, confirmDelete } from "../components/ui";
+import { ActionButton, AppSelect, Field, FormActions, GroupCard, confirmDelete } from "../components/ui";
 import { isCompact } from "../adaptation";
-import { layout, surface, type } from "../styles";
+import { layout, surface, type, continuous } from "../styles";
 import { toastSignal } from "../toast";
 import { speakerModeLabel } from "../groupPresentation";
 import { isBuiltinAssistantCharacter } from "../roxy";
@@ -184,7 +184,7 @@ export function ConversationContext(props: {
       class={
         props.compactMode
           ? "flex-1 bg-background"
-          : "flex-col border-l border-separator bg-sidebar"
+          : "flex-col border-l-[0.5px] border-separator bg-sidebar"
       }
       style={props.compactMode ? undefined : { width: 344 }}
     >
@@ -303,7 +303,7 @@ export function ConversationContext(props: {
                   <View class="gap-2">
                     <Each of={promptDetail()!.messages} key="index">
                       {(message) => (
-                        <View class="gap-1.5 rounded-control bg-fill-tertiary p-2.5">
+                        <View class="gap-1.5 rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
                           <Text class={`${type.caption1} font-semibold text-secondary-label`}>
                             {roleLabel(message().role)}
                           </Text>
@@ -385,11 +385,12 @@ export function ConversationContext(props: {
                   placeholder="编辑当前聊天的记忆摘要"
                   onChange={(value) => summaryDraft.set(value)}
                 />
-                <View class="flex-row flex-wrap justify-end gap-2">
+                <FormActions>
                   <ActionButton
                     testID="save-summary"
                     label="保存摘要"
                     tone="primary"
+                    fullWidth
                     disabled={sending()}
                     onPress={() => void submitSummary()}
                   />
@@ -397,9 +398,10 @@ export function ConversationContext(props: {
                     testID="cancel-summary"
                     label="取消"
                     tone="outline"
+                    fullWidth
                     onPress={() => editingSummary.set(false)}
                   />
-                </View>
+                </FormActions>
               </View>
             ) : (
               <Text
@@ -451,12 +453,12 @@ export function ConversationContext(props: {
             class={
               isCompact()
                 ? "bg-background"
-                : "rounded-sheet border border-separator bg-background shadow-sheet"
+                : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
             }
             style={
               isCompact()
                 ? { width: "100%", flex: 1 }
-                : { width: 420, maxWidth: "100%", alignSelf: "center" }
+                : { ...continuous, width: 420, maxWidth: "100%", alignSelf: "center" }
             }
             backdropClass="bg-scrim"
             onCancel={() => confirmClearSummary.set(false)}
@@ -469,22 +471,24 @@ export function ConversationContext(props: {
               <Text class={`${type.footnote} text-secondary-label`}>
                 确定清除当前聊天的摘要吗？
               </Text>
-              <View class="flex-row justify-end gap-2">
-                <ActionButton
-                  testID="cancel-clear-summary"
-                  label="取消"
-                  tone="outline"
-                  disabled={sending()}
-                  onPress={() => confirmClearSummary.set(false)}
-                />
+              <FormActions>
                 <ActionButton
                   testID="confirm-clear-summary"
                   label="确认清除"
                   tone="destructive"
+                  fullWidth
                   disabled={sending()}
                   onPress={() => void removeSummary()}
                 />
-              </View>
+                <ActionButton
+                  testID="cancel-clear-summary"
+                  label="取消"
+                  tone="outline"
+                  fullWidth
+                  disabled={sending()}
+                  onPress={() => confirmClearSummary.set(false)}
+                />
+              </FormActions>
             </View>
           </Dialog>
 
@@ -664,11 +668,12 @@ export function ConversationContext(props: {
               minHeight={72}
               onChange={(value) => promptOverrideDraft.set(value)}
             />
-            <View class="flex-row justify-end">
+            <FormActions>
               <ActionButton
                 testID="save-chat-prompt-override"
                 label="保存附加提示词"
                 tone="outline"
+                fullWidth
                 disabled={bindingsSaving()}
                 onPress={() =>
                   void patchBindings({
@@ -679,7 +684,7 @@ export function ConversationContext(props: {
                   })
                 }
               />
-            </View>
+            </FormActions>
           </GroupCard>
 
           <GroupCard>

@@ -13,8 +13,8 @@ import {
   selected,
   worldBooks,
 } from "../store";
-import { AppSelect, IconTile, type TileTone } from "./ui";
-import { surface, type } from "../styles";
+import { AppSelect } from "./ui";
+import { surface, continuous, type} from "../styles";
 
 /** 首页「新聊天」：角色选择 + 人设 / 预设 / 世界书 + 开始按钮。 */
 export function NewChatComposer() {
@@ -108,8 +108,6 @@ export function NewChatComposer() {
 
   function SettingRow(props: {
     testID: string;
-    icon: "persona" | "prompt" | "book";
-    tone: TileTone;
     label: string;
     triggerTestID: string;
     items: { value: string; title: string }[];
@@ -120,9 +118,8 @@ export function NewChatComposer() {
     return (
       <View
         testID={props.testID}
-        class="min-h-12 flex-row items-center gap-3 px-4 py-1.5"
+        class="min-h-11 flex-row items-center gap-3 px-(--space-4) py-(--space-1)"
       >
-        <IconTile icon={props.icon} tone={props.tone} />
         <Text class={`flex-1 ${type.subhead} text-card-foreground`}>
           {props.label}
         </Text>
@@ -145,7 +142,8 @@ export function NewChatComposer() {
             trigger={
               <Button
                 testID={props.triggerTestID}
-                class="min-h-9 w-full flex-row items-center justify-end gap-1 rounded-control bg-fill-tertiary px-1.5 active:opacity-60"
+                class="min-h-11 w-full flex-row items-center justify-end gap-1 rounded-control bg-transparent px-1.5 active:opacity-60"
+                style={continuous}
               >
                 <Text
                   class={`${type.subhead} text-secondary-label`}
@@ -154,7 +152,7 @@ export function NewChatComposer() {
                   {props.summary()}
                 </Text>
                 <AppIcon
-                  name="chevronDown"
+                  name="chevronUpDown"
                   size={14}
                   color={token("tertiary-label")}
                 />
@@ -174,8 +172,9 @@ export function NewChatComposer() {
       <View
         testID="new-chat-composer"
         class={`mx-4 overflow-hidden ${surface.card}`}
+        style={continuous}
       >
-        <View testID="new-chat-character" class="gap-2 px-4 pb-3 pt-3.5">
+        <View testID="new-chat-character" class="gap-(--space-2) px-(--space-4) pb-(--space-3) pt-(--space-4)">
           <Text class={`${type.footnote} font-medium text-secondary-label`}>
             选择角色
           </Text>
@@ -196,26 +195,15 @@ export function NewChatComposer() {
                         onPress={() => characterAvatar.set(character().avatar)}
                         class="w-16 flex-col items-center gap-1.5 active:opacity-75"
                       >
-                        <View class="relative">
-                          <CharacterAvatar
-                            character={character()}
-                            size={48}
-                            class={
-                              active()
-                                ? "rounded-control ring-2 ring-primary"
-                                : "rounded-control"
-                            }
-                          />
-                          {active() ? (
-                            <View class="absolute -bottom-0.5 -right-0.5 h-4 w-4 items-center justify-center rounded-full bg-primary">
-                              <AppIcon
-                                name="save"
-                                size={10}
-                                color={token("primary-foreground")}
-                              />
-                            </View>
-                          ) : null}
-                        </View>
+                        <CharacterAvatar
+                          character={character()}
+                          size={48}
+                          class={
+                            active()
+                              ? "rounded-control ring-2 ring-primary"
+                              : "rounded-control"
+                          }
+                        />
                         <Text
                           class={`${type.caption1} ${
                             active()
@@ -239,8 +227,6 @@ export function NewChatComposer() {
 
         <SettingRow
           testID="new-chat-persona"
-          icon="persona"
-          tone="blue"
           label="人设"
           triggerTestID="new-chat-persona-trigger"
           items={personaItems()}
@@ -253,8 +239,6 @@ export function NewChatComposer() {
 
         <SettingRow
           testID="new-chat-preset"
-          icon="prompt"
-          tone="purple"
           label="预设"
           triggerTestID="new-chat-preset-trigger"
           items={presetItems()}
@@ -267,8 +251,6 @@ export function NewChatComposer() {
 
         <SettingRow
           testID="new-chat-world"
-          icon="book"
-          tone="orange"
           label="世界书"
           triggerTestID="new-chat-world-trigger"
           items={worldItems()}
@@ -282,7 +264,8 @@ export function NewChatComposer() {
         testID="new-chat"
         disabled={!activeCharacter() || creating()}
         onPress={() => void submit()}
-        class="mx-4 mt-2 min-h-12 flex-row items-center justify-center gap-2 rounded-control bg-primary active:opacity-80 disabled:opacity-40"
+        class="mx-4 mt-2 min-h-11 flex-row items-center justify-center gap-(--space-2) rounded-control bg-primary active:opacity-80 disabled:opacity-40"
+        style={continuous}
       >
         <AppIcon name="add" size={18} color={token("primary-foreground")} />
         <Text class={`${type.headline} text-primary-foreground`}>

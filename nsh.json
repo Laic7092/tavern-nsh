@@ -88,7 +88,15 @@
       "control": 12,
       "card": 16,
       "sheet": 20,
-      "pill": 999
+      "pill": 999,
+      "segment": 8,
+      "bubble": 20,
+      "bubble-tail": 6,
+      "composer": 24,
+      "composer-inner": 16,
+      "tile": 8,
+      "avatar": 16,
+      "avatar-square": 6
     },
     "shadow": {
       "overlay": "0 10px 30px rgba(0,0,0,0.14), 0 2px 8px rgba(0,0,0,0.06)",

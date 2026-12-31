@@ -3634,7 +3634,7 @@ async function workspaceWritePersona(
     color:
       doc.color !== undefined
         ? toolText(doc.color)
-        : existing?.color ?? "#6366f1",
+        : existing?.color ?? "#0088FF",
     world_book:
       doc.world_book !== undefined
         ? toolText(doc.world_book)

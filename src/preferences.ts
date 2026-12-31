@@ -61,10 +61,11 @@ interface AccentColors {
 }
 
 const ACCENT_PRESETS: Record<string, AccentColors> = {
-  ocean: { light: "#0369a1", dark: "#38bdf8" },
-  forest: { light: "#15803d", dark: "#4ade80" },
-  rose: { light: "#be123c", dark: "#fb7185" },
-  amber: { light: "#b45309", dark: "#fbbf24" },
+  // iOS system colors from HIG (light / dark): blue, green, pink, orange.
+  ocean: { light: "#0088FF", dark: "#0091FF" },
+  forest: { light: "#34C759", dark: "#30D158" },
+  rose: { light: "#FF2D55", dark: "#FF375F" },
+  amber: { light: "#FF8D28", dark: "#FF9230" },
 };
 
 const BASE_THEME = appTheme as Theme;
@@ -109,9 +110,9 @@ export function applyAccentTheme(prefs: UserPreferences) {
 export function avatarShapeClass(): string {
   switch (preferences().avatar_shape) {
     case "rounded":
-      return "rounded-2xl";
+      return "rounded-avatar";
     case "square":
-      return "rounded-md";
+      return "rounded-avatar-square";
     default:
       return "rounded-full";
   }

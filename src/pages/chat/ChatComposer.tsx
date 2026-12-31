@@ -1,7 +1,6 @@
 import { Animated, colorScheme, createAnimatedValue, Image, List, reduceMotion, Text, token, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
-import { InputAccessoryView } from "nsh/mobile";
-import { ActionButton, Field, MoreMenu } from "../../components/ui";
+import { ActionButton, Field, FormActions, MoreMenu } from "../../components/ui";
 import {
   cancelGeneration,
   currentChat,
@@ -15,12 +14,12 @@ import {
   sending,
 } from "../../store";
 import { t } from "../../i18n";
-import { dialogAnimation, chatInputKeyProps, isCompact, isTerminalIdiom, usesLiquidGlass } from "../../adaptation";
+import { dialogAnimation, chatInputKeyProps, isCompact, isTerminalIdiom, keyboardHeight, usesLiquidGlass } from "../../adaptation";
 import { chatWidthStyle } from "../../preferences";
 import { formatAttachmentSize, isImageAttachment } from "../../attachments";
 import { executeQuickReply } from "../../slashCommands";
 import { useChat } from "./context";
-import { chat as chatRecipe, surface, type } from "../../styles";
+import { chat as chatRecipe, surface, type, continuous } from "../../styles";
 
 export function ChatComposer(props: {
   onHeightChange?: (height: number) => void;
@@ -56,9 +55,12 @@ export function ChatComposer(props: {
       paddingLeft: `calc(env(safe-area-inset-left) + ${side}px)` as const,
       paddingRight: `calc(env(safe-area-inset-right) + ${side}px)` as const,
       paddingTop: isTerminalIdiom ? 4 : 0,
-      paddingBottom: `calc(env(safe-area-inset-bottom) + ${
-        isCompact() ? 8 : 12
-      }px)` as const,
+      paddingBottom:
+        keyboardHeight() > 0
+          ? 8
+          : (`calc(env(safe-area-inset-bottom) + ${
+              isCompact() ? 8 : 12
+            }px)` as const),
     };
   };
 
@@ -108,12 +110,12 @@ export function ChatComposer(props: {
                     class={
                       isCompact()
                         ? "bg-background"
-                        : "rounded-sheet border border-separator bg-background shadow-sheet"
+                        : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
                     }
                     style={
                       isCompact()
                         ? { width: "100%", flex: 1 }
-                        : { width: 440, maxWidth: "100%", alignSelf: "center" }
+                        : { ...continuous, width: 440, maxWidth: "100%", alignSelf: "center" }
                     }
                     backdropClass="bg-scrim"
                     onCancel={() => {
@@ -139,14 +141,7 @@ export function ChatComposer(props: {
                         minHeight={96}
                         onChange={(value) => chat.media.imagePrompt.set(value)}
                       />
-                      <View class="flex-row flex-wrap items-center justify-end gap-2">
-                        <ActionButton
-                          testID="image-generate-cancel"
-                          label="取消"
-                          tone="outline"
-                          disabled={chat.media.imageBusy()}
-                          onPress={() => chat.media.imageDialogOpen.set(false)}
-                        />
+                      <FormActions>
                         <ActionButton
                           testID="image-generate-confirm"
                           label={
@@ -155,10 +150,19 @@ export function ChatComposer(props: {
                               : t("chat.imageConfirm")
                           }
                           tone="primary"
+                          fullWidth
                           disabled={chat.media.imageBusy()}
                           onPress={() => void chat.media.confirmGenerateImage()}
                         />
-                      </View>
+                        <ActionButton
+                          testID="image-generate-cancel"
+                          label="取消"
+                          tone="outline"
+                          fullWidth
+                          disabled={chat.media.imageBusy()}
+                          onPress={() => chat.media.imageDialogOpen.set(false)}
+                        />
+                      </FormActions>
                     </View>
                   </Dialog>
                   <Dialog
@@ -170,12 +174,12 @@ export function ChatComposer(props: {
                     class={
                       isCompact()
                         ? "bg-background"
-                        : "rounded-sheet border border-separator bg-background shadow-sheet"
+                        : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
                     }
                     style={
                       isCompact()
                         ? { width: "100%", flex: 1 }
-                        : { width: 440, maxWidth: "100%", alignSelf: "center", height: 320 }
+                        : { ...continuous, width: 440, maxWidth: "100%", alignSelf: "center", height: 320 }
                     }
                     backdropClass="bg-scrim"
                     onCancel={() => chat.ui.quickTrayOpen.set(false)}
@@ -219,7 +223,8 @@ export function ChatComposer(props: {
                                 void executeQuickReply(item().message);
                                 chat.ui.quickTrayOpen.set(false);
                               }}
-                              class="min-h-11 w-full flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3 py-2.5 active:opacity-70"
+                              class="min-h-11 w-full flex-row items-center gap-(--space-2) rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2) active:opacity-70"
+                              style={continuous}
                             >
                               <View class="flex-1 gap-0.5">
                                 <Text
@@ -245,7 +250,8 @@ export function ChatComposer(props: {
                   currentChat()?.file_name === deletedMessage()!.file ? (
                     <View
                       testID="undo-delete-bar"
-                      class="flex-row items-center justify-between gap-2 rounded-control border border-separator bg-card px-3 py-2 shadow-overlay"
+                      class="flex-row items-center justify-between gap-(--space-2) rounded-control border-[0.5px] border-separator bg-card px-(--space-3) py-(--space-2) shadow-overlay"
+                      style={continuous}
                     >
                       <Text class={`flex-1 ${type.footnote} text-card-foreground`}>
                         已删除一条消息
@@ -270,6 +276,7 @@ export function ChatComposer(props: {
                     testID="chat-composer"
                     class={`${chatRecipe.composer} gap-2`}
                     style={{
+                      ...continuous,
                       ...(usesLiquidGlass()
                         ? composerGlassStyle()
                         : composerFallbackStyle()),
@@ -285,8 +292,8 @@ export function ChatComposer(props: {
                           {(attachment, index) => (
                             <View
                               testID={`pending-attachment-${index()}`}
-                              class="flex-row items-center gap-2 rounded-control bg-card px-2 py-1.5"
-                              style={{ maxWidth: "100%" }}
+                              class="flex-row items-center gap-(--space-2) rounded-control bg-card px-(--space-2) py-(--space-1) active:opacity-70"
+                              style={{ ...continuous, maxWidth: "100%" }}
                             >
                               {isImageAttachment(attachment()) &&
                               attachment().data_url ? (
@@ -294,7 +301,7 @@ export function ChatComposer(props: {
                                   testID={`pending-attachment-image-${index()}`}
                                   src={attachment().data_url!}
                                   class="overflow-hidden rounded-control"
-                                  style={{ width: 30, height: 30 }}
+                                  style={{ ...continuous, width: 30, height: 30 }}
                                 />
                               ) : null}
                               <View class="gap-0.5" style={{ minWidth: 0, flexShrink: 1 }}>
@@ -336,10 +343,7 @@ export function ChatComposer(props: {
                       })}
                       multiline
                       {...chatInputKeyProps}
-                      ios={{
-                        keyboardAppearance: colorScheme(),
-                        inputAccessoryViewID: "chat-input-accessory",
-                      }}
+                      ios={{ keyboardAppearance: colorScheme() }}
                       onSubmit={chat.actions.submitDraft}
                       onFocus={() => springScale(1.014, 420, 15, 0.75)}
                       onBlur={() => springScale(1, 320, 20, 0.85)}
@@ -348,6 +352,7 @@ export function ChatComposer(props: {
                       }}
                       class="w-full border-0 bg-transparent px-0 py-0 text-body text-foreground"
                       style={{
+                        ...continuous,
                         minHeight: 40,
                         maxHeight: isCompact() ? 110 : 140,
                         minWidth: 0,
@@ -359,7 +364,7 @@ export function ChatComposer(props: {
                         accessibilityLabel={t("chat.quickActions")}
                         tone="outline"
                         size="md"
-                        class="h-9 w-9 shrink-0 rounded-full px-0"
+                        class="h-11 w-11 shrink-0 rounded-full px-0"
                         items={[
                           {
                             id: "attach",
@@ -436,7 +441,7 @@ export function ChatComposer(props: {
                           tone="destructive"
                           size="md"
                           accessibilityLabel={t("chat.stop")}
-                          class="min-h-10 rounded-full px-4"
+                          class="min-h-11 rounded-full px-4"
                           onPress={cancelGeneration}
                         />
                       ) : (
@@ -447,7 +452,7 @@ export function ChatComposer(props: {
                           tone="primary"
                           size="md"
                           accessibilityLabel={t("chat.send")}
-                          class="min-h-10 rounded-full px-4"
+                          class="min-h-11 rounded-full px-4"
                           disabled={
                             draft().trim() === "" &&
                             pendingAttachments().length === 0
@@ -458,83 +463,6 @@ export function ChatComposer(props: {
                     </View>
                   </View>
                   </View>
-                  <InputAccessoryView
-                    nativeID="chat-input-accessory"
-                    class="border-b border-separator bg-card"
-                  >
-                    <View class="flex-row items-center justify-around gap-1 px-2 py-1">
-                      <ActionButton
-                        testID="accessory-attach"
-                        label={t("chat.attach")}
-                        icon="attach"
-                        hideLabel
-                        accessibilityLabel={t("chat.attach")}
-                        tone="ghost"
-                        disabled={sending()}
-                        class="h-9 w-9 rounded-full px-0"
-                        onPress={() => chat.actions.runInputAction("attach")}
-                      />
-                      <ActionButton
-                        testID="accessory-quickreplies"
-                        label="快捷回复"
-                        icon="bolt"
-                        hideLabel
-                        accessibilityLabel="快捷回复"
-                        tone="ghost"
-                        disabled={!currentChat()}
-                        class="h-9 w-9 rounded-full px-0"
-                        onPress={() => chat.actions.runInputAction("quickreplies")}
-                      />
-                      <ActionButton
-                        testID="accessory-regenerate"
-                        label="重新生成"
-                        icon="reload"
-                        hideLabel
-                        accessibilityLabel="重新生成回复"
-                        tone="ghost"
-                        disabled={!chat.header.canRegenerate()}
-                        class="h-9 w-9 rounded-full px-0"
-                        onPress={() => chat.actions.runInputAction("regenerate")}
-                      />
-                      <ActionButton
-                        testID="accessory-continue"
-                        label="续写"
-                        icon="send"
-                        hideLabel
-                        accessibilityLabel="续写"
-                        tone="ghost"
-                        disabled={
-                          sending() ||
-                          !currentChat() ||
-                          (currentChat()?.messages.length ?? 0) === 0
-                        }
-                        class="h-9 w-9 rounded-full px-0"
-                        onPress={() => chat.actions.runInputAction("continue")}
-                      />
-                      <ActionButton
-                        testID="accessory-impersonate"
-                        label="代写"
-                        icon="edit"
-                        hideLabel
-                        accessibilityLabel="代写"
-                        tone="ghost"
-                        disabled={sending() || !currentChat()}
-                        class="h-9 w-9 rounded-full px-0"
-                        onPress={() => chat.actions.runInputAction("impersonate")}
-                      />
-                      <ActionButton
-                        testID="accessory-nudge"
-                        label="旁白推进"
-                        icon="chat"
-                        hideLabel
-                        accessibilityLabel="旁白推进"
-                        tone="ghost"
-                        disabled={sending() || !currentChat()}
-                        class="h-9 w-9 rounded-full px-0"
-                        onPress={() => chat.actions.runInputAction("nudge")}
-                      />
-                    </View>
-                  </InputAccessoryView>
                 </View>
   );
 }

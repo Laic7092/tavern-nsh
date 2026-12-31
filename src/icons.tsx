@@ -133,6 +133,10 @@ export const ICONS = {
     symbol: "chevron.right",
     path: '<path d="M9 6l6 6-6 6"/>',
   },
+  chevronUpDown: {
+    symbol: "chevron.up.chevron.down",
+    path: '<path d="M8 9l4-4 4 4"/><path d="M8 15l4 4 4-4"/>',
+  },
   chevronDown: {
     symbol: "chevron.down",
     path: '<path d="M6 9l6 6 6-6"/>',

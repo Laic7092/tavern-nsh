@@ -8,6 +8,7 @@ import {
 import { avatarRevision, loadAvatar } from "../avatarCache";
 import { avatarShapeClass } from "../preferences";
 import type { CharacterItem } from "../types";
+import { continuous } from "../styles";
 
 function AvatarStill(props: {
   id: string;
@@ -40,7 +41,7 @@ function AvatarStill(props: {
       name={props.name}
       accessibilityLabel={props.accessibilityLabel}
       class={`shrink-0 overflow-hidden ${props.shape}`}
-      style={{ width: props.size, height: props.size }}
+      style={{ ...continuous, width: props.size, height: props.size }}
       imageClass={props.imageClass ?? "h-full w-full"}
       fallbackClass={props.fallback}
     />
@@ -134,7 +135,7 @@ export function CharacterAvatar(props: {
         testID={props.testID}
         accessibilityLabel={props.accessibilityLabel ?? props.character.name}
         class={`shrink-0 overflow-hidden ${shape} bg-secondary`}
-        style={{ width: size, height: size }}
+        style={{ ...continuous, width: size, height: size }}
       >
         {tiles().length === 0 ? (
           <View

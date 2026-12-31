@@ -23,7 +23,7 @@ import { chatContextMenu } from "./ChatListMenu";
 import { chatDisplayName, relativeTime } from "../chatText";
 import { useChat } from "./context";
 import type { SidebarListRow } from "./chatModel";
-import { chrome, control, layout, surface, type } from "../../styles";
+import { chrome, control, layout, surface, type, continuous } from "../../styles";
 
 function SearchField(props: {
   value: () => string;
@@ -31,7 +31,7 @@ function SearchField(props: {
   testID?: string;
 }) {
   return (
-    <View class="h-10 flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3">
+    <View class={control.search} style={continuous}>
       <AppIcon name="search" size={16} color={token("secondary-label")} />
       <Input
         testID={props.testID}
@@ -48,6 +48,7 @@ function SearchField(props: {
       <If when={props.value().length > 0}>
         <Button
           accessibilityLabel="清除搜索"
+          hitSlop={10}
           onPress={() => props.onChange("")}
           class="h-6 w-6 items-center justify-center rounded-full bg-fill-secondary active:opacity-60"
         >
@@ -70,11 +71,12 @@ function SearchResultRow(props: {
     <Button
       testID={`chat-row-${props.entry().chat.file_name}`}
       accessibilityLabel={`${props.entry().character.name} · ${title()}`}
-      selected={active()}
+      selected={!isCompact() && active()}
       onPress={() => props.onPress(props.entry())}
-      class={`w-full flex-row items-center gap-3 rounded-card px-3 py-2.5 active:opacity-75 ${
-        active() ? "bg-selection" : "bg-card"
+      class={`w-full flex-row items-center gap-3 rounded-card px-3 py-(--space-2) active:opacity-75 ${
+        !isCompact() && active() ? "bg-selection" : "bg-card"
       }`}
+      style={continuous}
     >
       <CharacterAvatar
         character={props.entry().character}
@@ -170,6 +172,7 @@ export function ChatSidebar() {
           <Button
             testID="import-chat"
             accessibilityLabel={t("chat.import")}
+            hitSlop={4}
             onPress={importing}
             class="min-h-9 flex-row items-center gap-1 rounded-full bg-fill-tertiary px-3 active:opacity-70"
           >
@@ -191,6 +194,7 @@ export function ChatSidebar() {
           <Button
             testID="import-chat"
             accessibilityLabel={t("chat.import")}
+            hitSlop={6}
             onPress={importing}
             class="min-h-8 flex-row items-center gap-1 rounded-full px-2 active:opacity-60"
           >
@@ -234,6 +238,7 @@ export function ChatSidebar() {
             <Button
               testID="assistant-entry"
               accessibilityLabel="打开内置助手"
+              hitSlop={5}
               onPress={() => void openActiveBuiltinAssistant()}
               class="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
             >
@@ -320,9 +325,10 @@ export function ChatSidebar() {
                         chatRow().chat,
                         <View
                           class={`flex-row items-center gap-1.5 rounded-control py-1.5 ${
-                            chatRow().current ? "bg-selection" : ""
+                            !isCompact() && chatRow().current ? "bg-selection" : ""
                           }`}
                           style={{
+                            ...continuous,
                             paddingLeft: 4 + chatRow().depth * 12,
                             paddingRight: 4,
                           }}
@@ -342,6 +348,7 @@ export function ChatSidebar() {
                                   chatRow().chat.file_name,
                                 )
                               }
+                              hitSlop={6}
                               class={`${control.hitSlopButton} h-8 w-8 active:opacity-60`}
                             >
                               <AppIcon
@@ -358,14 +365,14 @@ export function ChatSidebar() {
                           <Button
                             testID={`${isCompact() ? "chat-list-row-" : "chat-row-"}${chatRow().chat.file_name}`}
                             accessibilityLabel={`${chatRow().chat.file_name}，${chatRow().chat.chat_items} 条消息`}
-                            selected={chatRow().current}
+                            selected={!isCompact() && chatRow().current}
                             onPress={() =>
                               session.actions.pickChat(
                                 chatRow().character,
                                 chatRow().chat,
                               )
                             }
-                            class="min-h-10 flex-1 flex-row items-center gap-2.5 active:opacity-75"
+                            class="min-h-10 flex-1 flex-row items-center gap-(--space-2) active:opacity-75"
                           >
                             <CharacterAvatar
                               character={chatRow().character}
@@ -375,10 +382,10 @@ export function ChatSidebar() {
                             <View class="flex-1 gap-0.5">
                               <View class="flex-row items-center gap-1.5">
                                 <Text
-                                  class={`flex-1 ${type.subhead} text-card-foreground ${
-                                    chatRow().current
+                                  class={`flex-1 ${type.subhead} font-medium text-card-foreground ${
+                                    !isCompact() && chatRow().current
                                       ? "font-semibold"
-                                      : "font-medium"
+                                      : ""
                                   }`}
                                   style={{ numberOfLines: 1 }}
                                 >
@@ -391,7 +398,7 @@ export function ChatSidebar() {
                                 ) : null}
                               </View>
                               <View class="flex-row flex-wrap items-center gap-1">
-                                {chatRow().current ? (
+                                {!isCompact() && chatRow().current ? (
                                   <Text class={`${type.caption2} font-semibold text-primary`}>
                                     当前
                                   </Text>
@@ -423,7 +430,7 @@ export function ChatSidebar() {
                               testID="chat-more"
                               accessibilityLabel="聊天管理"
                               tone="ghost"
-                              class="h-8 w-8 rounded-full px-0"
+                              class="h-11 w-11 rounded-full px-0"
                               items={[
                                 {
                                   id: "rename",
@@ -479,12 +486,13 @@ export function ChatSidebar() {
 
       <If when={!isCompact()}>
         <If when={!session.ui.sidebarCollapsed()}>
-          <View class="border-t border-separator px-2.5 py-2.5">
+          <View class="border-t-[0.5px] border-separator px-(--space-2) py-(--space-2)">
             <Button
               testID="open-panel"
               accessibilityLabel={t("shell.panel")}
               onPress={() => openPanel()}
-              class="min-h-11 w-full flex-row items-center gap-2.5 rounded-control bg-fill-tertiary px-3 py-2.5 active:opacity-70"
+              class="min-h-11 w-full flex-row items-center gap-(--space-2) rounded-control bg-fill-tertiary px-(--space-3) py-(--space-2) active:opacity-70"
+              style={continuous}
             >
               <AppIcon name="books" size={17} color={token("primary")} />
               <Text class={`flex-1 text-left ${type.subhead} font-medium text-foreground`}>

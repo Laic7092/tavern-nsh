@@ -22,7 +22,7 @@ import { fileFilter, fileIsPng } from "../fileFormats";
 import { renderMacros } from "../macros";
 import { type HeaderAction } from "../headerActions";
 import { isBuiltinAssistantCharacter as isRoxyCharacter } from "../roxy";
-import { layout, surface, type } from "../styles";
+import { control, layout, surface, type, continuous } from "../styles";
 
 function parseTags(raw: string): string[] {
   return raw
@@ -170,7 +170,7 @@ function Detail(props: {
             <View class="flex-row flex-wrap gap-1.5">
               <Each of={props.character.tags} key="index">
                 {(tag) => (
-                  <View class="rounded-full bg-fill-tertiary px-2.5 py-1">
+                  <View class="rounded-full bg-fill-tertiary px-(--space-2) py-1">
                     <Text class="text-footnote text-secondary-label">{tag()}</Text>
                   </View>
                 )}
@@ -200,7 +200,7 @@ function Detail(props: {
               <View testID="character-multilingual-notes" class="gap-2">
                 {Object.entries(props.character.creator_notes_multilingual).map(
                   ([language, text]) => (
-                    <View class="gap-1 rounded-control bg-fill-tertiary p-3">
+                    <View class="gap-1 rounded-control bg-fill-tertiary p-3" style={continuous}>
                       <Text class="text-footnote font-medium text-card-foreground">
                         {language}
                       </Text>
@@ -218,6 +218,7 @@ function Detail(props: {
             <View
               testID="character-token-stats"
               class="gap-1 rounded-control bg-fill-tertiary p-3"
+              style={continuous}
             >
               <Text class="text-footnote font-medium text-card-foreground">
                 角色 Token 估算：{props.tokenStats.total_tokens}
@@ -247,7 +248,7 @@ function Detail(props: {
                   key={(asset) => `${asset.type}-${asset.name}-${asset.uri}`}
                 >
                   {(asset, index) => (
-                    <View class="gap-1 rounded-control bg-fill-tertiary p-3">
+                    <View class="gap-1 rounded-control bg-fill-tertiary p-3" style={continuous}>
                       <Text class="text-footnote font-medium text-card-foreground">
                         {asset().type} · {asset().name || `asset-${index() + 1}`} ·{" "}
                         {asset().ext || "bin"}
@@ -265,7 +266,7 @@ function Detail(props: {
             </CollapsibleCard>
           ) : null}
 
-          <View class="gap-3 border-t border-separator pt-4">
+          <View class="gap-3 border-t-[0.5px] border-separator pt-4">
             <View class="flex-row flex-wrap items-center gap-2">
               <ActionButton
                 testID="open-character-book"
@@ -355,7 +356,8 @@ function Detail(props: {
                 {(greeting, index) => (
                   <View
                     testID={`alternate-greeting-${index()}`}
-                    class="gap-3 rounded-control bg-fill-tertiary p-3.5"
+                    class="gap-(--space-3) rounded-control bg-fill-tertiary p-(--space-4)"
+                    style={continuous}
                   >
                     <Text class="text-footnote font-medium text-secondary-label">
                       开场白 {index() + 1}
@@ -365,16 +367,15 @@ function Detail(props: {
                       markdown={characterMacroText(greeting(), props.character.name)}
                       selectable
                     />
-                    <View class="flex-row justify-end">
-                      <ActionButton
-                        testID={`use-alternate-greeting-${index()}`}
-                        label="用这句开场白聊天"
-                        tone="primary"
-                        onPress={() =>
-                          void startChatWithGreeting(props.character, greeting())
-                        }
-                      />
-                    </View>
+                    <ActionButton
+                      testID={`use-alternate-greeting-${index()}`}
+                      label="用这句开场白聊天"
+                      tone="primary"
+                      fullWidth
+                      onPress={() =>
+                        void startChatWithGreeting(props.character, greeting())
+                      }
+                    />
                   </View>
                 )}
               </Each>
@@ -394,6 +395,7 @@ function Detail(props: {
                   <View
                     testID={`group-only-greeting-${index()}`}
                     class="rounded-control bg-fill-tertiary p-3"
+                    style={continuous}
                   >
                     <Text class="text-footnote font-medium text-secondary-label">
                       群聊开场白 {index() + 1}
@@ -933,9 +935,9 @@ export function CharactersPage() {
 
   const listView = (
     <>
-            <View class="gap-3 border-b border-separator bg-background px-4 py-3.5">
+            <View class="gap-3 border-b-[0.5px] border-separator bg-background px-4 py-(--space-4)">
               {!isCompact() ? (
-                <View class="flex-row flex-wrap items-center justify-end gap-2">
+                <View class="flex-row flex-wrap items-center gap-2">
                   <ActionButton
                     testID="characters-import"
                     label={importing() ? "导入中…" : "导入角色"}
@@ -963,7 +965,7 @@ export function CharactersPage() {
                   />
                 </View>
               ) : null}
-              <View class="h-10 flex-row items-center gap-2 rounded-control bg-fill-tertiary px-3">
+              <View class={control.search} style={continuous}>
                 <AppIcon name="search" size={16} color={token("secondary-label")} />
                 <Input
                   testID="characters-search"
@@ -1078,7 +1080,7 @@ export function CharactersPage() {
                         <ItemContextMenu
                           testID={`character-context-menu-${character()!.name}`}
                           preview={
-                            <GroupCard class="w-72 gap-2.5">
+                            <GroupCard class="w-72 gap-(--space-2)">
                               <View class="flex-row items-center gap-3">
                                 <CharacterAvatar character={character()!} size={48} />
                                 <View class="flex-1 gap-0.5">
@@ -1144,7 +1146,7 @@ export function CharactersPage() {
                           trigger={
                           <View
                             sharedElement={`character-card-${character()!.avatar}`}
-                            class="min-h-12 flex-row items-center gap-3 px-4 py-2.5"
+                            class="min-h-12 flex-row items-center gap-3 px-4 py-(--space-2)"
                           >
                             <ItemContextMenu
                               testID={`character-context-menu-${character()!.name}`}
@@ -1275,7 +1277,7 @@ export function CharactersPage() {
                           trigger={
                           <View
                           testID={`group-row-${group()!.id}`}
-                          class="min-h-12 flex-row items-center gap-3 px-4 py-2.5"
+                          class="min-h-12 flex-row items-center gap-3 px-4 py-(--space-2)"
                         >
                           <Button
                             accessibilityLabel={`编辑群聊 ${group()!.name}`}
@@ -1386,6 +1388,7 @@ export function CharactersPage() {
                       <View
                         testID="character-avatar-editor"
                         class="flex-row flex-wrap items-center gap-4 rounded-control bg-fill-tertiary p-3"
+                        style={continuous}
                       >
                         {editingIsNew() ? (
                           <Avatar
@@ -1393,7 +1396,7 @@ export function CharactersPage() {
                             src={avatarPreview() || null}
                             name={name() || "新角色"}
                             class={`shrink-0 overflow-hidden ${avatarShapeClass()}`}
-                            style={{ width: 72, height: 72 }}
+                            style={{ ...continuous, width: 72, height: 72 }}
                             imageClass="h-full w-full"
                             fallbackClass="bg-secondary text-secondary-foreground text-title1 font-semibold"
                           />
@@ -1536,10 +1539,32 @@ export function CharactersPage() {
                           {(greeting, index) => (
                             <View
                               testID={`character-alt-greeting-row-${index()}`}
-                              class="gap-2 rounded-control bg-fill-tertiary p-2.5"
+                              class="gap-2 rounded-control bg-fill-tertiary p-(--space-3)"
+                              style={continuous}
                             >
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class={`${type.footnote} font-medium text-secondary-label`}>
+                                  备选开场白 {index() + 1}
+                                </Text>
+                                <ActionButton
+                                  testID={`character-remove-alt-greeting-${index()}`}
+                                  label="删除这条"
+                                  icon="delete"
+                                  hideLabel
+                                  tone="ghost"
+                                  class="h-11 w-11 rounded-full px-0"
+                                  onPress={() =>
+                                    alternateGreetings.update((list) =>
+                                      list.filter(
+                                        (_, current) => current !== index(),
+                                      ),
+                                    )
+                                  }
+                                />
+                              </View>
                               <Field
                                 label={`备选开场白 ${index() + 1}`}
+                                hideLabel
                                 testID={`character-edit-alt-greeting-${index()}`}
                                 value={greeting()}
                                 multiline
@@ -1551,20 +1576,6 @@ export function CharactersPage() {
                                   )
                                 }
                               />
-                              <View class="flex-row justify-end">
-                                <ActionButton
-                                  testID={`character-remove-alt-greeting-${index()}`}
-                                  label="删除这条"
-                                  tone="ghost"
-                                  onPress={() =>
-                                    alternateGreetings.update((list) =>
-                                      list.filter(
-                                        (_, current) => current !== index(),
-                                      ),
-                                    )
-                                  }
-                                />
-                              </View>
                             </View>
                           )}
                         </Each>
@@ -1592,10 +1603,32 @@ export function CharactersPage() {
                           {(greeting, index) => (
                             <View
                               testID={`character-group-greeting-row-${index()}`}
-                              class="gap-2 rounded-control bg-fill-tertiary p-2.5"
+                              class="gap-2 rounded-control bg-fill-tertiary p-(--space-3)"
+                              style={continuous}
                             >
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class={`${type.footnote} font-medium text-secondary-label`}>
+                                  群聊开场白 {index() + 1}
+                                </Text>
+                                <ActionButton
+                                  testID={`character-remove-group-greeting-${index()}`}
+                                  label="删除这条"
+                                  icon="delete"
+                                  hideLabel
+                                  tone="ghost"
+                                  class="h-11 w-11 rounded-full px-0"
+                                  onPress={() =>
+                                    groupOnlyGreetings.update((list) =>
+                                      list.filter(
+                                        (_, current) => current !== index(),
+                                      ),
+                                    )
+                                  }
+                                />
+                              </View>
                               <Field
                                 label={`群聊开场白 ${index() + 1}`}
+                                hideLabel
                                 testID={`character-edit-group-greeting-${index()}`}
                                 value={greeting()}
                                 multiline
@@ -1607,20 +1640,6 @@ export function CharactersPage() {
                                   )
                                 }
                               />
-                              <View class="flex-row justify-end">
-                                <ActionButton
-                                  testID={`character-remove-group-greeting-${index()}`}
-                                  label="删除这条"
-                                  tone="ghost"
-                                  onPress={() =>
-                                    groupOnlyGreetings.update((list) =>
-                                      list.filter(
-                                        (_, current) => current !== index(),
-                                      ),
-                                    )
-                                  }
-                                />
-                              </View>
                             </View>
                           )}
                         </Each>
@@ -1676,7 +1695,25 @@ export function CharactersPage() {
                         </View>
                         <Each of={multilingualNotes()} key="index">
                           {(item, index) => (
-                            <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
+                            <View class="gap-2 rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class={`${type.footnote} font-medium text-secondary-label`}>
+                                  多语言备注 {index() + 1}
+                                </Text>
+                                <ActionButton
+                                  testID={`character-remove-multilingual-${index()}`}
+                                  label="删除"
+                                  icon="delete"
+                                  hideLabel
+                                  tone="ghost"
+                                  class="h-11 w-11 rounded-full px-0"
+                                  onPress={() =>
+                                    multilingualNotes.update((list) =>
+                                      list.filter((_, current) => current !== index()),
+                                    )
+                                  }
+                                />
+                              </View>
                               <Field
                                 inline
                                 label="语言代码"
@@ -1708,18 +1745,6 @@ export function CharactersPage() {
                                   )
                                 }
                               />
-                              <View class="flex-row justify-end">
-                                <ActionButton
-                                  testID={`character-remove-multilingual-${index()}`}
-                                  label="删除"
-                                  tone="ghost"
-                                  onPress={() =>
-                                    multilingualNotes.update((list) =>
-                                      list.filter((_, current) => current !== index()),
-                                    )
-                                  }
-                                />
-                              </View>
                             </View>
                           )}
                         </Each>
@@ -1743,7 +1768,25 @@ export function CharactersPage() {
                         </View>
                         <Each of={assets()} key="index">
                           {(asset, index) => (
-                            <View class="gap-2 rounded-control bg-fill-tertiary p-2.5">
+                            <View class="gap-2 rounded-control bg-fill-tertiary p-(--space-3)" style={continuous}>
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class={`${type.footnote} font-medium text-secondary-label`}>
+                                  角色卡资产 {index() + 1}
+                                </Text>
+                                <ActionButton
+                                  testID={`character-remove-asset-${index()}`}
+                                  label="删除"
+                                  icon="delete"
+                                  hideLabel
+                                  tone="ghost"
+                                  class="h-11 w-11 rounded-full px-0"
+                                  onPress={() =>
+                                    assets.update((list) =>
+                                      list.filter((_, current) => current !== index()),
+                                    )
+                                  }
+                                />
+                              </View>
                               <Field
                                 inline
                                 label="类型"
@@ -1798,18 +1841,6 @@ export function CharactersPage() {
                                   )
                                 }
                               />
-                              <View class="flex-row justify-end">
-                                <ActionButton
-                                  testID={`character-remove-asset-${index()}`}
-                                  label="删除"
-                                  tone="ghost"
-                                  onPress={() =>
-                                    assets.update((list) =>
-                                      list.filter((_, current) => current !== index()),
-                                    )
-                                  }
-                                />
-                              </View>
                             </View>
                           )}
                         </Each>

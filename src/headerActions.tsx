@@ -55,7 +55,7 @@ export function HeaderToolbar(props: {
                 tone="ghost"
                 size="sm"
                 icon={item.icon}
-                class="h-8 w-8 rounded-control px-0"
+                class="h-11 w-11 rounded-full px-0"
                 items={item.menu.map((entry) => ({
                   id: entry.id,
                   label: entry.label,
@@ -75,7 +75,7 @@ export function HeaderToolbar(props: {
                 accessibilityLabel={item.label}
                 disabled={item.disabled}
                 onPress={item.onPress}
-                class={`h-8 w-8 items-center justify-center rounded-full active:opacity-70 ${
+                class={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${
                   item.disabled ? "opacity-50" : ""
                 }`}
               >
@@ -97,8 +97,7 @@ export function HeaderToolbar(props: {
               hideLabel
               tone="ghost"
               size="sm"
-              hitSlop={4}
-              class="h-8 w-8 rounded-control px-0"
+              class="h-11 w-11 rounded-full px-0"
               onPress={item.onPress}
             />
           );

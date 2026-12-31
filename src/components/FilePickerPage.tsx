@@ -31,7 +31,7 @@ import { AppIcon } from "../icons";
 import { token } from "nsh";
 import { dialogAnimation, isCompact, usesNativeSheet, usesPageSafeArea } from "../adaptation";
 import { fileMatchesExtensions } from "../fileFormats";
-import { control, surface, type } from "../styles";
+import { control, surface, continuous, type} from "../styles";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -90,7 +90,7 @@ export function FilePickerPage() {
         />
       </View>
           {prompt()!.sources.length > 1 ? (
-            <View class="flex-row items-center gap-1 rounded-control bg-fill-tertiary p-1">
+            <View class="flex-row items-center gap-(--space-1) rounded-control bg-fill-tertiary p-(--space-1)" style={continuous}>
               {prompt()!.sources.map((source) => (
                 <ActionButton
                   testID={`file-picker-source-${source}`}
@@ -106,8 +106,8 @@ export function FilePickerPage() {
           ) : null}
 
           {importSource() === "device" ? (
-            <GroupCard class="items-center gap-3.5 py-8">
-              <View class="h-14 w-14 items-center justify-center rounded-card bg-primary-soft">
+            <GroupCard class="items-center gap-(--space-3) py-8">
+              <View class="h-14 w-14 items-center justify-center rounded-card bg-primary-soft" style={continuous}>
                 <AppIcon name="file" size={24} color={token("primary")} />
               </View>
               <Text class={`${type.headline} text-card-foreground`}>
@@ -155,6 +155,7 @@ export function FilePickerPage() {
                       }
                       onSubmit={() => void confirmFilePathPrompt()}
                       class={control.field}
+                      style={continuous}
                     />
                   </View>
                   <ActionButton
@@ -176,7 +177,7 @@ export function FilePickerPage() {
                 ) : null}
               </View>
 
-              <GroupCard class="gap-2.5 p-3">
+              <GroupCard class="gap-(--space-2) p-(--space-3)">
                 <View class="flex-row flex-wrap items-center gap-2">
                   <Text
                     testID="file-picker-dir"
@@ -246,7 +247,7 @@ export function FilePickerPage() {
                           chooseLocalFile(entry().path);
                         }
                       }}
-                      class="min-h-11 w-full flex-row items-center gap-2.5 px-3 py-2.5 active:bg-fill-tertiary"
+                      class="min-h-11 w-full flex-row items-center gap-(--space-2) px-3 py-(--space-2) active:bg-fill-tertiary"
                     >
                       <AppIcon name={entry().is_dir ? "folder" : "file"} size={17} color={token(entry().is_dir ? "primary" : "secondary-label")} />
                       <Text
@@ -290,6 +291,7 @@ export function FilePickerPage() {
                     }
                     onSubmit={() => void confirmRemoteUrl()}
                     class={control.field}
+                    style={continuous}
                   />
                 </View>
                 <ActionButton
@@ -327,12 +329,12 @@ export function FilePickerPage() {
       class={
         sheet()
           ? "bg-background"
-          : "rounded-sheet border border-separator bg-background shadow-sheet"
+          : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
       }
       style={
         sheet()
           ? { width: "100%", flex: 1 }
-          : { width: 640, maxWidth: "100%", alignSelf: "center" }
+          : { ...continuous, width: 640, maxWidth: "100%", alignSelf: "center" }
       }
       backdropClass="bg-scrim"
       closeOnSwipe={!busy()}

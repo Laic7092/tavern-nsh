@@ -1,6 +1,6 @@
 import { computed, Scroll, signal, Text, token, View } from "nsh";
 import { Dialog, Input, TextView } from "nsh/base";
-import { ActionButton, MoreMenu } from "../../components/ui";
+import { ActionButton, FormActions, MoreMenu } from "../../components/ui";
 import { AppIcon } from "../../icons";
 import { CharacterAvatar } from "../../components/CharacterAvatar";
 import {
@@ -41,7 +41,7 @@ import { MessageAttachmentTray } from "./MessageAttachments";
 import { GenerationActivity } from "./GenerationActivity";
 import { groupSpeakerCharacter, groupActiveSpeakerName } from "./chatGroup";
 import { useChat } from "./context";
-import { chat, surface, type } from "../../styles";
+import { chat, surface, type, continuous } from "../../styles";
 
 export interface MessageRowProps {
   row: () => MessageRowData;
@@ -145,7 +145,8 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
     >
       <View
         testID={`tool-call-${row().index}`}
-        class="gap-1.5 rounded-control border border-separator bg-card px-3 py-2.5"
+        class="gap-1.5 rounded-control border-[0.5px] border-separator bg-card px-3 py-(--space-2)"
+        style={continuous}
       >
         <View class="flex-row items-center gap-2">
           <AppIcon name="wand" size={13} color={token("primary")} />
@@ -170,7 +171,7 @@ function ToolCallRow(props: { row: () => MessageToolRowData }) {
         ) : null}
         <If when={result() !== undefined}>
           {() => (
-            <View class="gap-1 border-t border-separator pt-2">
+            <View class="gap-1 border-t-[0.5px] border-separator pt-2">
               <View class="flex-row items-start gap-2">
                 <Text
                   class={`flex-1 ${type.caption2} text-secondary-label`}
@@ -312,7 +313,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
       >
         <View
           class={message().is_user ? chat.bubbleUser : chat.bubbleAssistant}
-          style={{ maxWidth: "100%" }}
+          style={{ ...continuous, maxWidth: "100%" }}
         >
           <View class="flex-row flex-wrap items-center gap-2">
             {!message().is_user ? (
@@ -410,14 +411,15 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                 onChange={(event: { value: string }) =>
                   session.ui.editingText.set(event.value)
                 }
-                class="w-full rounded-control bg-transparent px-0 py-1 text-body text-foreground"
-                style={{ minHeight: 88 }}
+                class="w-full rounded-control bg-fill-tertiary px-3 py-2 text-body text-foreground"
+                style={{ ...continuous, minHeight: 88 }}
               />
-              <View class="flex-row justify-end gap-2">
+              <FormActions>
                 <ActionButton
                   testID="save-message-edit"
                   label="保存修改"
                   tone="primary"
+                  fullWidth
                   disabled={sending()}
                   onPress={() => {
                     const character = selected();
@@ -442,9 +444,10 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                   testID="cancel-message-edit"
                   label="取消"
                   tone="outline"
+                  fullWidth
                   onPress={() => session.ui.editingIndex.set(-1)}
                 />
-              </View>
+              </FormActions>
             </View>
           ) : message().is_user ? (
             <Text class={`${type.body} text-primary-foreground`}>
@@ -480,7 +483,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
           {message().extra?.translation?.text ? (
             <View
               testID={`message-translation-${index()}`}
-              class={`gap-1 border-t pt-2 ${
+              class={`gap-1 border-t-[0.5px] pt-2 ${
                 message().is_user ? "border-primary-foreground/25" : "border-separator"
               }`}
             >
@@ -604,7 +607,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               testID={`message-more-${index()}`}
               tone="ghost"
               accessibilityLabel="消息操作"
-              class="min-h-8 px-2"
+              class="min-h-11 px-2"
               items={actionItems()}
               onSelect={runAction}
             />
@@ -619,12 +622,12 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
           class={
             isCompact()
               ? "bg-background"
-              : "rounded-sheet border border-separator bg-background shadow-sheet"
+              : "rounded-sheet border-[0.5px] border-separator bg-background shadow-sheet"
           }
           style={
             isCompact()
               ? { width: "100%", flex: 1 }
-              : { width: 440, maxWidth: "100%", alignSelf: "center" }
+              : { ...continuous, width: 440, maxWidth: "100%", alignSelf: "center" }
           }
           backdropClass="bg-scrim"
           onCancel={() => session.ui.tokenDialogIndex.set(-1)}
@@ -649,7 +652,7 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
               点击候选 Token 替换该位置并保存消息。
             </Text>
             <Scroll style={{ maxHeight: 420 }}>
-              <View class="gap-2.5">
+              <View class="gap-(--space-2)">
                 <Each
                   of={message().extra?.token_probabilities ?? []}
                   key="index"
@@ -663,7 +666,8 @@ function TextMessageRow(props: { row: () => MessageTextRowData }) {
                     return (
                       <View
                         testID={`token-row-${tokenIndex()}`}
-                        class="gap-1.5 rounded-control bg-fill-tertiary p-2.5"
+                        class="gap-1.5 rounded-control bg-fill-tertiary p-(--space-3)"
+                        style={continuous}
                       >
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class={`${type.footnote} font-medium text-card-foreground`}>

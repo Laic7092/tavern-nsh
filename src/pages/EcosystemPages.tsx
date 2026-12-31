@@ -232,8 +232,26 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
               {currentFolders().map((folder, index) => (
                 <View
                   testID={`tag-folder-row-${index}`}
-                  class="border-b border-separator"
+                  class="border-b-[0.5px] border-separator"
                 >
+                  <View class="flex-row items-center justify-between gap-2 px-4 pt-2">
+                    <Text class={`${type.footnote} font-medium text-secondary-label`}>
+                      {t("settings.appearance.tagFolderName")} {index + 1}
+                    </Text>
+                    <ActionButton
+                      testID={`tag-folder-remove-${index}`}
+                      label={t("settings.appearance.tagFolderRemove")}
+                      icon="delete"
+                      hideLabel
+                      tone="ghost"
+                      class="h-11 w-11 rounded-full px-0"
+                      onPress={() =>
+                        saveFolders(
+                          currentFolders().filter((item) => item.id !== folder.id),
+                        )
+                      }
+                    />
+                  </View>
                   <SettingsFieldRow
                     label={t("settings.appearance.tagFolderName")}
                     testID={`tag-folder-name-${index}`}
@@ -267,18 +285,6 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
                       )
                     }
                   />
-                  <View class="flex-row justify-end px-4 pb-3">
-                    <ActionButton
-                      testID={`tag-folder-remove-${index}`}
-                      label={t("settings.appearance.tagFolderRemove")}
-                      tone="ghost"
-                      onPress={() =>
-                        saveFolders(
-                          currentFolders().filter((item) => item.id !== folder.id),
-                        )
-                      }
-                    />
-                  </View>
                 </View>
               ))}
               <View>
@@ -295,11 +301,13 @@ export function AppearanceSettingsPage(props: { view?: "all" | "user" | "backgro
                   divider={false}
                   onChange={(value) => folderTags.set(value)}
                 />
-                <View class="flex-row justify-end px-4 pb-3">
+                <View class="px-4 pb-3">
                   <ActionButton
                     testID="tag-folder-add"
                     label={t("settings.appearance.tagFolderAdd")}
+                    icon="add"
                     tone="outline"
+                    fullWidth
                     onPress={addFolder}
                   />
                 </View>
@@ -681,7 +689,7 @@ export function ExtensionsSettingsPage(props: {
       {extensionPackages().length === 0 ? (
         <GroupCard
           testID="extensions-empty"
-          class="items-center gap-2.5 py-10"
+          class="items-center gap-(--space-2) py-10"
         >
           <IconTile icon="puzzle" tone="red" large />
           <Text class={`${type.subhead} text-secondary-label`}>
@@ -728,7 +736,7 @@ export function ExtensionsSettingsPage(props: {
                 trigger={
               <View
                 testID={`extension-package-${pkg().id}`}
-                class="gap-2 px-4 py-3.5"
+                class="gap-2 px-4 py-(--space-4)"
               >
                 <View class="flex-row flex-wrap items-start justify-between gap-3">
                   <View class="flex-1 flex-row items-start gap-3" style={{ minWidth: 180 }}>

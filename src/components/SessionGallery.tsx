@@ -1,17 +1,15 @@
-import { Text, token, View } from "nsh";
+import { Text, View } from "nsh";
 import {
   Button,
   Carousel,
   CarouselContent,
   CarouselItem,
 } from "nsh/base";
-import { AppIcon } from "../icons";
 import { CharacterAvatar } from "./CharacterAvatar";
-import { allChats, currentChat } from "../store";
+import { allChats } from "../store";
 import type { CharacterChatEntry } from "../store";
-import { chatDisplayName, relativeTime } from "../pages/chatText";
-import { Badge } from "./ui";
-import { surface, type } from "../styles";
+import { chatDisplayName } from "../pages/chatText";
+import { continuous, surface, type } from "../styles";
 
 function SessionGalleryCard(props: {
   entry: () => CharacterChatEntry;
@@ -19,38 +17,25 @@ function SessionGalleryCard(props: {
 }) {
   const title = () => chatDisplayName(props.entry().chat.file_name);
   const preview = () => {
-    const text = (props.entry().chat.snippet || "")
-      .replace(/\s+/g, " ")
-      .trim();
-    return text || "还没有可预览的消息";
+    const text = (props.entry().chat.snippet || "").replace(/\s+/g, " ").trim();
+    return text || "还没有消息";
   };
-  const time = () => relativeTime(props.entry().chat.last_message_date);
-  const active = () =>
-    currentChat()?.file_name === props.entry().chat.file_name;
 
   return (
     <Button
       testID={`chat-row-${props.entry().chat.file_name}`}
       accessibilityLabel={`${props.entry().character.name} · ${title()}`}
-      selected={active()}
       onPress={() => props.onSelect?.(props.entry())}
-      class={`w-full flex-col items-stretch gap-3 p-4 active:opacity-80 ${
-        active() ? surface.cardSelected : surface.cardOutlined
-      }`}
+      class={`w-full flex-row items-center gap-3 p-3 active:opacity-80 ${surface.cardOutlined}`}
+      style={continuous}
     >
-      <View class="flex-row items-center gap-3">
-        <CharacterAvatar
-          character={props.entry().character}
-          size={48}
-          class="rounded-control"
-        />
-        <View class="flex-1 gap-0.5">
-          <Text
-            class={`${type.headline} text-card-foreground`}
-            style={{ numberOfLines: 1 }}
-          >
-            {props.entry().character.name}
-          </Text>
+      <CharacterAvatar
+        character={props.entry().character}
+        size={56}
+        class="rounded-control"
+      />
+      <View class="flex-1 gap-0.5">
+        {title() && title() !== "默认会话" ? (
           <Text
             testID={`session-gallery-title-${props.entry().chat.file_name}`}
             class={`${type.footnote} text-secondary-label`}
@@ -58,42 +43,14 @@ function SessionGalleryCard(props: {
           >
             {title()}
           </Text>
-        </View>
-        {time() ? (
-          <Text class={`${type.caption2} text-tertiary-label`}>{time()}</Text>
         ) : null}
-      </View>
-
-      <Text
-        testID={`session-gallery-context-${props.entry().chat.file_name}`}
-        class={`${type.footnote} text-secondary-label`}
-        style={{ numberOfLines: 2 }}
-      >
-        {preview()}
-      </Text>
-
-      <View class="flex-row items-center gap-2 pt-0.5">
-        <Text class={`${type.caption2} text-tertiary-label`}>
-          {props.entry().chat.chat_items} 条消息
+        <Text
+          testID={`session-gallery-context-${props.entry().chat.file_name}`}
+          class={`${type.footnote} text-secondary-label`}
+          style={{ numberOfLines: 2 }}
+        >
+          {preview()}
         </Text>
-        {active() ? (
-          <Badge tone="primary" class="ml-auto">
-            <View class="flex-row items-center gap-1">
-              <View class="h-1.5 w-1.5 rounded-full bg-primary" />
-              <Text class={`${type.caption2} font-semibold text-primary`}>
-                当前会话
-              </Text>
-            </View>
-          </Badge>
-        ) : (
-          <View class="ml-auto">
-            <AppIcon
-              name="chevronRight"
-              size={13}
-              color={token("tertiary-label")}
-            />
-          </View>
-        )}
       </View>
     </Button>
   );
@@ -123,7 +80,7 @@ export function SessionGallery(props: {
         >
           {(entry) => (
             <CarouselItem
-              class="w-[288px]"
+              class="w-[268px]"
               accessibilityLabel={`${entry().character.name} · ${chatDisplayName(entry().chat.file_name)}`}
             >
               <SessionGalleryCard entry={entry} onSelect={props.onSelect} />

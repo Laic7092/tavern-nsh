@@ -15,7 +15,7 @@ import { playFeedbackSound } from "./src/sound";
 import { importPrompt } from "./src/filePicker";
 import { loadQuickReplySets } from "./src/quickReplies";
 import { t } from "./src/i18n";
-import { layout, surface, type } from "./src/styles";
+import { continuous, layout, surface, type } from "./src/styles";
 
 function Surface(props: { title: string; testID?: string; maxWidth?: number; children: JSX.Element }) {
   if (isCompact()) return props.children;
@@ -24,11 +24,16 @@ function Surface(props: { title: string; testID?: string; maxWidth?: number; chi
       <View
         testID="overlay-panel"
         class={surface.overlayPanel}
-        style={{ width: "100%", maxWidth: props.maxWidth ?? 1240, maxHeight: "100%" }}
+        style={{
+          ...continuous,
+          width: "100%",
+          maxWidth: props.maxWidth ?? 1240,
+          maxHeight: "100%",
+        }}
       >
         <View
           testID="overlay-header"
-          class={`min-h-14 flex-row items-center gap-3 px-5 py-2.5 ${surface.chrome}`}
+          class={`min-h-14 flex-row items-center gap-3 px-5 py-(--space-2) ${surface.chrome}`}
         >
           <Text
             class={`flex-1 ${type.title3} text-foreground`}

@@ -10,7 +10,7 @@ import { SectionFrame } from "../components/SectionFrame";
 import type { HeaderActionProvider } from "../headerActions";
 import { PANEL_ENTRIES, type PanelEntry } from "../panelEntries";
 import { t } from "../i18n";
-import { chrome, control, layout, surface, tileColor, type, type TileTone } from "../styles";
+import { chrome, control, layout, surface, tileColor, type, type TileTone, continuous } from "../styles";
 import { CharactersPage } from "./CharactersPage";
 import { PersonaPage } from "./PersonaPage";
 import { WorldInfoPage } from "./WorldInfoPage";
@@ -98,7 +98,7 @@ function PanelSidebar() {
         class="flex-1"
         each={PANEL_ENTRIES}
         keyExtractor={(entry) => entry.section}
-        contentClass="gap-1 px-2.5 pb-4"
+        contentClass="gap-1 px-(--space-2) pb-4"
       >
         {(entry) => (
           <PanelEntryButton
@@ -146,12 +146,14 @@ function TabbedSection(props: {
       primaryAction={() => activeProvider()?.primaryAction?.()}
     >
       <View class={layout.page}>
-        <View testID={`panel-subtabs-${props.section}`} class={`${surface.chrome} px-4 py-2.5`}>
+        <View testID={`panel-subtabs-${props.section}`} class={`${surface.chrome} px-4 py-(--space-2)`}>
           <Tabs
             orientation="horizontal"
             accessibilityLabel={props.title}
-            class="flex-row flex-wrap items-center gap-1 rounded-control bg-fill-tertiary p-1"
-            indicatorClass="inset-y-1 rounded-control bg-card shadow-card"
+            class="flex-row flex-wrap items-center gap-(--space-1) rounded-control bg-fill-tertiary p-(--space-1)"
+            indicatorClass="inset-y-1 rounded-segment bg-card shadow-card"
+            style={continuous}
+            indicatorStyle={continuous}
           >
             <Each of={items} key={(tab) => tab.key}>
               {(tab) => (
@@ -162,7 +164,9 @@ function TabbedSection(props: {
                     selectionHaptic();
                     active.set(tab().key);
                   }}
-                  class="min-h-8 flex-row items-center justify-center rounded-control px-3 py-1.5 active:opacity-75"
+                  class="min-h-8 flex-row items-center justify-center rounded-segment px-3 py-1.5 active:opacity-75"
+                  hitSlop={6}
+                  style={continuous}
                 >
                   <Text
                     class={`${type.footnote} font-medium ${
